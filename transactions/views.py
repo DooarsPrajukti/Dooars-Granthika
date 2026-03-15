@@ -623,7 +623,7 @@ def transaction_list(request):
     returned_count = base.filter(status=Transaction.STATUS_RETURNED).count()
     lost_count     = base.filter(status=Transaction.STATUS_LOST).count()
 
-    per_page     = int(request.GET.get("per_page", 25))
+    per_page     = int(request.GET.get("per_page", 5))
     paginator    = Paginator(qs.order_by("-created_at"), per_page)
     transactions = paginator.get_page(request.GET.get("page", 1))
 

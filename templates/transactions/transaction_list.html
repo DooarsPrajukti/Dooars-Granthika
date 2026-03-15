@@ -126,9 +126,10 @@
       </div>
       <div class="table-card__controls">
         <select class="per-page-select" name="per_page" id="perPageSelect">
-          <option value="25">25 / page</option>
-          <option value="50">50 / page</option>
-          <option value="100">100 / page</option>
+          <option value="7"   {% if request.GET.per_page == '7'   or not request.GET.per_page %}selected{% endif %}>7 / page</option>
+          <option value="25"  {% if request.GET.per_page == '25'  %}selected{% endif %}>25 / page</option>
+          <option value="50"  {% if request.GET.per_page == '50'  %}selected{% endif %}>50 / page</option>
+          <option value="100" {% if request.GET.per_page == '100' %}selected{% endif %}>100 / page</option>
         </select>
       </div>
     </div>
@@ -164,7 +165,6 @@
               <svg class="sort-icon" viewBox="0 0 10 14" fill="none"><path d="M5 1v12M1 9l4 4 4-4M1 5l4-4 4 4" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </th>
             <th>Return Date</th>
-            <th>Status</th>
             <th>Fine</th>
             <th class="th-actions">Actions</th>
           </tr>
@@ -220,12 +220,6 @@
             <td class="td-date">
               {{ txn.return_date|date:"d M Y"|default:"—" }}
             </td>
-            <td class="td-status">
-              <span class="status-badge status-badge--{{ txn.status }}">
-                <span class="status-badge__dot"></span>
-                {{ txn.get_status_display }}
-              </span>
-            </td>
             <td class="td-fine">
               {% if txn.db_total_fine %}
                 <span class="fine-amount {% if not txn.fine_paid %}fine-amount--unpaid{% endif %}">
@@ -237,22 +231,28 @@
             </td>
             <td class="td-actions">
               <div class="action-group">
-                <a href="{% url 'transactions:transaction_detail' txn.id %}" class="action-btn action-btn--view" title="View Details">
-                  <svg viewBox="0 0 20 20" fill="none"><path d="M10 4C5.5 4 2 10 2 10s3.5 6 8 6 8-6 8-6-3.5-6-8-6z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/></svg>
-                  View
-                </a>
-                {% if txn.status == 'issued' or txn.status == 'overdue' or txn.status == 'overdue_settled' %}
-                <a href="{% url 'transactions:return_book' txn.id %}" class="action-btn action-btn--return" title="Process Return">
-                  <svg viewBox="0 0 20 20" fill="none"><path d="M4 10h10M10 6l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  Return
-                </a>
-                {% endif %}
+                <span class="status-badge status-badge--{{ txn.status }}">
+                  <span class="status-badge__dot"></span>
+                  {{ txn.get_status_display }}
+                </span>
+                <div class="action-group__buttons">
+                  <a href="{% url 'transactions:transaction_detail' txn.id %}" class="action-btn action-btn--view" title="View Details">
+                    <svg viewBox="0 0 20 20" fill="none"><path d="M10 4C5.5 4 2 10 2 10s3.5 6 8 6 8-6 8-6-3.5-6-8-6z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/></svg>
+                    View
+                  </a>
+                  {% if txn.status == 'issued' or txn.status == 'overdue' or txn.status == 'overdue_settled' %}
+                  <a href="{% url 'transactions:return_book' txn.id %}" class="action-btn action-btn--return" title="Process Return">
+                    <svg viewBox="0 0 20 20" fill="none"><path d="M4 10h10M10 6l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    Return
+                  </a>
+                  {% endif %}
+                </div>
               </div>
             </td>
           </tr>
           {% empty %}
           <tr class="table-row--empty">
-            <td colspan="10">
+            <td colspan="9">
               <div class="empty-state">
                 <div class="empty-state__icon">
                   <svg viewBox="0 0 64 64" fill="none">
