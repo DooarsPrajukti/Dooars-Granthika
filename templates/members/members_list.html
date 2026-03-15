@@ -12,6 +12,7 @@
 .role-badge.role-student{background:#3b82f6}
 .role-badge.role-teacher{background:#8b5cf6}
 .role-badge.role-general{background:#6b7280}
+@keyframes sdot-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.6)}}
 </style>
 {% endblock %}
 
@@ -206,10 +207,19 @@
           <td>{{ member.semester.name|default:"N/A" }}</td>
           <td>{{ member.phone|default:"N/A" }}</td>
           <td>
-            <span class="status-badge {{ member.status }}">
-              <i class="fas fa-circle"></i>
-              {{ member.get_status_display }}
-            </span>
+            {% if member.status == 'active' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;animation:sdot-pulse 1.8s ease-in-out infinite;" title="Active"></i>
+            {% elif member.status == 'passout' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#f59e0b;" title="Pass Out"></i>
+            {% elif member.status == 'inactive' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="Inactive"></i>
+            {% elif member.status == 'pending' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#3b82f6;" title="Pending"></i>
+            {% elif member.status == 'cleared' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;" title="Cleared"></i>
+            {% else %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#9ca3af;" title="{{ member.get_status_display }}"></i>
+            {% endif %}
           </td>
           <td>
             <div class="table-actions">
