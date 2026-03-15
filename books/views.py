@@ -429,16 +429,26 @@ def stock_dashboard(request):
 
     low_stock_count    = 0
     out_of_stock_count = 0
+    available_books    = 0
     for book in all_books:
         avail = book.available_copy_count
         if avail == 0:
             out_of_stock_count += 1
         elif avail <= LOW_STOCK_THRESHOLD:
             low_stock_count += 1
-    available_books = total_books - low_stock_count - out_of_stock_count
+            available_books += 1
+        else:
+            available_books += 1
 
     def pct(n):
         return round(n / total_books * 100) if total_books else 0
+
+    # Progress bar segments must be mutually exclusive and sum to 100.
+    # above_threshold = books with > LOW_STOCK_THRESHOLD available copies
+    above_threshold = total_books - low_stock_count - out_of_stock_count
+    _low_pct  = pct(low_stock_count)
+    _out_pct  = pct(out_of_stock_count)
+    _above_pct = 100 - _low_pct - _out_pct  # absorbs rounding remainder
 
     category_stats = []
     for cat in _user_categories(request.user):
@@ -466,9 +476,14 @@ def stock_dashboard(request):
         "available_books":    available_books,
         "low_stock_count":    low_stock_count,
         "out_of_stock_count": out_of_stock_count,
+        # Stat-card percentages (available includes low-stock books too)
         "available_pct":      pct(available_books),
-        "low_pct":            pct(low_stock_count),
-        "out_pct":            pct(out_of_stock_count),
+        "low_pct":            _low_pct,
+        "out_pct":            _out_pct,
+        # Progress-bar percentages — three exclusive segments summing to 100
+        "bar_above_pct":      _above_pct,
+        "bar_low_pct":        _low_pct,
+        "bar_out_pct":        _out_pct,
         "category_stats":     category_stats,
         "most_issued":        most_issued,
         "recent_books":       recent_books,

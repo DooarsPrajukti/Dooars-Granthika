@@ -86,12 +86,12 @@
             <strong>{{ total_books }} total books</strong>
           </div>
           <div class="progress-track">
-            <div class="progress-segment progress-seg-available" data-width="{{ available_pct }}" style="width:0%;"></div>
-            <div class="progress-segment progress-seg-low"       data-width="{{ low_pct }}"       style="width:0%;"></div>
-            <div class="progress-segment progress-seg-out"       data-width="{{ out_pct }}"       style="width:0%;"></div>
+            <div class="progress-segment progress-seg-available" data-width="{{ bar_above_pct }}" style="width:0%;"></div>
+            <div class="progress-segment progress-seg-low"       data-width="{{ bar_low_pct }}"   style="width:0%;"></div>
+            <div class="progress-segment progress-seg-out"       data-width="{{ bar_out_pct }}"   style="width:0%;"></div>
           </div>
           <div class="progress-legend">
-            <div class="legend-item"><div class="legend-dot" style="background:var(--ink-accent);"></div>Available ({{ available_pct }}%)</div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--ink-accent);"></div>Well Stocked ({{ bar_above_pct }}%)</div>
             <div class="legend-item"><div class="legend-dot" style="background:#f97316;"></div>Low Stock ({{ low_pct }}%)</div>
             <div class="legend-item"><div class="legend-dot" style="background:#ef4444;"></div>Out of Stock ({{ out_pct }}%)</div>
           </div>
