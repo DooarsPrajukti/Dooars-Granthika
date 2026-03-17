@@ -1,168 +1,16 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+/* ============================================================
+   settings.css — Settings page ONLY
+   Loaded on top of dashboard_base.css via {% block extra_css %}.
+   NO body / sidebar / nav / layout rules here — those live in
+   dashboard_base.css which is already loaded by dashboard_base.html.
+   ============================================================ */
 
-*,
-*::before,
-*::after {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
+/* ── Settings-specific variables ─────────────────────────── */
 :root {
-  --ink-accent:  #1a6fd4;
-  --ink-glow:    #60b4ff;
-  --ink-deep:    #0c2d6b;
-
-  --bg-main:     #f0f4f9;
-  --bg-card:     #ffffff;
-  --bg-sidebar:  #0a1628;
-
-  --text-primary:   #0a1628;
-  --text-secondary: #4a5f7f;
-  --text-muted:     #7a8fa9;
-  --text-light:     #e8f0f8;
-
-  --border-light: #d8e2ef;
-  --border-main:  #b8cee0;
-
-  --success: #10b981;
-  --warning: #f59e0b;
-  --error:   #ef4444;
-
-  --shadow-sm:   0 1px 3px rgba(10,22,40,0.08);
-  --shadow-md:   0 4px 12px rgba(10,22,40,0.12);
-  --shadow-lg:   0 8px 24px rgba(10,22,40,0.15);
-  --shadow-card: 0 2px 8px rgba(10,22,40,0.06);
-
-  --sidebar-width: 260px;
+  --ink-accent: #1a6fd4;
+  --ink-glow:   #60b4ff;
+  --ink-deep:   #0c2d6b;
   --t: 0.22s ease;
-}
-
-body {
-  font-family: 'Inter', sans-serif;
-  background: var(--bg-main);
-  color: var(--text-primary);
-  line-height: 1.6;
-  overflow-x: hidden;
-}
-
-a  { text-decoration: none; color: inherit; }
-ul { list-style: none; }
-button { font-family: inherit; cursor: pointer; border: none; background: none; }
-
-.sr-only {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip: rect(0,0,0,0);
-  border: 0;
-}
-
-/* ── Layout ─────────────────────────────────── */
-.dashboard-wrapper {
-  display: flex;
-  min-height: 100vh;
-}
-
-/* ── Sidebar ─────────────────────────────────── */
-.sidebar {
-  width: var(--sidebar-width);
-  background: var(--bg-sidebar);
-  color: var(--text-light);
-  display: flex;
-  flex-direction: column;
-  position: fixed;
-  left: 0; top: 0;
-  height: 100vh;
-  z-index: 100;
-  box-shadow: 4px 0 12px rgba(0,0,0,0.15);
-  transition: transform var(--t);
-}
-
-.sidebar-header {
-  padding: 24px 20px;
-  border-bottom: 1px solid rgba(255,255,255,0.1);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.logo-container {
-  width: 44px; height: 44px;
-  background: linear-gradient(135deg, var(--ink-accent), var(--ink-glow));
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(96,180,255,0.3);
-}
-
-.logo-container img {
-  width: 45px; height: 45px;
-  object-fit: contain;
-}
-
-.logo-text {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-light);
-  letter-spacing: 0.02em;
-}
-
-.sidebar-nav {
-  flex: 1;
-  padding: 20px 0;
-  overflow-y: auto;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
-  color: rgba(255,255,255,0.7);
-  font-size: 14px;
-  font-weight: 500;
-  transition: background var(--t), color var(--t);
-  border-left: 3px solid transparent;
-}
-
-.nav-item:hover {
-  background: rgba(255,255,255,0.05);
-  color: rgba(255,255,255,0.95);
-}
-
-.nav-item.active {
-  background: rgba(96,180,255,0.12);
-  color: var(--ink-glow);
-  border-left-color: var(--ink-glow);
-}
-
-.nav-icon {
-  font-size: 18px;
-  width: 24px;
-  text-align: center;
-}
-
-.sidebar-footer {
-  padding: 12px 0;
-  border-top: 1px solid rgba(255,255,255,0.1);
-}
-
-.nav-item.logout { color: rgba(255,100,100,0.8); }
-.nav-item.logout:hover {
-  background: rgba(255,100,100,0.1);
-  color: rgba(255,100,100,1);
-}
-
-/* ── Main Content ────────────────────────────── */
-.main-content {
-  flex: 1;
-  margin-left: var(--sidebar-width);
-  padding: 24px 32px;
-  max-width: calc(100% - var(--sidebar-width));
 }
 
 /* ── Top Bar ─────────────────────────────────── */
@@ -190,15 +38,16 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 8px 16px;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
   border-radius: 10px;
+  box-shadow: var(--shadow-sm);
 }
 
-.user-info { display: flex; flex-direction: column; }
-.user-name { font-size: 14px; font-weight: 600; }
-.user-role { font-size: 12px; color: var(--text-muted); }
+.user-info   { display: flex; flex-direction: column; }
+.user-name   { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.user-role   { font-size: 12px; color: var(--text-muted); }
 
 /* ── Settings Layout ─────────────────────────── */
 .settings-layout {
@@ -208,7 +57,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   align-items: start;
 }
 
-/* ── Tab Nav ─────────────────────────────────── */
+/* ── Settings Tab Nav ────────────────────────── */
 .settings-nav {
   background: var(--bg-card);
   border: 1px solid var(--border-light);
@@ -234,10 +83,14 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   width: 100%;
   text-align: left;
   transition: background var(--t), color var(--t);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .settings-tab:hover {
-  background: var(--bg-main);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -247,18 +100,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   font-weight: 600;
 }
 
-.tab-icon { font-size: 16px; }
+.tab-icon { font-size: 16px; width: 18px; text-align: center; flex-shrink: 0; }
 
 /* ── Panels ──────────────────────────────────── */
-.settings-panels {
-  min-width: 0;
-}
+.settings-panels { min-width: 0; }
 
-.settings-panel {
-  display: none;
-}
-
-.settings-panel.active {
+.settings-panel         { display: none; }
+.settings-panel.active  {
   display: block;
   animation: panel-in 0.25s ease forwards;
 }
@@ -281,6 +129,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .section-heading {
   font-size: 17px;
   font-weight: 700;
+  color: var(--text-primary);
   margin-bottom: 4px;
 }
 
@@ -290,7 +139,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   margin-bottom: 24px;
 }
 
-/* ── Avatar ──────────────────────────────────── */
+/* ── Logo / Avatar Row ───────────────────────── */
 .avatar-row {
   display: flex;
   align-items: center;
@@ -322,12 +171,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .avatar-actions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .field-hint {
   font-size: 12px;
   color: var(--text-muted);
+  margin-top: 4px;
 }
 
 /* ── Form Grid ───────────────────────────────── */
@@ -348,9 +198,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   gap: 6px;
 }
 
-.field-group--full {
-  grid-column: 1 / -1;
-}
+.field-group--full { grid-column: 1 / -1; }
 
 .field-label {
   font-size: 13px;
@@ -409,17 +257,14 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   transition: background var(--t);
 }
 
-.session-item:hover { background: #e8eef7; }
-.session-icon { font-size: 24px; flex-shrink: 0; }
-.session-info { flex: 1; }
-.session-device { font-size: 14px; font-weight: 600; }
-.session-meta   { font-size: 12px; color: var(--text-muted); }
+.session-item:hover  { background: #e8eef7; }
+.session-icon        { font-size: 24px; flex-shrink: 0; }
+.session-info        { flex: 1; }
+.session-device      { font-size: 14px; font-weight: 600; }
+.session-meta        { font-size: 12px; color: var(--text-muted); }
 
 /* ── Toggle List ─────────────────────────────── */
-.toggle-list {
-  display: flex;
-  flex-direction: column;
-}
+.toggle-list { display: flex; flex-direction: column; }
 
 .toggle-item {
   display: flex;
@@ -435,6 +280,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .toggle-label {
   font-size: 14px;
   font-weight: 600;
+  color: var(--text-primary);
   margin-bottom: 2px;
 }
 
@@ -455,7 +301,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .toggle-slider {
   position: absolute;
   inset: 0;
-  background: var(--border-main);
+  background: var(--border-main, #b8cee0);
   border-radius: 24px;
   transition: background var(--t);
   cursor: pointer;
@@ -472,8 +318,8 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   box-shadow: 0 1px 4px rgba(0,0,0,0.2);
 }
 
-.toggle-switch input:checked + .toggle-slider { background: var(--ink-accent); }
-.toggle-switch input:checked + .toggle-slider::before { transform: translateX(20px); }
+.toggle-switch input:checked + .toggle-slider              { background: var(--ink-accent); }
+.toggle-switch input:checked + .toggle-slider::before      { transform: translateX(20px); }
 
 /* ── Panel Footer ────────────────────────────── */
 .panel-footer {
@@ -482,46 +328,12 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   padding-top: 4px;
 }
 
-/* ── Buttons ─────────────────────────────────── */
-.btn {
+/* ── Settings Buttons ────────────────────────── */
+/* Only override what differs from dashboard_base.css btn classes */
+.btn-danger-sm {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 22px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  border: none;
-  transition: transform var(--t), box-shadow var(--t), background var(--t);
-}
-
-.btn:active { transform: scale(0.97); }
-
-.btn-primary {
-  background: linear-gradient(135deg, var(--ink-accent), #1a85ff);
-  color: white;
-  box-shadow: 0 4px 12px rgba(26,111,212,0.3);
-}
-
-.btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(26,111,212,0.4);
-}
-
-.btn-secondary {
-  background: var(--bg-main);
-  color: var(--text-primary);
-  border: 1.5px solid var(--border-light);
-}
-
-.btn-secondary:hover {
-  background: #e8eef7;
-  border-color: var(--ink-accent);
-}
-
-.btn-danger-sm {
+  gap: 6px;
   padding: 6px 14px;
   border-radius: 6px;
   font-size: 12px;
@@ -530,13 +342,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   cursor: pointer;
   border: 1.5px solid rgba(239,68,68,0.4);
   background: rgba(239,68,68,0.06);
-  color: var(--error);
+  color: var(--error, #ef4444);
   transition: background var(--t), border-color var(--t);
 }
 
 .btn-danger-sm:hover {
   background: rgba(239,68,68,0.12);
-  border-color: var(--error);
+  border-color: var(--error, #ef4444);
 }
 
 /* ── Badges ──────────────────────────────────── */
@@ -548,9 +360,9 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   font-weight: 600;
 }
 
-.badge.success { background: rgba(16,185,129,0.1); color: var(--success); }
-.badge.warning { background: rgba(245,158,11,0.1); color: var(--warning); }
-.badge.error   { background: rgba(239,68,68,0.1);  color: var(--error);   }
+.badge.success { background: rgba(16,185,129,0.1); color: var(--success, #10b981); }
+.badge.warning { background: rgba(245,158,11,0.1);  color: var(--warning, #f59e0b); }
+.badge.error   { background: rgba(239,68,68,0.1);   color: var(--error, #ef4444);   }
 
 /* ── Empty State ─────────────────────────────── */
 .empty-state {
@@ -586,8 +398,8 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   animation: toast-in 0.3s ease forwards;
 }
 
-.toast-success { border-left: 4px solid var(--success); }
-.toast-error   { border-left: 4px solid var(--error); }
+.toast-success { border-left: 4px solid var(--success, #10b981); }
+.toast-error   { border-left: 4px solid var(--error, #ef4444); }
 .toast-icon    { font-size: 18px; flex-shrink: 0; }
 
 @keyframes toast-in {
@@ -619,15 +431,10 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   }
 }
 
-@media (max-width: 968px) {
-  .sidebar { transform: translateX(-100%); }
-  .sidebar.open { transform: translateX(0); }
-  .main-content { margin-left: 0; max-width: 100%; }
-}
-
 @media (max-width: 640px) {
-  .main-content { padding: 16px; }
-  .form-grid { grid-template-columns: 1fr; }
-  .top-bar { flex-direction: column; align-items: flex-start; gap: 12px; }
-  .panel-section { padding: 20px 16px; }
+  .form-grid          { grid-template-columns: 1fr; }
+  .top-bar            { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .panel-section      { padding: 20px 16px; }
+  .toast-container    { left: 16px; right: 16px; bottom: 16px; }
+  .toast              { min-width: unset; }
 }

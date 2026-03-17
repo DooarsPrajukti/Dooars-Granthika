@@ -24,10 +24,17 @@
         <svg viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Issue Book
       </a>
-      <button class="btn btn--ghost" id="exportBtn">
-        <svg viewBox="0 0 20 20" fill="none"><path d="M4 14l6 4 6-4M10 2v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        Export
-      </button>
+      <a href="{% url 'transactions:export_transactions' %}" 
+          class="btn btn--ghost export-btn" id="exportBtn">
+
+          <svg viewBox="0 0 20 20" fill="none">
+            <path d="M4 14l6 4 6-4M10 2v12"
+            stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+
+          Export
+        </a>
     </div>
   </div>
 

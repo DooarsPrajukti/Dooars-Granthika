@@ -255,6 +255,36 @@ class BookCopy(models.Model):
     def __str__(self):
         return f"{self.copy_id} [{self.get_status_display()}]"
 
+    # ── DB-column sync ────────────────────────────────────────────────
+
+    def _sync_book_copy_counts(self) -> None:
+        """
+        Re-count available copies for the parent Book and write the value
+        to both Book.total_copies and Book.available_copies in a single
+        UPDATE query.
+
+        "Total Copies" in the book list represents total *available* copies —
+        i.e. copies whose status is AVAILABLE.  Both columns are kept in sync
+        with the available count so that any template or report reading either
+        field gets the correct available figure.
+
+        Called after every status change (save / delete / borrow / return).
+        """
+        qs          = BookCopy.objects.filter(book_id=self.book_id)
+        avail_count = qs.filter(status=BookCopy.Status.AVAILABLE).count()
+        Book.objects.filter(pk=self.book_id).update(
+            total_copies=avail_count,
+            available_copies=avail_count,
+        )
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self._sync_book_copy_counts()
+
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        self._sync_book_copy_counts()
+
     # ── Validation ────────────────────────────────────────────────────
 
     def clean(self):
@@ -293,6 +323,7 @@ class BookCopy(models.Model):
         self.borrowed_at = timezone.now()
         self.returned_at = None
         self.save(update_fields=["status", "borrowed_at", "returned_at", "updated_at"])
+        self._sync_book_copy_counts()
 
     def return_copy(self) -> None:
         """
@@ -308,3 +339,4 @@ class BookCopy(models.Model):
         self.status      = self.Status.AVAILABLE
         self.returned_at = timezone.now()
         self.save(update_fields=["status", "returned_at", "updated_at"])
+        self._sync_book_copy_counts()

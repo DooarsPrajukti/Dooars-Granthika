@@ -225,7 +225,7 @@ def book_create(request):
                     description      = d.get("description", ""),
                     price            = d.get("price"),
                     total_copies     = total,
-                    available_copies = total,  # always equals total on import
+                    available_copies = total,
                 )
                 create_book_copies(book, lib_code, total)
             created += 1
@@ -245,8 +245,8 @@ def book_create(request):
 
             with transaction.atomic():
                 book                  = form.save(commit=False)
-                book.owner            = request.user
-                book.category         = form.cleaned_data["category"]
+                book.owner        = request.user
+                book.category     = form.cleaned_data["category"]
                 book.total_copies     = total
                 book.available_copies = total
                 book.price            = form.cleaned_data.get("price") or None
@@ -317,8 +317,7 @@ def book_update(request, pk):
                 # BinaryField is editable=False by default — Django's UPDATE
                 # query omits it. Force-write cover columns whenever they changed.
                 update_kwargs = {
-                    "total_copies":     book.copy_count,
-                    "available_copies": book.available_copy_count,
+                    "total_copies": book.copy_count,
                 }
                 if cover_changed:
                     update_kwargs["cover_image"]     = updated.cover_image
@@ -751,7 +750,8 @@ def import_books_excel(request):
                     publication_year=d.get("publication_year") or None,
                     language=d.get("language", ""), edition=edition,
                     shelf_location=d.get("shelf_location", ""),
-                    total_copies=total, available_copies=total,
+                    total_copies=total,
+                    available_copies=total,
                     description=d.get("description", ""),
                     price=d.get("price") or None,
                 )

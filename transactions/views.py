@@ -1636,8 +1636,8 @@ def mark_lost(request, pk=None):
         txn.save(update_fields=["status", "lost_date", "notes", "fine_paid", "fine_paid_date", "updated_at"])
 
         book = txn.book
-        book.total_copies     = max(0, book.total_copies - 1)
-        book.available_copies = min(book.available_copies, book.total_copies)
+        # book.total_copies     = max(0, book.total_copies - 1)
+        # book.available_copies = min(book.available_copies, book.total_copies)
         book.save(update_fields=["total_copies", "available_copies"])
 
         # Mark the physical copy as lost (blocks re-issue)
@@ -2200,4 +2200,119 @@ def member_photo_image(request, pk):
     mime = (getattr(member, "photo_mime_type", None) or "image/jpeg").strip() or "image/jpeg"
     response = HttpResponse(image_bytes, content_type=mime)
     response["Cache-Control"] = "private, max-age=3600"
+    return response
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
+from django.http import HttpResponse
+from .models import Transaction
+
+
+def export_transactions_excel(request):
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Transactions"
+
+    headers = [
+        "Transaction ID",
+        "Member",
+        "Book",
+        "Issue Date",
+        "Due Date",
+        "Return Date",
+        "Status",
+        "Days Borrowed",
+        "Overdue Days",
+        "Fine Amount",
+        "Damage Charge",
+        "Fine Paid",
+        "Issued By",
+        "Returned To",
+    ]
+
+    # Header Style
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
+    header_align = Alignment(horizontal="center", vertical="center")
+
+    sheet.append(headers)
+
+    for col in range(1, len(headers) + 1):
+        cell = sheet.cell(row=1, column=col)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = header_align
+
+    transactions = Transaction.objects.all()
+
+    row = 2
+    for t in transactions:
+
+        # Fine paid logic
+        if t.status == "issued" or t.fine_amount == 0:
+            fine_status = ""
+        else:
+            fine_status = "✔" if t.fine_paid else "❌"
+
+        sheet.append([
+            t.transaction_id,
+            str(t.member),
+            str(t.book),
+            t.issue_date,
+            t.due_date,
+            t.return_date,
+            t.status,
+            t.days_borrowed,
+            t.overdue_days,
+            float(t.fine_amount),
+            float(t.damage_charge),
+            fine_status,
+            t.issued_by,
+            t.returned_to,
+        ])
+
+        # STATUS COLOR
+        status_cell = sheet.cell(row=row, column=7)
+
+        if t.status == "returned":
+            status_cell.font = Font(color="00B050", bold=True)  # green
+        elif t.status == "lost":
+            status_cell.font = Font(color="FF0000", bold=True)  # red
+        elif t.status == "issued":
+            status_cell.font = Font(color="0070C0", bold=True)  # blue
+
+        # FINE PAID COLOR
+        fine_cell = sheet.cell(row=row, column=12)
+
+        if fine_status == "✔":
+            fine_cell.font = Font(color="00B050", bold=True)
+        elif fine_status == "❌":
+            fine_cell.font = Font(color="FF0000", bold=True)
+
+        row += 1
+
+    # Column widths
+    sheet.column_dimensions["A"].width = 27
+    sheet.column_dimensions["B"].width = 27
+    sheet.column_dimensions["C"].width = 70
+
+    for col in range(4, 15):
+        column_letter = get_column_letter(col)
+        sheet.column_dimensions[column_letter].width = 18
+
+    # Freeze header
+    sheet.freeze_panes = "A2"
+
+    # Filter
+    sheet.auto_filter.ref = sheet.dimensions
+
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    response["Content-Disposition"] = "attachment; filename=Transactions.xlsx"
+
+    workbook.save(response)
+
     return response

@@ -2,30 +2,30 @@
   <table class="books-table">
     <thead>
       <tr>
-        <th data-sort="sn">#<span class="sort-icon">▲</span></th>
-        <th data-sort="copy_id_range">Copy ID Range <span class="sort-icon">▲</span></th>
-        <th data-sort="title">Book Title <span class="sort-icon">▲</span></th>
-        <th data-sort="author">Author <span class="sort-icon">▲</span></th>
-        <th data-sort="isbn">ISBN <span class="sort-icon">▲</span></th>
-        <th data-sort="category">Category <span class="sort-icon">▲</span></th>
-        <th data-sort="total">Total Copies <span class="sort-icon">▲</span></th>
-        <th data-sort="status">Stock Status <span class="sort-icon">▲</span></th>
-        <th data-sort="price">Price (₹) <span class="sort-icon">▲</span></th>
-        <th>Actions</th>
+        <th data-sort="sn" class="col-left">#<span class="sort-icon">▲</span></th>
+        <th data-sort="copy_id_range" class="col-left">Copy ID Range <span class="sort-icon">▲</span></th>
+        <th data-sort="title" class="col-left">Book Title <span class="sort-icon">▲</span></th>
+        <th data-sort="author" class="col-left">Author <span class="sort-icon">▲</span></th>
+        <th data-sort="isbn" class="col-center">ISBN <span class="sort-icon">▲</span></th>
+        <th data-sort="category" class="col-center">Category <span class="sort-icon">▲</span></th>
+        <th data-sort="total" class="col-center">Total Copies <span class="sort-icon">▲</span></th>
+        <th data-sort="price" class="col-center">Price (₹) <span class="sort-icon">▲</span></th>
+        <th data-sort="status" class="col-center col-sticky-status">Stock Status <span class="sort-icon">▲</span></th>
+        <th class="col-center col-sticky-actions">Actions</th>
       </tr>
     </thead>
     <tbody id="booksTableBody">
       {% for book in books %}
       <tr>
-        <td class="text-muted text-sm">{{ page_obj.start_index|add:forloop.counter0 }}</td>
-        <td class="text-muted text-sm" style="font-family:monospace;letter-spacing:.03em;">
+        <td class="text-muted text-sm col-left">{{ page_obj.start_index|add:forloop.counter0 }}</td>
+        <td class="text-muted text-sm col-left" style="font-family:monospace;letter-spacing:.03em;">
           {% with first_copy=book.copies.first last_copy=book.copies.last %}
             {% if first_copy %}
               {% if first_copy.copy_id == last_copy.copy_id %}
                 {{ first_copy.copy_id }}
               {% else %}
                 {{ first_copy.copy_id }}<br>
-                <span style="color:var(--text-muted);font-size:.7rem;">↓</span><br>
+                <span style="display:block;text-align:center;color:var(--text-muted);font-size:.7rem;">↓</span><br>
                 {{ last_copy.copy_id }}
               {% endif %}
             {% else %}
@@ -33,12 +33,13 @@
             {% endif %}
           {% endwith %}
         </td>
-        <td class="book-title-cell">{{ book.title }}</td>
-        <td>{{ book.author }}</td>
-        <td class="text-muted text-sm">{{ book.isbn }}</td>
-        <td data-category="{{ book.category.slug }}">{{ book.category.name }}</td>
-        <td>{{ book.total_copies }}</td>
-        <td>
+        <td class="book-title-cell col-left">{{ book.title }}</td>
+        <td class="col-left">{{ book.author }}</td>
+        <td class="text-muted text-sm col-center">{{ book.isbn }}</td>
+        <td class="col-center" data-category="{{ book.category.slug }}">{{ book.category.name }}</td>
+        <td class="col-center">{{ book.total_copies }}</td>
+        <td class="text-sm col-center">{% if book.price %}₹{{ book.price }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        <td class="col-center col-sticky-status">
           {% if book.available_copies == 0 %}
             <span class="badge badge-out-stock">Out of Stock</span>
           {% elif book.available_copies <= 3 %}
@@ -47,9 +48,8 @@
             <span class="badge badge-available">Available</span>
           {% endif %}
         </td>
-        <td class="text-sm">{% if book.price %}₹{{ book.price }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
-        <td>
-          <div class="action-btns">
+        <td class="col-center col-sticky-actions">
+          <div class="action-btns" style="justify-content:center;">
             <a href="{% url 'books:book_detail' book.pk %}" class="action-btn action-btn-view" data-tooltip="View">
               <i class="fas fa-eye"></i>
             </a>

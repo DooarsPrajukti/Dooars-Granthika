@@ -4,21 +4,19 @@
 
 @import url("members.css");
 
-/* ── Filters always on ONE line ── */
+/* ── Filters — wrap naturally, no horizontal scroll ── */
 .members-list-page .filters-section {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
 }
 .members-list-page .filters-grid {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
-  min-width: max-content;
 }
 .members-list-page .filters-grid .filter-group {
-  flex: 1 1 0;
-  min-width: 50px;
+  flex: 1 1 140px;
+  min-width: 120px;
   max-width: 200px;
 }
 .members-list-page .filters-grid .filter-actions {

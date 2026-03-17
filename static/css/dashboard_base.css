@@ -1,48 +1,103 @@
 /* ============================================================
-   dashboard_base.css
-   Shared layout styles for ALL dashboard pages.
-   Covers: reset, CSS variables, body, sidebar, main content,
-           top-bar, nav items, site notification bar,
-           Django messages, and responsive breakpoints.
+   dashboard_base.css - Modern Blue-White Dashboard Theme
+   Clean and professional design with blue accents
    ============================================================ */
 
 /* ───────────────────────────────────────────
-   1. CSS Custom Properties (Design Tokens)
+   1. CSS Custom Properties (Blue-White Theme)
 ─────────────────────────────────────────── */
 :root {
-  /* Brand palette */
-  --ink-dark:    #0a1628;
-  --ink-mid:     #0d1f3c;
-  --ink-deep:    #0c2d6b;
-  --ink-accent:  #1a6fd4;
-  --ink-glow:    #60b4ff;
+  /* Blue Color Palette */
+  --blue-50:   #eff6ff;
+  --blue-100:  #dbeafe;
+  --blue-200:  #bfdbfe;
+  --blue-300:  #93c5fd;
+  --blue-400:  #60a5fa;
+  --blue-500:  #3b82f6;
+  --blue-600:  #2563eb;
+  --blue-700:  #1d4ed8;
+  --blue-800:  #1e40af;
+  --blue-900:  #1e3a8a;
 
-  /* Surface colours */
-  --bg-main:     #f0f4f9;
+  /* Primary Brand Colors */
+  --primary: #3b82f6;
+  --primary-dark: #2563eb;
+  --primary-light: #60a5fa;
+  --primary-bg: #eff6ff;
+
+  /* Neutral Grays */
+  --gray-50:  #f9fafb;
+  --gray-100: #f3f4f6;
+  --gray-200: #e5e7eb;
+  --gray-300: #d1d5db;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --gray-600: #4b5563;
+  --gray-700: #374151;
+  --gray-800: #1f2937;
+  --gray-900: #111827;
+
+  /* Surface Colors */
+  --bg-main:     #f8fafc;
   --bg-card:     #ffffff;
-  --bg-sidebar:  #0a1628;
+  --bg-sidebar:  #1e3a8a;
+  --bg-hover:    #f1f5f9;
+  --bg-glass:    rgba(255, 255, 255, 0.9);
 
-  /* Text */
-  --text-primary:   #0a1628;
-  --text-secondary: #4a5f7f;
-  --text-muted:     #7a8fa9;
-  --text-light:     #e8f0f8;
+  /* Text Colors */
+  --text-primary:   #1f2937;
+  --text-secondary: #6b7280;
+  --text-muted:     #9ca3af;
+  --text-light:     #f3f4f6;
+  --text-white:     #ffffff;
 
   /* Borders */
-  --border-light: #d8e2ef;
-  --border-main:  #b8cee0;
+  --border-light:  #e5e7eb;
+  --border-main:   #d1d5db;
+  --border-hover:  #3b82f6;
 
-  /* Semantic colours */
+  /* Semantic Colors */
   --success: #10b981;
   --warning: #f59e0b;
   --error:   #ef4444;
   --info:    #3b82f6;
 
+  /* Gradients */
+  --gradient-primary: linear-gradient(135deg, #3b82f6 0%, #60a5fa 100%);
+  --gradient-success: linear-gradient(135deg, #10b981 0%, #34d399 100%);
+  --gradient-warning: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
+  --gradient-danger:  linear-gradient(135deg, #ef4444 0%, #f87171 100%);
+
   /* Shadows */
-  --shadow-sm:   0 1px 3px  rgba(10, 22, 40, 0.08);
-  --shadow-md:   0 4px 12px rgba(10, 22, 40, 0.12);
-  --shadow-lg:   0 8px 24px rgba(10, 22, 40, 0.15);
-  --shadow-card: 0 2px 8px  rgba(10, 22, 40, 0.06);
+  --shadow-xs:   0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm:   0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md:   0 4px 6px rgba(0, 0, 0, 0.07);
+  --shadow-lg:   0 10px 15px rgba(0, 0, 0, 0.08);
+  --shadow-xl:   0 20px 25px rgba(0, 0, 0, 0.1);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-hover: 0 8px 16px rgba(0, 0, 0, 0.1);
+
+  /* Transitions */
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Spacing */
+  --spacing-xs: 0.25rem;
+  --spacing-sm: 0.5rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 1.5rem;
+  --spacing-xl: 2rem;
+  --spacing-2xl: 3rem;
+
+  /* Border Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  /* Hamburger trigger height — used to offset content on mobile */
+  --hamburger-trigger-size: 48px;
 }
 
 /* ───────────────────────────────────────────
@@ -57,27 +112,35 @@
 }
 
 body {
-  font-family: 'Inter', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background: var(--bg-main);
   color: var(--text-primary);
   line-height: 1.6;
   overflow-x: hidden;
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 /* ───────────────────────────────────────────
-   3. Dashboard Wrapper (flex shell)
+   3. Dashboard Wrapper
 ─────────────────────────────────────────── */
 .dashboard-wrapper {
   display: flex;
   min-height: 100vh;
   width: 100%;
+  position: relative;
 }
 
 /* ───────────────────────────────────────────
-   4. Sidebar
+   4. Sidebar - Blue Theme
 ─────────────────────────────────────────── */
 .sidebar {
-  width: 260px;
+  width: 240px;
   background: var(--bg-sidebar);
   color: var(--text-light);
   display: flex;
@@ -87,101 +150,131 @@ body {
   top: 0;
   height: 100vh;
   z-index: 100;
-  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.1);
+  transition: transform var(--transition-slow);
 }
 
-/* Header */
 .sidebar-header {
-  padding: 24px 20px;
+  padding: 28px 24px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .sidebar .logo-container {
-  width: 44px;
-  height: 44px;
-  background: linear-gradient(135deg, var(--ink-accent), var(--ink-glow));
-  border-radius: 10px;
+  width: 48px;
+  height: 48px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(96, 180, 255, 0.3);
+  transition: transform var(--transition-base);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.sidebar .logo-container:hover {
+  transform: translateY(-2px) scale(1.05);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .sidebar .logo-container img {
-  width: 45px;
-  height: 45px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
+  border-radius: 6px;
 }
 
 .sidebar .logo-text {
   font-size: 18px;
   font-weight: 700;
-  color: var(--text-light);
-  letter-spacing: 0.02em;
+  color: white;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
 }
 
-/* Nav list */
+/* Navigation */
 .sidebar-nav {
   flex: 1;
-  padding: 20px 0;
+  padding: 24px 16px;
   overflow-y: auto;
   list-style: none;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-nav::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 3px;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 20px;
-  color: rgba(255, 255, 255, 0.7);
+  padding: 12px 16px;
+  margin: 4px 0;
+  color: rgba(255, 255, 255, 0.75);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
-  transition: all 0.2s ease;
-  border-left: 3px solid transparent;
+  transition: all var(--transition-base);
+  border-radius: var(--radius-md);
+  position: relative;
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  transform: translateX(2px);
 }
 
-/* Click/press state — comes first so .active class always wins */
-.nav-item:active {
-  background: rgba(96, 180, 255, 0.15);
-  color: var(--ink-glow);
+.nav-item.active {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  font-weight: 600;
 }
 
-/* Current-page highlight — higher specificity than :active above */
-.sidebar-nav .nav-item.active {
-  background: rgba(2, 96, 179, 0.12);
-  color: var(--ink-glow);
-  border-left-color: var(--ink-glow);
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 60%;
+  background: white;
+  border-radius: 0 3px 3px 0;
 }
 
 .nav-icon {
   font-size: 18px;
   width: 24px;
   text-align: center;
+  flex-shrink: 0;
 }
 
-/* Footer */
 .sidebar-footer {
-  padding: 12px 0;
+  padding: 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .nav-item.logout {
-  color: rgba(255, 100, 100, 0.8);
+  color: rgba(255, 180, 180, 0.9);
 }
 
 .nav-item.logout:hover {
-  background: rgba(255, 100, 100, 0.1);
-  color: rgba(255, 100, 100, 1);
+  background: rgba(255, 100, 100, 0.15);
+  color: #ff6b6b;
 }
 
 /* ───────────────────────────────────────────
@@ -189,311 +282,392 @@ body {
 ─────────────────────────────────────────── */
 .main-content {
   flex: 1;
-  margin-left: 260px;
-  padding: 24px 32px;
-  max-width: calc(100% - 260px);
+  margin-left: 280px;
+  padding: 32px 40px;
+  max-width: calc(100% - 280px);
+  min-height: 100vh;
+  position: relative;
+}
+
+.content-area {
+  width: 100%;
 }
 
 /* ───────────────────────────────────────────
-   6. Top Bar
+   6. Buttons
 ─────────────────────────────────────────── */
-.top-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 32px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.page-title h1 {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.page-title .subtitle {
-  font-size: 14px;
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
-.top-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
-/* Icon button (bell, etc.) */
-.btn-icon {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  border: 1px solid var(--border-light);
-  background: var(--bg-card);
-  font-size: 20px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
+.btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary);
+  gap: 8px;
+  padding: 10px 20px;
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-base);
+  text-decoration: none;
+  line-height: 1.5;
 }
 
-.btn-icon:hover {
-  background: var(--bg-main);
-  border-color: var(--ink-accent);
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-primary:hover {
+  background: var(--primary-dark);
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
 
-.notification-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  background: var(--error);
-  color: white;
-  font-size: 10px;
-  font-weight: 700;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid var(--bg-card);
-}
-
-/* User profile chip */
-.user-profile {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.user-profile:hover {
-  background: var(--bg-main);
-  box-shadow: var(--shadow-sm);
-}
-
-.avatar-img {
-  width: 60px;
-  height: 60px;
-  border-radius: 8px;
-  object-fit: contain;
-  border: 2px solid var(--border-light);
-  background: var(--bg-main);
-  padding: 2px;
-}
-
-.user-info {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.user-name {
-  font-size: 14px;
-  font-weight: 600;
+.btn-secondary {
+  background: white;
   color: var(--text-primary);
+  border: 1px solid var(--border-main);
 }
 
-.user-role {
-  font-size: 12px;
-  color: var(--text-muted);
+.btn-secondary:hover {
+  background: var(--bg-hover);
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 /* ───────────────────────────────────────────
-   7. Section Titles & Dividers
-─────────────────────────────────────────── */
-.page-section-title {
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 2rem 0 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.page-section-title i {
-  color: var(--ink-accent);
-}
-
-.divider {
-  border: none;
-  border-top: 1px solid var(--border-light);
-  margin: 2rem 0;
-}
-
-/* ───────────────────────────────────────────
-   8. Site-wide Notification Bar
+   7. Site Notification Bar
+   FIX: changed from sticky to fixed so it
+   stays visible above the fixed sidebar and
+   doesn't scroll away on mobile.
+   Added z-index above sidebar (z: 200).
 ─────────────────────────────────────────── */
 .site-notif-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 20px;
-  height: 40px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  position: sticky;
+  gap: 12px;
+  padding: 12px 24px;
+  background: var(--blue-600);
+  color: white;
+  font-size: 14px;
+  position: fixed;
   top: 0;
-  z-index: 500;
-  width: 100%;
+  left: 0;
+  right: 0;
+  z-index: 200;
+  box-shadow: var(--shadow-sm);
 }
 
-.site-notif-bar--info    { background: #1a6fd4; color: #fff; }
-.site-notif-bar--warning { background: #f59e0b; color: #fff; }
-.site-notif-bar--error   { background: #ef4444; color: #fff; }
-.site-notif-bar--success { background: #10b981; color: #fff; }
+/* When the notification bar is present, push sidebar and content down */
+body:has(.site-notif-bar) .sidebar {
+  top: 45px;
+  height: calc(100vh - 45px);
+}
 
-.site-notif-bar__icon { font-size: 14px; opacity: 0.9; flex-shrink: 0; }
+body:has(.site-notif-bar) .main-content {
+  padding-top: calc(32px + 45px);
+}
+
+body:has(.site-notif-bar) .hamburger-open-trigger {
+  top: calc(16px + 45px);
+}
+
+.site-notif-bar--info {
+  background: var(--blue-600);
+}
+
+.site-notif-bar--success {
+  background: var(--success);
+}
+
+.site-notif-bar--warning {
+  background: var(--warning);
+}
+
+.site-notif-bar--error {
+  background: var(--error);
+}
+
+.site-notif-bar__icon {
+  font-size: 16px;
+}
 
 .site-notif-bar__msg {
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 500;
 }
 
 .site-notif-bar__link {
-  color: inherit;
-  font-weight: 700;
+  color: white;
   text-decoration: underline;
-  white-space: nowrap;
-  flex-shrink: 0;
-  opacity: 0.95;
+  font-weight: 600;
+  margin-left: 8px;
 }
 
-.site-notif-bar__link:hover { opacity: 1; }
-
 .site-notif-bar__close {
-  background: none;
+  background: rgba(255, 255, 255, 0.2);
   border: none;
-  color: inherit;
+  color: white;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   cursor: pointer;
-  font-size: 13px;
-  opacity: 0.75;
-  padding: 4px 6px;
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-base);
   flex-shrink: 0;
-  transition: opacity 0.15s;
 }
 
 .site-notif-bar__close:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.15);
-}
-
-/* Offset main content when notification bar is present */
-body:has(.site-notif-bar) .main-content {
-  padding-top: 20px;
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(1.1);
 }
 
 /* ───────────────────────────────────────────
-   9. Django Messages (toast alerts)
+   8. Messages (Django Messages)
+   FIX: added top offset to avoid overlap
+   with the fixed notification bar.
 ─────────────────────────────────────────── */
 .messages-container {
-  margin-bottom: 20px;
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2000;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  max-width: 400px;
+}
+
+/* Shift messages down when the notification bar is present */
+body:has(.site-notif-bar) .messages-container {
+  top: calc(20px + 45px);
 }
 
 .message {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-radius: 8px;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
-  border-left: 4px solid transparent;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-lg);
+  animation: slideIn 0.3s ease-out;
+  border-left: 4px solid;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.message i {
+  font-size: 18px;
+  flex-shrink: 0;
 }
 
 .message--success {
-  background: #e8f8f0;
-  color: #1a7f5a;
+  background: #f0fdf4;
+  color: #166534;
   border-color: var(--success);
 }
 
 .message--error {
   background: #fef2f2;
-  color: #dc2626;
+  color: #991b1b;
   border-color: var(--error);
 }
 
 .message--warning {
   background: #fffbeb;
-  color: #d97706;
+  color: #92400e;
   border-color: var(--warning);
 }
 
 .message--info {
   background: #eff6ff;
-  color: #2563eb;
+  color: #1e40af;
   border-color: var(--info);
 }
 
 .message-close {
   margin-left: auto;
-  background: none;
+  background: rgba(0, 0, 0, 0.05);
   border: none;
-  font-size: 16px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
   cursor: pointer;
   color: inherit;
-  opacity: 0.6;
-  transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-base);
+  flex-shrink: 0;
 }
 
-.message-close:hover { opacity: 1; }
+.message-close:hover {
+  background: rgba(0, 0, 0, 0.1);
+  transform: scale(1.1);
+}
 
 /* ───────────────────────────────────────────
-   10. Shared Utility: Badges & Status
+   9. Badges
 ─────────────────────────────────────────── */
 .badge {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 12px;
   font-size: 12px;
   font-weight: 600;
-  text-transform: capitalize;
 }
 
-.badge.success { background: rgba(16, 185, 129, 0.1); color: var(--success); }
-.badge.warning { background: rgba(245, 158, 11, 0.1);  color: var(--warning); }
-.badge.error   { background: rgba(239, 68, 68,  0.1);  color: var(--error); }
-.badge.info    { background: rgba(59, 130, 246,  0.1); color: var(--info); }
+.badge.success {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--success);
+}
+
+.badge.warning {
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--warning);
+}
+
+.badge.error {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--error);
+}
+
+.badge.info {
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--info);
+}
 
 /* ───────────────────────────────────────────
-   11. Shared Utility: Empty State
+   10. Empty State
 ─────────────────────────────────────────── */
 .empty-state {
   text-align: center;
-  padding: 40px 20px;
+  padding: 60px 20px;
   color: var(--text-muted);
-  font-size: 14px;
-  font-style: italic;
+}
+
+.empty-state i {
+  font-size: 48px;
+  color: var(--gray-300);
+  margin-bottom: 16px;
+}
+
+.empty-state p {
+  margin-top: 12px;
+  font-weight: 500;
+  font-size: 15px;
 }
 
 /* ───────────────────────────────────────────
-   12. Responsive Breakpoints (layout only)
+   11. Hamburger Menu (Mobile)
+   FIX: .hamburger-open-trigger now has an
+   explicit `display: none` as its base state
+   (not only under body.sidebar-closed) to
+   prevent flash on desktop.
+   FIX: .sidebar-overlay no longer uses
+   `display: none` — it uses visibility +
+   opacity so the CSS fade transition actually
+   plays. JS should toggle `.visible` only.
+─────────────────────────────────────────── */
+.hamburger {
+  display: none;
+  align-self: flex-end;
+  margin: 12px;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 18px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-base);
+}
+
+.hamburger:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Base state: always hidden; JS/media query reveals it */
+.hamburger-open-trigger {
+  display: none;
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 200;
+  width: var(--hamburger-trigger-size);
+  height: var(--hamburger-trigger-size);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--blue-600);
+  color: white;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: var(--shadow-lg);
+  transition: all var(--transition-base);
+  align-items: center;
+  justify-content: center;
+}
+
+.hamburger-open-trigger:hover {
+  background: var(--blue-700);
+  transform: scale(1.05);
+}
+
+/* Only show the trigger on mobile when sidebar is closed */
+@media (max-width: 968px) {
+  body.sidebar-closed .hamburger-open-trigger {
+    display: flex;
+  }
+}
+
+/* FIX: removed `display: none` — use visibility/opacity for animatable overlay */
+.sidebar-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 99;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-slow), visibility var(--transition-slow);
+  backdrop-filter: blur(2px);
+}
+
+.sidebar-overlay.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* ───────────────────────────────────────────
+   12. Responsive
 ─────────────────────────────────────────── */
 @media (max-width: 968px) {
+  .hamburger {
+    display: flex;
+  }
+
   .sidebar {
     transform: translateX(-100%);
-    transition: transform 0.3s ease;
   }
 
   .sidebar.open {
@@ -503,21 +677,24 @@ body:has(.site-notif-bar) .main-content {
   .main-content {
     margin-left: 0;
     max-width: 100%;
+    /* FIX: add top padding to clear the fixed hamburger trigger button */
+    padding: calc(var(--hamburger-trigger-size) + 24px) 20px 24px;
   }
 }
 
 @media (max-width: 640px) {
   .main-content {
-    padding: 16px;
+    padding: calc(var(--hamburger-trigger-size) + 20px) 16px 20px;
   }
 
-  .top-bar {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
+  .sidebar {
+    width: 260px;
   }
 
-  .user-info {
-    display: none;
+  .messages-container {
+    left: 16px;
+    right: 16px;
+    max-width: none;
+    top: calc(var(--hamburger-trigger-size) + 16px);
   }
 }

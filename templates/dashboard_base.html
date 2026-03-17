@@ -53,12 +53,24 @@
 </div>
 {% endif %}
 
+<!-- Fixed open-trigger (mobile only, shown when sidebar is closed) -->
+<button class="hamburger-open-trigger" id="sidebarOpenTrigger" aria-label="Open navigation">
+  <i class="fas fa-bars"></i>
+</button>
+
+<!-- Sidebar overlay (mobile only) -->
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
 <div class="dashboard-wrapper">
 
   <!-- ════════════════════════════════════════
        SIDEBAR
   ════════════════════════════════════════ -->
   <nav class="sidebar">
+    <!-- Hamburger / close button — mobile only, sits above the logo -->
+    <button class="hamburger" id="hamburgerBtn" aria-label="Open navigation">
+      <i class="fas fa-bars"></i>
+    </button>
     <div class="sidebar-header">
       <div class="logo-container">
         <img src="{% static 'assets/img/logo2.png' %}" alt="Logo" />
@@ -157,6 +169,7 @@
 ════════════════════════════════════════ -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="{% static 'js/notifications.js' %}"></script>
+<script src="{% static 'js/dashboard_base.js' %}"></script>
 {% block extra_js %}{% endblock %}
 
 </body>
