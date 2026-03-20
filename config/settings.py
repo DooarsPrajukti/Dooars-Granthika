@@ -51,6 +51,8 @@ INSTALLED_APPS = [
     'transactions',
     'reports',
     'finance',
+    'subscriptions',
+    'superuser',
 ]
 
 MIDDLEWARE = [

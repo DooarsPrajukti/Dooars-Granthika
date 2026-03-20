@@ -99,10 +99,17 @@
 
       <!-- Logo -->
       <div class="panel-section">
-        <h2 class="section-heading">Organisation Logo</h2>
+        <h2 class="section-heading">
+          Organisation Logo
+          {% if plan and not plan.allow_custom_branding %}
+            <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
+              <i class="fas fa-lock"></i> Upgrade to unlock
+            </a>
+          {% endif %}
+        </h2>
         <p class="section-desc">This logo appears across the platform. JPG, PNG or GIF · Max 2 MB.</p>
 
-        <div class="avatar-row">
+        <div class="avatar-row{% if plan and not plan.allow_custom_branding %} plan-gate-overlay{% endif %}">
           <div class="avatar-wrap">
             {% if library_logo_b64 %}
               <img src="{{ library_logo_b64 }}" alt="Organisation Logo" class="avatar-img" id="avatar-preview" />
@@ -113,13 +120,20 @@
             {% endif %}
           </div>
           <div class="avatar-actions">
-            <label class="btn btn-secondary" for="avatar-upload">
-              <i class="fas fa-upload"></i> Upload Logo
-            </label>
-            <input type="file" id="avatar-upload" name="library_logo" accept="image/*" class="sr-only" />
-            <button type="submit" class="btn btn-danger-sm" name="remove_logo" value="1" data-form="profile">
-              <i class="fas fa-trash-alt"></i> Remove Logo
-            </button>
+            {% if plan and not plan.allow_custom_branding %}
+              <span class="btn btn-secondary" style="opacity:.45;cursor:not-allowed;pointer-events:none">
+                <i class="fas fa-upload"></i> Upload Logo
+              </span>
+              <input type="file" id="avatar-upload" name="library_logo" accept="image/*" class="sr-only" disabled />
+            {% else %}
+              <label class="btn btn-secondary" for="avatar-upload">
+                <i class="fas fa-upload"></i> Upload Logo
+              </label>
+              <input type="file" id="avatar-upload" name="library_logo" accept="image/*" class="sr-only" />
+              <button type="submit" class="btn btn-danger-sm" name="remove_logo" value="1" data-form="profile">
+                <i class="fas fa-trash-alt"></i> Remove Logo
+              </button>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -375,15 +389,30 @@
 
       <!-- AppearanceSettings -->
       <div class="panel-section">
-        <h2 class="section-heading">Appearance</h2>
+        <h2 class="section-heading">
+          Appearance
+          {% if plan and not plan.allow_custom_branding %}
+            <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
+              <i class="fas fa-lock"></i> Upgrade to unlock
+            </a>
+          {% endif %}
+        </h2>
         <p class="section-desc">Customise the look and feel of your dashboard.</p>
 
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label" for="primary_color">Primary Colour</label>
             <input class="field-input" type="color" id="primary_color" name="primary_color"
-                   value="{{ system_settings.primary_color }}" />
-            <span class="field-hint">Accent colour used in buttons, links, and highlights.</span>
+                   value="{{ system_settings.primary_color }}"
+                   {% if plan and not plan.allow_custom_branding %}disabled style="opacity:.45;cursor:not-allowed"{% endif %} />
+            <span class="field-hint">
+              Accent colour used in buttons, links, and highlights.
+              {% if plan and not plan.allow_custom_branding %}
+                <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="margin-left:6px">
+                  <i class="fas fa-lock"></i> Upgrade
+                </a>
+              {% endif %}
+            </span>
           </div>
         </div>
 
@@ -455,14 +484,28 @@
 
         <div class="toggle-list">
           {% for notif in notification_settings %}
-          <div class="toggle-item">
+          <div class="toggle-item{% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %} toggle-item--locked{% endif %}{% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">{{ notif.label }}</div>
+              <div class="toggle-label">
+                {{ notif.label }}
+                {% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %}
+                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
+                    <i class="fas fa-lock"></i> Upgrade to unlock
+                  </a>
+                {% endif %}
+                {% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %}
+                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
+                    <i class="fas fa-lock"></i> Upgrade to unlock
+                  </a>
+                {% endif %}
+              </div>
               <div class="toggle-desc">{{ notif.description }}</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %} toggle-switch--locked{% endif %}{% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="{{ notif.key }}"
-                     {% if notif.enabled %}checked{% endif %} />
+                     {% if notif.enabled %}checked{% endif %}
+                     {% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %}disabled{% endif %}
+                     {% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -595,14 +638,22 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if plan and not plan.allow_advance_booking %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Allow Advance Booking</div>
+              <div class="toggle-label">
+                Allow Advance Booking
+                {% if plan and not plan.allow_advance_booking %}
+                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
+                    <i class="fas fa-lock"></i> Upgrade to unlock
+                  </a>
+                {% endif %}
+              </div>
               <div class="toggle-desc">Let members reserve books before they are available.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if plan and not plan.allow_advance_booking %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_advance_booking"
-                     {% if loan_settings.allow_advance_booking %}checked{% endif %} />
+                     {% if loan_settings.allow_advance_booking %}checked{% endif %}
+                     {% if plan and not plan.allow_advance_booking %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -735,74 +786,361 @@
 
 
     <!-- ══════════════════════════════════
-         SUBSCRIPTION TAB  (Subscription — read-only display)
+         SUBSCRIPTION TAB  (read-only — librarian may only toggle active)
     ══════════════════════════════════ -->
     <div class="settings-panel" id="tab-subscription">
 
-      {% with sub=library.subscription %}
+      {% if subscription %}
+      {% with sub=subscription plan=subscription.plan %}
 
-      <!-- Gradient plan banner reusing panel-section base -->
-      <div class="panel-section" style="background:linear-gradient(135deg,#0c2d6b 0%,#1a6fd4 100%);border-color:transparent">
+      <!-- ── Plan banner ────────────────────────────────────────── -->
+      <div class="panel-section"
+           style="background:linear-gradient(135deg,#0c2d6b 0%,#1a6fd4 100%);border-color:transparent">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
           <div>
             <p style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.6);margin-bottom:8px">
               Current Plan
             </p>
             <h2 style="font-size:34px;font-weight:800;color:#fff;margin:0;letter-spacing:.01em">
-              {{ sub.plan|title }}
+              {{ plan.name }}
             </h2>
+            {% if plan.tagline %}
+            <p style="font-size:13px;color:rgba(255,255,255,.65);margin-top:6px">{{ plan.tagline }}</p>
+            {% endif %}
           </div>
           <div style="text-align:right">
-            {% if sub.is_active and not sub.is_expired %}
+            {% if sub.is_active %}
               <span style="display:inline-block;padding:5px 14px;background:rgba(16,185,129,.2);color:#6ee7b7;border-radius:20px;font-size:12px;font-weight:700">
                 ✓ ACTIVE
               </span>
-            {% else %}
+            {% elif sub.status == 'expired' %}
               <span style="display:inline-block;padding:5px 14px;background:rgba(239,68,68,.2);color:#fca5a5;border-radius:20px;font-size:12px;font-weight:700">
                 ⚠ EXPIRED
               </span>
+            {% elif sub.status == 'cancelled' %}
+              <span style="display:inline-block;padding:5px 14px;background:rgba(107,114,128,.25);color:#d1d5db;border-radius:20px;font-size:12px;font-weight:700">
+                ✕ CANCELLED
+              </span>
+            {% else %}
+              <span style="display:inline-block;padding:5px 14px;background:rgba(245,158,11,.2);color:#fcd34d;border-radius:20px;font-size:12px;font-weight:700">
+                ● {{ sub.get_status_display }}
+              </span>
             {% endif %}
             <p style="font-size:13px;color:rgba(255,255,255,.75);margin-top:8px">
-              Valid until <strong style="color:#fff">{{ sub.expiry_date|date:"d M Y" }}</strong>
+              {% if sub.is_expiring_soon %}
+                <span style="color:#fcd34d;font-weight:600">⚠ Expires in {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }}</span>
+              {% else %}
+                Valid until <strong style="color:#fff">{{ sub.expiry_date|date:"d M Y" }}</strong>
+              {% endif %}
+            </p>
+            <p style="font-size:12px;color:rgba(255,255,255,.5);margin-top:4px">
+              {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }} remaining ·
+              Renewed {{ sub.renewal_count }} time{{ sub.renewal_count|pluralize }}
             </p>
           </div>
         </div>
       </div>
 
-      <!-- Details grid -->
+      <!-- ── Read-only plan details ─────────────────────────────── -->
       <div class="panel-section">
         <h2 class="section-heading">Plan Details</h2>
-        <p class="section-desc">Your current subscription information. Contact support to upgrade or renew.</p>
+        <p class="section-desc">
+          Your current subscription information.
+          To change your plan or renew, visit the
+          <a href="{% url 'subscriptions:plans' %}" style="color:var(--ink-accent,#2563eb);font-weight:600">Subscription Plans</a> page.
+        </p>
 
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label">Plan</label>
             <input class="field-input" type="text"
-                   value="{{ sub.plan|title }}" readonly
+                   value="{{ plan.name }}" readonly
                    style="font-weight:700;color:var(--ink-accent);cursor:default" />
           </div>
           <div class="field-group">
             <label class="field-label">Status</label>
             <input class="field-input" type="text"
-                   value="{% if sub.is_active and not sub.is_expired %}Active{% else %}Expired{% endif %}"
+                   value="{{ sub.get_status_display }}"
                    readonly style="cursor:default" />
           </div>
           <div class="field-group">
             <label class="field-label">Start Date</label>
             <input class="field-input" type="text"
-                   value="{{ sub.start_date|date:'d M Y' }}" readonly style="cursor:default" />
+                   value="{{ sub.start_date|date:'d M Y' }}"
+                   readonly style="cursor:default" />
           </div>
           <div class="field-group">
             <label class="field-label">Expiry Date</label>
             <input class="field-input" type="text"
-                   value="{{ sub.expiry_date|date:'d M Y' }}" readonly style="cursor:default" />
+                   value="{{ sub.expiry_date|date:'d M Y' }}"
+                   readonly
+                   style="cursor:default;{% if sub.expiry_date < today_date %}color:#ef4444;font-weight:600{% endif %}" />
+            {% if sub.expiry_date < today_date %}
+              <span class="field-hint" style="color:#ef4444">⚠ This subscription has expired.</span>
+            {% endif %}
+          </div>
+          <div class="field-group">
+            <label class="field-label">Last Renewed</label>
+            <input class="field-input" type="text"
+                   value="{% if sub.last_renewed_at %}{{ sub.last_renewed_at|date:'d M Y' }}{% else %}Never{% endif %}"
+                   readonly style="cursor:default" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Price</label>
+            <input class="field-input" type="text"
+                   value="{{ plan.price_display }} / {{ plan.get_billing_cycle_display }}"
+                   readonly style="cursor:default" />
           </div>
         </div>
       </div>
 
+      <!-- ── Active toggle (the ONE thing librarians can control) ── -->
+      <div class="panel-section">
+        <h2 class="section-heading">Activation</h2>
+        <p class="section-desc">
+          You can pause or resume your library's access here.
+          All other subscription settings are managed by the platform administrator.
+        </p>
+
+        <div class="toggle-list">
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">Library Active</div>
+              <div class="toggle-desc">
+                When off, all member logins and book transactions are suspended until you re-enable this.
+                Your plan and expiry date are not affected.
+              </div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" name="sub_active" id="sub-active-toggle"
+                     {% if sub.is_active %}checked{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Plan feature summary (informational) ───────────────── -->
+      <div class="panel-section">
+        <h2 class="section-heading">What's Included</h2>
+        <p class="section-desc">Features available on your current <strong>{{ plan.name }}</strong> plan.</p>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label class="field-label">Members</label>
+            <input class="field-input" type="text" value="Up to {{ plan.max_members }}" readonly style="cursor:default" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Book Titles</label>
+            <input class="field-input" type="text" value="Up to {{ plan.max_books }}" readonly style="cursor:default" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Physical Copies</label>
+            <input class="field-input" type="text" value="Up to {{ plan.max_book_copies }}" readonly style="cursor:default" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Staff Accounts</label>
+            <input class="field-input" type="text" value="Up to {{ plan.max_staff }}" readonly style="cursor:default" />
+          </div>
+        </div>
+
+        <div class="toggle-list" style="margin-top:16px;pointer-events:none">
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">Reports &amp; Analytics</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" {% if plan.allow_reports %}checked{% endif %} disabled />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">CSV / PDF Export</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" {% if plan.allow_export %}checked{% endif %} disabled />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">SMS Reminders</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" {% if plan.allow_sms %}checked{% endif %} disabled />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">Email Reminders</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" {% if plan.allow_email_reminders %}checked{% endif %} disabled />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="toggle-item">
+            <div class="toggle-info">
+              <div class="toggle-label">Priority Support</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" {% if plan.priority_support %}checked{% endif %} disabled />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Footer ─────────────────────────────────────────────── -->
+      <div class="panel-footer">
+        <button type="submit" class="btn btn-primary" data-form="subscription">
+          <i class="fas fa-save"></i> Save
+        </button>
+        <a href="{% url 'subscriptions:plans' %}" class="btn btn-secondary">
+          <i class="fas fa-arrow-up-right-from-square"></i> View Plans
+        </a>
+        <a href="{% url 'subscriptions:my_subscription' %}" class="btn btn-secondary">
+          <i class="fas fa-receipt"></i> Payment History
+        </a>
+      </div>
+
       {% endwith %}
 
+      {% else %}
+      <!-- ── No subscription yet ────────────────────────────────── -->
+      <div class="panel-section" style="text-align:center;padding:48px 24px">
+        <i class="fas fa-box-open" style="font-size:40px;color:var(--ink-muted,#9ca3af);margin-bottom:16px"></i>
+        <h3 style="margin:0 0 8px;color:var(--ink-primary,#111827)">No Subscription Found</h3>
+        <p style="color:var(--ink-secondary,#6b7280);margin-bottom:24px">
+          This library doesn't have an active subscription yet.
+        </p>
+        <a href="{% url 'subscriptions:plans' %}" class="btn btn-primary">
+          <i class="fas fa-sparkles"></i> Browse Plans
+        </a>
+      </div>
+      {% endif %}
+
     </div><!-- /tab-subscription -->
+
+    <style>
+    /* ── Plan gate: locked toggles ──────────────────────────── */
+    .toggle-item--locked {
+      opacity: .6;
+      position: relative;
+    }
+    .toggle-switch--locked {
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .toggle-switch--locked .toggle-slider {
+      background: var(--border-light, #e5e7eb) !important;
+    }
+    .toggle-switch--locked input:checked + .toggle-slider {
+      background: #9ca3af !important;
+    }
+    .plan-gate-overlay {
+      opacity: .55;
+      pointer-events: none;
+      user-select: none;
+      filter: grayscale(40%);
+    }
+    .plan-gate-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: 8px;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #d97706;
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+      text-decoration: none;
+      vertical-align: middle;
+      white-space: nowrap;
+      transition: background .15s, color .15s;
+    }
+    .plan-gate-badge:hover {
+      background: #fde68a;
+      color: #92400e;
+    }
+    /* ── Plan matrix ─────────────────────────────────────────── */
+    .sub-plan-matrix {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 12px;
+      margin-top: 4px;
+    }
+    .sub-plan-card {
+      position: relative;
+      border: 2px solid var(--border-light, #e5e7eb);
+      border-radius: 12px;
+      padding: 16px 12px 12px;
+      cursor: pointer;
+      transition: border-color .15s, box-shadow .15s, transform .12s;
+      background: var(--surface, #fff);
+      user-select: none;
+    }
+    .sub-plan-card:hover {
+      border-color: var(--ink-accent, #2563eb);
+      transform: translateY(-2px);
+    }
+    .sub-plan-card--active {
+      border-color: var(--ink-accent, #2563eb);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-accent,#2563eb) 18%, transparent);
+      transform: translateY(-2px);
+    }
+    .spc-ribbon {
+      position: absolute;
+      top: -1px; right: -1px;
+      background: var(--ink-accent, #2563eb);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 0 10px 0 8px;
+    }
+    .spc-tier-icon {
+      width: 36px; height: 36px;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+      margin-bottom: 8px;
+      background: color-mix(in srgb, var(--ink-accent, #2563eb) 12%, transparent);
+      color: var(--ink-accent, #2563eb);
+    }
+    .spc-name {
+      font-weight: 700;
+      font-size: .9rem;
+      color: var(--ink-primary, #111827);
+      margin-bottom: 2px;
+    }
+    .spc-price {
+      font-size: .8rem;
+      color: var(--ink-accent, #2563eb);
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .spc-features {
+      list-style: none;
+      padding: 0; margin: 0;
+      font-size: .76rem;
+      color: var(--ink-secondary, #6b7280);
+      line-height: 1.9;
+    }
+    .spc-features .feat-on { color: #059669; font-weight: 500; }
+    .spc-features .feat-on i { margin-right: 4px; }
+    .spc-current-tag {
+      margin-top: 10px;
+      font-size: .75rem;
+      font-weight: 600;
+      color: var(--ink-accent, #2563eb);
+    }
+    </style>
+
 
 
   </form><!-- /settings-panels -->

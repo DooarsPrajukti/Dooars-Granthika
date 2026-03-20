@@ -118,9 +118,27 @@ def _member_emails_on(library) -> bool:
     Master toggle: True if transactional member emails are enabled.
     Reads NotificationSettings.email_overdue_reminder as the shared
     'send member emails' flag (add a dedicated field if you need finer control).
+    Also requires the subscription to be active.
     """
+    if not _subscription_is_active(library):
+        return False
     try:
         return bool(library.notifications.email_overdue_reminder)
+    except Exception:
+        return False
+
+
+def _member_sms_on(library) -> bool:
+    """
+    True if SMS reminders are enabled in both NotificationSettings
+    AND the library's current plan includes allow_sms.
+    """
+    if not _subscription_is_active(library):
+        return False
+    if not _plan_allows(library, "sms"):
+        return False
+    try:
+        return bool(library.notifications.sms_reminder)
     except Exception:
         return False
 
@@ -245,6 +263,147 @@ def _get_grace_period(library) -> int:
         return int(library.rules.grace_period or 0)
     except Exception:
         return 0
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Subscription / Plan enforcement
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# _get_subscription(library)
+#   Returns the subscriptions.Subscription for the library, or None.
+#
+# _subscription_is_active(library)
+#   True only when status == 'active' AND expiry_date >= today.
+#   If no subscription record exists at all → treated as inactive.
+#
+# _plan_allows(library, feature)
+#   Checks a boolean feature flag on the linked Plan object.
+#   Falls back to False when no subscription / plan is found.
+#
+# _require_active_subscription(request, library)
+#   Call at the top of any view that requires an active subscription.
+#   Returns None when OK, or an HttpResponse redirect with an error
+#   message when the subscription is inactive / expired.
+#
+# _require_plan_feature(request, library, feature, feature_label)
+#   Same pattern but checks a specific plan feature flag.
+#   Returns None when OK, or an HttpResponse redirect when the feature
+#   is not included in the library's current plan.
+#
+# Feature flag → Plan field mapping
+# ─────────────────────────────────
+#   "reports"          → Plan.allow_reports
+#   "export"           → Plan.allow_export
+#   "sms"              → Plan.allow_sms
+#   "email_reminders"  → Plan.allow_email_reminders
+#   "api_access"       → Plan.allow_api_access
+#   "custom_branding"  → Plan.allow_custom_branding
+#   "advance_booking"  → Plan.allow_advance_booking
+#   "priority_support" → Plan.priority_support
+# ─────────────────────────────────────────────────────────────────────────────
+
+_PLAN_FEATURE_MAP = {
+    "reports":          "allow_reports",
+    "export":           "allow_export",
+    "sms":              "allow_sms",
+    "email_reminders":  "allow_email_reminders",
+    "api_access":       "allow_api_access",
+    "custom_branding":  "allow_custom_branding",
+    "advance_booking":  "allow_advance_booking",
+    "priority_support": "priority_support",
+}
+
+
+def _get_subscription(library):
+    """Return the subscriptions.Subscription for this library, or None."""
+    try:
+        return library.subscription_detail
+    except Exception:
+        return None
+
+
+def _subscription_is_active(library) -> bool:
+    """
+    True only when a Subscription exists, status == 'active',
+    and expiry_date >= today.
+    """
+    sub = _get_subscription(library)
+    if sub is None:
+        return False
+    return sub.is_active   # property: status == 'active' AND expiry >= today
+
+
+def _plan_allows(library, feature: str) -> bool:
+    """
+    Check whether the library's current plan includes *feature*.
+    feature must be a key in _PLAN_FEATURE_MAP.
+    Returns False when no subscription / plan exists.
+    """
+    sub = _get_subscription(library)
+    if sub is None:
+        return False
+    plan = getattr(sub, "plan", None)
+    if plan is None:
+        return False
+    field = _PLAN_FEATURE_MAP.get(feature)
+    if field is None:
+        return False
+    return bool(getattr(plan, field, False))
+
+
+def _require_active_subscription(request, library):
+    """
+    Returns None if the subscription is active.
+    Returns an HttpResponse (redirect) with an error message if not.
+    """
+    if _subscription_is_active(library):
+        return None
+
+    sub = _get_subscription(library)
+    if sub is None:
+        msg = (
+            "Your library does not have an active subscription. "
+            "Please choose a plan to continue."
+        )
+    elif sub.expiry_date < date.today():
+        msg = (
+            f"Your subscription expired on {sub.expiry_date.strftime('%d %b %Y')}. "
+            "Please renew your plan to continue using this feature."
+        )
+    else:
+        msg = (
+            f"Your subscription is currently {sub.get_status_display().lower()}. "
+            "Please contact the platform administrator or renew your plan."
+        )
+
+    messages.error(request, msg)
+    return redirect("accounts:settings")
+
+
+def _require_plan_feature(request, library, feature: str, feature_label: str):
+    """
+    Returns None if the plan includes *feature*.
+    Returns an HttpResponse (redirect) with an upgrade message if not.
+    Implicitly also requires an active subscription.
+    """
+    # Active check first
+    guard = _require_active_subscription(request, library)
+    if guard is not None:
+        return guard
+
+    if _plan_allows(library, feature):
+        return None
+
+    sub  = _get_subscription(library)
+    plan = getattr(sub, "plan", None)
+    plan_name = plan.name if plan else "your current plan"
+
+    messages.error(
+        request,
+        f"'{feature_label}' is not available on the {plan_name} plan. "
+        "Please upgrade your subscription to access this feature.",
+    )
+    return redirect("subscriptions:plans")
 
 
 def _member_has_overdue_loan(member, library) -> bool:
@@ -577,6 +736,8 @@ def _upsert_fine(
 @login_required
 def transaction_list(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     _sync_overdue_if_stale(library)
 
     from django.db.models import OuterRef, Subquery, Sum as _Sum, DecimalField as _DCF
@@ -644,6 +805,8 @@ def transaction_list(request):
 @login_required
 def transaction_detail(request, pk):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     txn = get_object_or_404(
         Transaction.objects.for_library(library).select_related("member", "book"),
         pk=pk,
@@ -711,6 +874,8 @@ def transaction_detail(request, pk):
 @login_required
 def issue_book(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
     rules   = _get_library_rules(library)
 
@@ -994,6 +1159,8 @@ def _has_unpaid_fine_for_member(member, library) -> tuple[bool, Decimal]:
 @login_required
 def return_book(request, pk):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     txn = get_object_or_404(
         Transaction.objects.for_library(library).select_related("member", "book"),
         pk=pk,
@@ -1241,6 +1408,8 @@ def renew_book(request, pk):
         return redirect("transactions:transaction_detail", pk=pk)
 
     library   = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     want_json = _wants_json(request)
 
     txn = get_object_or_404(
@@ -1381,6 +1550,8 @@ def renew_book(request, pk):
 @login_required
 def overdue_list(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     _sync_overdue_if_stale(library)
 
     qs = (
@@ -1433,6 +1604,8 @@ def overdue_list(request):
 @login_required
 def fine_list(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     qs = (
         Fine.objects.for_library(library)
         .select_related("transaction__member", "transaction__book")
@@ -1499,6 +1672,8 @@ def mark_fine_paid(request, pk=None):
         return redirect("transactions:fine_list")
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     form    = MarkFinePaidForm(request.POST)
 
     if form.is_valid():
@@ -1556,6 +1731,8 @@ def mark_fine_paid(request, pk=None):
 @login_required
 def missing_books(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     qs = (
         MissingBook.objects.for_library(library)
         .select_related("transaction__member", "book")
@@ -1608,6 +1785,8 @@ def mark_lost(request, pk=None):
         return redirect("transactions:missing_books")
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     form    = MarkLostForm(request.POST)
 
     if not form.is_valid():
@@ -1718,6 +1897,8 @@ def mark_recovered(request, pk):
         return redirect("transactions:missing_books")
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     missing = get_object_or_404(
         MissingBook.objects.for_library(library).select_related("book"),
         pk=pk,
@@ -1753,6 +1934,8 @@ def add_penalty(request, pk=None):
         return redirect("transactions:missing_books")
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     form    = AddPenaltyForm(request.POST)
 
     if not form.is_valid():
@@ -1802,6 +1985,8 @@ def add_penalty(request, pk=None):
 @login_required
 def member_search_api(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     from members.models import Member
@@ -1862,6 +2047,8 @@ def member_search_api(request):
 def book_search_api(request):
     try:
         library = _get_library_or_404(request)
+        guard = _require_active_subscription(request, library)
+        if guard: return guard
         owner   = library.user
 
         from books.models import Book, BookCopy as _BookCopy
@@ -1916,6 +2103,8 @@ def member_suggestions_api(request):
     Called on every keystroke in the Member ID field.
     """
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     from members.models import Member
@@ -1973,6 +2162,8 @@ def member_suggestions_api(request):
 @login_required
 def member_lookup_api(request):
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     from members.models import Member
@@ -2034,6 +2225,8 @@ def book_lookup_api(request):
     import traceback
     try:
         library = _get_library_or_404(request)
+        guard = _require_active_subscription(request, library)
+        if guard: return guard
         owner   = library.user
 
         from books.models import Book, BookCopy
@@ -2116,6 +2309,8 @@ def book_cover_image(request, pk):
     from books.models import Book
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     book = get_object_or_404(Book, pk=pk, owner=owner)
@@ -2147,6 +2342,8 @@ def book_cover_by_copy_id(request, copy_id):
     from books.models import BookCopy
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     try:
@@ -2185,6 +2382,8 @@ def member_photo_image(request, pk):
     from members.models import Member
 
     library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard: return guard
     owner   = library.user
 
     member = get_object_or_404(Member, pk=pk, owner=owner)
@@ -2208,7 +2407,11 @@ from django.http import HttpResponse
 from .models import Transaction
 
 
+@login_required
 def export_transactions_excel(request):
+    library = _get_library_or_404(request)
+    guard = _require_plan_feature(request, library, "export", "Excel Export")
+    if guard: return guard
 
     workbook = openpyxl.Workbook()
     sheet = workbook.active
@@ -2244,7 +2447,7 @@ def export_transactions_excel(request):
         cell.fill = header_fill
         cell.alignment = header_align
 
-    transactions = Transaction.objects.all()
+    transactions = Transaction.objects.for_library(library).select_related("member", "book")
 
     row = 2
     for t in transactions:

@@ -1903,3 +1903,122 @@ Unpaid fines may restrict your borrowing privileges.
 
     html_message = build_html_email("Outstanding Fine Reminder", body_content)
     return send_basic_email(subject, plain_message, html_message, member.email)
+
+# ==============================
+# 2️⃣0️⃣ Staff Credentials Email
+# ==============================
+def send_staff_credentials_email(staff_member, username, password, added_by_name=None):
+    """
+    Send login credentials to a newly created staff member.
+
+    Called from superuser/views.py → staff_add() immediately after the
+    Django User + StaffMember records are saved.
+
+    Args:
+        staff_member   – StaffMember model instance
+                         (.full_name, .email, .employee_id,
+                          .primary_role.name, .primary_role.level,
+                          .primary_role.get_department_display())
+        username       – The Django User username just created
+        password       – The plain-text password (before hashing) — only
+                         available at creation time, never stored
+        added_by_name  – Display name of the person who created the account
+                         (e.g. "Superuser" or the manager's full_name)
+
+    Returns:
+        True if the email was dispatched to the background thread,
+        False if the staff member has no email address.
+    """
+    recipient = getattr(staff_member, 'email', None)
+    if not recipient:
+        logger.warning(
+            "send_staff_credentials_email: staff member %s has no email — skipping.",
+            staff_member.employee_id,
+        )
+        return False
+
+    full_name    = staff_member.full_name
+    employee_id  = staff_member.employee_id
+    role_name    = staff_member.primary_role.name
+    role_level   = staff_member.primary_role.level
+    department   = staff_member.primary_role.get_department_display()
+    added_by     = added_by_name or "Superuser"
+    joined_date  = timezone.now().strftime('%d %b %Y')
+
+    subject = f"🎉 Welcome to the Team — Your Login Credentials | Dooars Granthika"
+
+    plain_message = f"""
+Hello {full_name},
+
+Welcome to the Dooars Granthika team! Your staff account has been created.
+
+Your Login Credentials
+──────────────────────
+Username    : {username}
+Password    : {password}
+Employee ID : {employee_id}
+Role        : {role_name} (Level {role_level})
+Department  : {department}
+
+⚠  Please log in and change your password immediately.
+   Never share your credentials with anyone.
+
+Added by    : {added_by}
+Account created on : {joined_date}
+
+Dooars Granthika — Internal Staff Portal
+"""
+
+    body_content = f"""
+        <p class="greeting">Welcome to the Team! 🎉</p>
+        <p>Hello <span class="highlight">{full_name}</span>, your staff account at
+        <span class="highlight">Dooars Granthika</span> has been set up by
+        <span class="highlight">{added_by}</span>.
+        Use the credentials below to log in to the staff portal.</p>
+
+        <div class="credential-box">
+            <p><strong>Username:</strong>    <span>{username}</span></p>
+            <p><strong>Password:</strong>    <span>{password}</span></p>
+            <p><strong>Employee ID:</strong> <span>{employee_id}</span></p>
+            <p><strong>Role:</strong>        <span>{role_name} — Level {role_level}</span></p>
+            <p><strong>Department:</strong>  <span>{department}</span></p>
+        </div>
+
+        <div class="warning-box">
+            ⚠️ <strong>Action Required:</strong> Please log in immediately and change your
+            password from the profile settings. Never share your credentials with anyone.
+        </div>
+
+        <div class="danger-box">
+            🔒 <strong>Security Notice:</strong> This message contains sensitive login
+            information. If you did not expect this email, contact the system administrator
+            at once.
+        </div>
+
+        <div class="info-strip">
+            <div class="info-strip-item">
+                <div class="info-label">Employee ID</div>
+                <div class="info-value">{employee_id}</div>
+            </div>
+            <div class="info-strip-item">
+                <div class="info-label">Role Level</div>
+                <div class="info-value">L{role_level}</div>
+            </div>
+            <div class="info-strip-item">
+                <div class="info-label">Department</div>
+                <div class="info-value" style="font-size:12px;">{department}</div>
+            </div>
+            <div class="info-strip-item">
+                <div class="info-label">Joined</div>
+                <div class="info-value" style="font-size:12px;">{joined_date}</div>
+            </div>
+        </div>
+
+        <hr class="divider"/>
+        <p>If you have any questions about your role or access permissions, please reach out
+        to your line manager or the platform administrator.</p>
+        <p style="margin-top:24px;">Welcome aboard — let's build something great together! 🚀</p>
+    """
+
+    html_message = build_html_email("Staff Account Credentials", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)

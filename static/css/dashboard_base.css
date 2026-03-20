@@ -98,6 +98,13 @@
 
   /* Hamburger trigger height — used to offset content on mobile */
   --hamburger-trigger-size: 48px;
+
+  /* ── Ink alias tokens (consumed by library_setup.css and other pages) ──
+     These map the setup-page design tokens onto the base palette so that
+     every page sharing this base always resolves colours correctly.        */
+  --ink-accent:  #2563eb;   /* primary interactive blue  (= --blue-600)   */
+  --ink-glow:    #60a5fa;   /* lighter blue for gradients (= --blue-400)  */
+  --ink-deep:    #1e3a8a;   /* darkest blue for CTAs      (= --blue-900)  */
 }
 
 /* ───────────────────────────────────────────
@@ -282,9 +289,9 @@ html {
 ─────────────────────────────────────────── */
 .main-content {
   flex: 1;
-  margin-left: 280px;
+  margin-left: 240px;
   padding: 32px 40px;
-  max-width: calc(100% - 280px);
+  max-width: calc(100% - 240px);
   min-height: 100vh;
   position: relative;
 }
@@ -597,8 +604,6 @@ body:has(.site-notif-bar) .messages-container {
   color: white;
   font-size: 18px;
   cursor: pointer;
-  align-items: center;
-  justify-content: center;
   transition: all var(--transition-base);
 }
 
@@ -623,8 +628,6 @@ body:has(.site-notif-bar) .messages-container {
   cursor: pointer;
   box-shadow: var(--shadow-lg);
   transition: all var(--transition-base);
-  align-items: center;
-  justify-content: center;
 }
 
 .hamburger-open-trigger:hover {
@@ -632,12 +635,7 @@ body:has(.site-notif-bar) .messages-container {
   transform: scale(1.05);
 }
 
-/* Only show the trigger on mobile when sidebar is closed */
-@media (max-width: 968px) {
-  body.sidebar-closed .hamburger-open-trigger {
-    display: flex;
-  }
-}
+/* Only show the trigger on mobile when sidebar is closed — handled in the main @media block above */
 
 /* FIX: removed `display: none` — use visibility/opacity for animatable overlay */
 .sidebar-overlay {
@@ -662,22 +660,33 @@ body:has(.site-notif-bar) .messages-container {
    12. Responsive
 ─────────────────────────────────────────── */
 @media (max-width: 968px) {
-  .hamburger {
-    display: flex;
-  }
-
+  /* Hide sidebar off-screen by default on mobile */
   .sidebar {
     transform: translateX(-100%);
   }
 
+  /* Slide in when JS adds .open */
   .sidebar.open {
     transform: translateX(0);
+  }
+
+  /* Show the close button (hamburger inside sidebar) on mobile */
+  .hamburger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Show the floating open-trigger only when sidebar is closed */
+  body.sidebar-closed .hamburger-open-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .main-content {
     margin-left: 0;
     max-width: 100%;
-    /* FIX: add top padding to clear the fixed hamburger trigger button */
     padding: calc(var(--hamburger-trigger-size) + 24px) 20px 24px;
   }
 }

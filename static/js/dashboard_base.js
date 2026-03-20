@@ -76,6 +76,9 @@ document.addEventListener('DOMContentLoaded', function() {
     if (sidebarOverlay) {
       sidebarOverlay.classList.add('visible');
     }
+    if (hamburgerBtn) {
+      hamburgerBtn.innerHTML = '<i class="fas fa-times"></i>';
+    }
   }
   
   // Function to close sidebar
@@ -86,6 +89,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     if (sidebarOverlay) {
       sidebarOverlay.classList.remove('visible');
+    }
+    if (hamburgerBtn) {
+      hamburgerBtn.innerHTML = '<i class="fas fa-bars"></i>';
     }
   }
   

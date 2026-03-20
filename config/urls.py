@@ -1,4 +1,3 @@
-
 from django.contrib import admin
 from django.urls import path, include
 
@@ -12,4 +11,6 @@ urlpatterns = [
     path("reports/", include("reports.urls")),
     path("finance/", include("finance.urls")),
     path('dashboard/', include('dashboards.urls')),
+    path('subscriptions/', include('subscriptions.urls')),
+    path('superuser/', include('superuser.urls', namespace='superuser')),
 ]

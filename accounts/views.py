@@ -27,6 +27,11 @@ from .models import (
     NotificationSettings,
     AppearanceSettings,
 )
+
+# subscriptions app models (imported lazily to avoid circular issues)
+def _get_subscription_models():
+    from subscriptions.models import Subscription, Plan
+    return Subscription, Plan
 from .utils import generate_random_password, generate_username
 
 # ── Email service ─────────────────────────────────────────────
@@ -98,9 +103,23 @@ def _send_whatsapp(fn_name, *args, **kwargs):
 # ==========================================================
 # 🔐 SIGN IN
 # ==========================================================
+def _post_login_redirect(user):
+    """
+    Central routing logic after a successful login.
+    Priority order:
+      1. Django superuser / staff  →  /superuser/  (SaaS admin dashboard)
+      2. Library admin (has Library profile) →  /authentication/admin_dashboard/
+      3. Fallback  →  /authentication/admin_dashboard/
+    """
+    if user.is_superuser or user.is_staff:
+        return redirect("/superuser/")
+    return redirect("/authentication/admin_dashboard/")
+
+
 def view_signin(request):
+    # Already logged in — route to the right dashboard
     if request.user.is_authenticated:
-        return redirect("/authentication/admin_dashboard/")
+        return _post_login_redirect(request.user)
 
     if request.method == "POST":
         username    = request.POST.get("username", "").strip()
@@ -109,17 +128,21 @@ def view_signin(request):
 
         if not username or not password:
             messages.error(request, "Please enter username and password.")
-            return redirect("/authentication/sign_in/")
+            return render(request, "accounts/sign_in.html")
 
         user = authenticate(request, username=username, password=password)
         if user:
+            if not user.is_active:
+                messages.error(request, "Your account has been deactivated.")
+                return render(request, "accounts/sign_in.html")
+
             login(request, user)
             if remember_me:
                 request.session.set_expiry(timedelta(days=7))
             else:
                 request.session.set_expiry(0)
             messages.success(request, "Login successful.")
-            return redirect("/authentication/admin_dashboard/")
+            return _post_login_redirect(user)
 
         messages.error(request, "Invalid username or password.")
 
@@ -723,6 +746,14 @@ def settings_view(request):
     notifications, _ = NotificationSettings.objects.get_or_create(library=library)
     appearance,    _ = AppearanceSettings.objects.get_or_create(library=library)
 
+    # ── Subscription (from subscriptions app) ────────────────────────────
+    Subscription, Plan = _get_subscription_models()
+    subscription = None
+    try:
+        subscription = library.subscription_detail
+    except Exception:
+        pass
+
     if request.method == "POST":
         section = request.POST.get("form_type", "").strip()
 
@@ -739,12 +770,20 @@ def settings_view(request):
             library.phone_number   = request.POST.get("phone_number",   library.phone_number or "").strip()
             library.address        = request.POST.get("address",        library.address).strip()
 
+            _plan = subscription.plan if subscription else None
+            _can_brand = _plan is None or _plan.allow_custom_branding
             if "library_logo" in request.FILES:
-                logo_file             = request.FILES["library_logo"]
-                library.library_logo      = logo_file.read()
-                library.library_logo_mime = logo_file.content_type
+                if _can_brand:
+                    logo_file                 = request.FILES["library_logo"]
+                    library.library_logo      = logo_file.read()
+                    library.library_logo_mime = logo_file.content_type
+                else:
+                    messages.warning(request, "Custom logo upload is not available on your current plan. Upgrade to unlock branding features.")
             elif request.POST.get("remove_logo") == "1":
-                library.library_logo = library.library_logo_mime = None
+                if _can_brand:
+                    library.library_logo = library.library_logo_mime = None
+                else:
+                    messages.warning(request, "Custom branding changes are not available on your current plan.")
             library.save()
             messages.success(request, "Profile updated successfully.")
 
@@ -790,14 +829,25 @@ def settings_view(request):
             library.state           = request.POST.get("state",           library.state).strip()
             library.country         = request.POST.get("country",         library.country).strip()
             library.save()
-            appearance.primary_color = request.POST.get("primary_color", appearance.primary_color).strip()
+            _plan = subscription.plan if subscription else None
+            if _plan is None or _plan.allow_custom_branding:
+                appearance.primary_color = request.POST.get("primary_color", appearance.primary_color).strip()
             appearance.save()
             messages.success(request, "System settings updated successfully.")
 
         # ── Notifications ─────────────────────────────────────────
         elif section == "notifications":
-            notifications.email_overdue_reminder = request.POST.get("email_overdue_reminder") == "on"
-            notifications.sms_reminder           = request.POST.get("sms_reminder")           == "on"
+            _plan = subscription.plan if subscription else None
+            # Only save email_overdue_reminder if the plan allows it
+            if _plan is None or _plan.allow_email_reminders:
+                notifications.email_overdue_reminder = request.POST.get("email_overdue_reminder") == "on"
+            elif request.POST.get("email_overdue_reminder") == "on":
+                messages.warning(request, "Email reminders are not included in your current plan. Upgrade to enable this feature.")
+            # Only save sms_reminder if the plan allows it
+            if _plan is None or _plan.allow_sms:
+                notifications.sms_reminder = request.POST.get("sms_reminder") == "on"
+            elif request.POST.get("sms_reminder") == "on":
+                messages.warning(request, "SMS reminders are not included in your current plan. Upgrade to enable this feature.")
             notifications.monthly_usage_report   = request.POST.get("monthly_usage_report")   == "on"
             notifications.weekly_database_backup = request.POST.get("weekly_database_backup") == "on"
             notifications.daily_activity_summary = request.POST.get("daily_activity_summary") == "on"
@@ -815,7 +865,12 @@ def settings_view(request):
             rules.allow_renewal         = request.POST.get("allow_renewal")         == "on"
             rules.allow_partial_payment = request.POST.get("allow_partial_payment") == "on"
             rules.auto_mark_lost        = request.POST.get("auto_mark_lost")        == "on"
-            rules.allow_advance_booking = request.POST.get("allow_advance_booking") == "on"
+            # Gate advance booking on the plan feature flag
+            _plan = subscription.plan if subscription else None
+            if _plan is None or _plan.allow_advance_booking:
+                rules.allow_advance_booking = request.POST.get("allow_advance_booking") == "on"
+            elif request.POST.get("allow_advance_booking") == "on":
+                messages.warning(request, "Advance booking is not included in your current plan. Upgrade to enable this feature.")
             rules.save()
             messages.success(request, "Loan & fine settings saved.")
 
@@ -837,6 +892,37 @@ def settings_view(request):
             rules.teacher_borrow_limit = member_cfg.teacher_borrow_limit
             rules.save()
             messages.success(request, "Member settings saved.")
+
+        # ── Subscription ──────────────────────────────────────────
+        # Librarians may only toggle active/inactive.
+        # Plan, expiry, and status are superuser-only fields.
+        elif section == "subscription":
+            Subscription, Plan = _get_subscription_models()
+
+            if subscription is None:
+                messages.error(request, "No subscription record found for this library.")
+                return redirect("/authentication/settings/")
+
+            wants_active = request.POST.get("sub_active") == "on"
+
+            if wants_active and not subscription.is_active:
+                # Block reactivation if the plan has expired — admin must renew first
+                if subscription.expiry_date < timezone.now().date():
+                    messages.error(
+                        request,
+                        "Your subscription has expired and cannot be reactivated here. "
+                        "Please renew your plan first."
+                    )
+                    return redirect("/authentication/settings/")
+                subscription.status = Subscription.STATUS_ACTIVE
+                subscription.save(update_fields=["status", "updated_at"])
+                messages.success(request, "Subscription activated.")
+            elif not wants_active and subscription.is_active:
+                subscription.status = Subscription.STATUS_CANCELLED
+                subscription.save(update_fields=["status", "updated_at"])
+                messages.success(request, "Subscription deactivated. Library access is now suspended.")
+            else:
+                messages.info(request, "No changes made to subscription.")
 
         else:
             messages.warning(request, f"Unknown settings section: '{section}'.")
@@ -885,6 +971,9 @@ def settings_view(request):
         encoded = base64.b64encode(bytes(library.library_logo)).decode("utf-8")
         library_logo_b64 = f"data:{mime};base64,{encoded}"
 
+    # ── Plan feature flags for template gating ───────────────────────────
+    plan = subscription.plan if subscription else None
+
     return render(request, "accounts/settings.html", {
         "library":               library,
         "rules":                 rules,
@@ -892,6 +981,9 @@ def settings_view(request):
         "security":              security,
         "notifications":         notifications,
         "appearance":            appearance,
+        "subscription":          subscription,
+        "plan":                  plan,
+        "today_date":            timezone.now().date(),
         "system_settings":       system_settings,
         "loan_settings":         loan_settings,
         "notification_settings": notification_list,
