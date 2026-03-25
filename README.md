@@ -8,14 +8,17 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 
 ## 📸 Screenshots
 
-| Dashboard | Book Catalogue | Member Profile |
+| Dashboard | Book Catalogue | Members Management |
 |-----------|----------------|----------------|
-| *![alt text](image.png)* | *(screenshot)* | *(screenshot)* |
+| *![alt text](image.png)* | *![alt text](image-1.png)* | *![alt text](image-2.png)* |
 
-| Issue Book | Fine Management | Reports |
+| Issue Book | Transactions | Reports |
 |------------|-----------------|---------|
-| *(screenshot)* | *(screenshot)* | *(screenshot)* |
+| *![alt text](image-3.png)* | *![alt text](image-6.png)* | *![alt text](image-5.png)* |
 
+| Subscription | Finance Overview | Settings |
+|------------|-----------------|---------|
+| *![alt text](image-7.png)* | *![alt text](image-4.png)* | *![alt text](image-8.png)* |
 ---
 
 ## 🚀 Features at a Glance
