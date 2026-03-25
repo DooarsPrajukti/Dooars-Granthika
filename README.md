@@ -9,11 +9,11 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 ## 📸 Screenshots
 
 | Dashboard | Book Catalogue | Member Profile |
-|---|---|---|
-| *(screenshot)* | *(screenshot)* | *(screenshot)* |
+|-----------|----------------|----------------|
+| *![alt text](image.png)* | *(screenshot)* | *(screenshot)* |
 
 | Issue Book | Fine Management | Reports |
-|---|---|---|
+|------------|-----------------|---------|
 | *(screenshot)* | *(screenshot)* | *(screenshot)* |
 
 ---
