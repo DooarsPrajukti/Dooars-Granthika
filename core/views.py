@@ -246,7 +246,14 @@ def _get_home_stats() -> dict:
 
     return stats
 
-
+def _get_active_plan():
+    try:
+        from subscriptions.models import Plan
+        print(Plan.objects.filter(is_active=True).order_by("display_order", "price"))
+        return Plan.objects.filter(is_active=True).order_by("display_order", "price")
+    except Exception:
+        print("no")
+        return[]
 def home(request):
     stats = _get_home_stats()
     return render(request, 'core/home.html', {"stats": stats})
@@ -257,7 +264,8 @@ def about(request):
 
 
 def pricing(request):
-    return render(request, 'core/pricing.html')
+    plans = _get_active_plan()
+    return render(request, 'core/pricing.html',{"plans":plans})
 
 
 def contact(request):
