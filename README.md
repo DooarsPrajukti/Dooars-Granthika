@@ -14,7 +14,7 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 
 | Issue Book | Transactions | Reports |
 |------------|-----------------|---------|
-| *![alt text](Readme_imgs/image-3.png)* | *![alt text](Readme_imgs/image-9.png)* | *![alt text](Readme_imgs/image-5.png)* |
+| *![alt text](Readme_imgs/image-3.png)* | *![alt text](Readme_imgs/image-6.png)* | *![alt text](Readme_imgs/image-5.png)* |
 
 | Subscription | Finance Overview | Settings |
 |------------|-----------------|---------|
