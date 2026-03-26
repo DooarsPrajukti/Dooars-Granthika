@@ -7,20 +7,23 @@ All forms align with the REAL accounts.Library / accounts.Subscription models.
 
 from django import forms
 from django.utils.text import slugify
-from .models import Plan, Invoice, BillingTransaction
-
+from .models import Invoice, BillingTransaction
+from subscriptions.models import Plan
 
 # ─────────────────────────────────────────────
 #  Plan Forms
 # ─────────────────────────────────────────────
 
 PLAN_SLUG_CHOICES = [
+    ('free',       'Free'),
     ('basic',      'Basic'),
     ('silver',     'Silver'),
     ('gold',       'Gold'),
     ('pro',        'Pro'),
     ('enterprise', 'Enterprise'),
 ]
+# → [('free','free'), ('basic','basic'), ('silver','silver'),
+#    ('gold','gold'), ('pro','pro'), ('enterprise','enterprise')]
 
 
 class PlanForm(forms.ModelForm):
@@ -30,8 +33,8 @@ class PlanForm(forms.ModelForm):
         model  = Plan
         fields = [
             'name', 'slug', 'description', 'price', 'billing_cycle',
-            'trial_days', 'max_books', 'max_members', 'storage_gb',
-            'features_text', 'is_active',
+            'duration_days', 'max_books', 'max_book_copies',        # ← replaced trial_days/storage_gb
+            'max_members', 'max_staff', 'is_active',                # ← added max_staff, removed features_text
         ]
         widgets = {
             'name': forms.TextInput(attrs={
@@ -50,11 +53,18 @@ class PlanForm(forms.ModelForm):
                 'class': 'form-control', 'placeholder': '0.00',
                 'step': '0.01', 'min': '0',
             }),
-            'billing_cycle': forms.Select(attrs={'class': 'form-control'}),
-            'trial_days': forms.NumberInput(attrs={
-                'class': 'form-control', 'min': '0',
+            'billing_cycle': forms.Select(
+                choices=Plan.BILLING_CHOICES,               # ← explicit: monthly/yearly only
+                attrs={'class': 'form-control'},
+            ),
+            'duration_days': forms.NumberInput(attrs={      # ← replaces trial_days
+                'class': 'form-control', 'min': '1',
             }),
             'max_books': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Leave blank for unlimited',
+            }),
+            'max_book_copies': forms.NumberInput(attrs={    # ← was missing entirely
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
@@ -62,12 +72,9 @@ class PlanForm(forms.ModelForm):
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
-            'storage_gb': forms.NumberInput(attrs={
-                'class': 'form-control', 'placeholder': 'e.g. 50',
-            }),
-            'features_text': forms.Textarea(attrs={
-                'class': 'form-control', 'rows': 5,
-                'placeholder': 'Unlimited patrons\nAdvanced analytics\nPriority support',
+            'max_staff': forms.NumberInput(attrs={          # ← was missing entirely
+                'class': 'form-control',
+                'placeholder': 'Leave blank for unlimited',
             }),
             'is_active': forms.CheckboxInput(attrs={'id': 'is_active'}),
         }

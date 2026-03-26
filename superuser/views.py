@@ -562,11 +562,9 @@ def cancel_subscription(request, pk):
 @superuser_only
 def plans_list(request):
     plans = Plan.objects.order_by('price')
-    # Annotate each with live count from accounts.Subscription
     for plan in plans:
         plan.live_count = plan.active_subscription_count
         plan.live_mrr   = plan.mrr
-
     return render(request, 'superuser/subscriptions/plans_list.html', {'plans': plans})
 
 
@@ -574,10 +572,7 @@ def plans_list(request):
 def plan_create(request):
     form = PlanForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        plan = form.save(commit=False)
-        if not plan.slug:
-            plan.slug = slugify(plan.name)
-        plan.save()
+        plan = form.save()                          # ← removed bogus slug auto-gen
         ActivityLog.log(
             action='plan_created',
             model_name='Plan',
@@ -614,7 +609,6 @@ def plan_edit(request, pk):
 @superuser_only
 def plan_delete(request, pk):
     plan = get_object_or_404(Plan, pk=pk)
-    form = PlanDeleteForm(request.POST or None)
 
     if request.method == 'POST':
         live_count = plan.active_subscription_count
@@ -625,13 +619,24 @@ def plan_delete(request, pk):
                 f'{live_count} active subscription(s) exist.'
             )
             return redirect('superuser:plan_delete', pk=pk)
-        if form.is_valid():
-            name = plan.name
-            plan.delete()
-            messages.success(request, f'Plan "{name}" deleted.')
-            return redirect('superuser:plans_list')
 
-    return render(request, 'superuser/subscriptions/plan_delete.html', {'plan': plan, 'form': form})
+        # ← removed form.is_valid() guard — PlanDeleteForm.confirm is never
+        #   rendered in the template, so it would always fail validation and
+        #   make deletion unreachable. Safety is already guaranteed by the
+        #   live_count check above.
+        name = plan.name
+        plan.delete()
+        ActivityLog.log(
+            action='plan_deleted',
+            model_name='Plan',
+            object_id=pk,
+            user=request.user,
+            notes=f'Plan "{name}" deleted',
+        )
+        messages.success(request, f'Plan "{name}" deleted.')
+        return redirect('superuser:plans_list')
+
+    return render(request, 'superuser/subscriptions/plan_delete.html', {'plan': plan})
 
 
 # ─────────────────────────────────────────────

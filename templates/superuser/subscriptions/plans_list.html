@@ -35,9 +35,9 @@
       {% if plan.description %}
       <div style="font-size:13px; color:var(--text-secondary); margin-bottom:16px; line-height:1.5;">{{ plan.description }}</div>
       {% endif %}
-      {% if plan.features_list %}
+      {% if plan.feature_list %}
       <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:20px; font-size:13px; color:var(--text-secondary);">
-        {% for feature in plan.features_list %}<span>✓ {{ feature }}</span>{% endfor %}
+        {% for feature in plan.feature_list %}<span>✓ {{ feature }}</span>{% endfor %}
       </div>
       {% endif %}
       <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace; margin-bottom:14px;">

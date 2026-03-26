@@ -55,13 +55,13 @@
             <label class="form-label">Billing Cycle</label>
             <select name="billing_cycle" class="form-control">
               <option value="monthly" {% if plan.billing_cycle == 'monthly' or not plan.billing_cycle %}selected{% endif %}>Monthly</option>
-              <option value="quarterly" {% if plan.billing_cycle == 'quarterly' %}selected{% endif %}>Quarterly</option>
-              <option value="annual" {% if plan.billing_cycle == 'annual' %}selected{% endif %}>Annual</option>
+              <option value="yearly" {% if plan.billing_cycle == 'yearly' %}selected{% endif %}>Yearly</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Trial Days</label>
-            <input type="number" name="trial_days" class="form-control" min="0" value="{{ plan.trial_days|default:'14' }}">
+            <label class="form-label">Duration (days) <span class="required">*</span></label>
+            <input type="number" name="duration_days" class="form-control" min="1" required value="{{ plan.duration_days|default:'30' }}">
+            <div class="form-hint">Subscription validity period (30 = monthly, 365 = yearly).</div>
           </div>
         </div>
 
@@ -71,17 +71,20 @@
             <input type="number" name="max_members" class="form-control" placeholder="Unlimited" value="{{ plan.max_members|default:'' }}">
           </div>
           <div class="form-group">
-            <label class="form-label">Storage (GB)</label>
-            <div class="input-group">
-              <input type="number" name="storage_gb" class="form-control" value="{{ plan.storage_gb|default:'50' }}">
-              <span class="input-suffix">GB</span>
-            </div>
+            <label class="form-label">Max Books</label>
+            <input type="number" name="max_books" class="form-control" value="{{ plan.max_books|default:'' }}">
           </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Features (one per line)</label>
-          <textarea name="features_text" class="form-control" rows="5">{{ plan.features_text|default:'Unlimited patrons\nAdvanced analytics\nPriority support\nAPI access' }}</textarea>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Max Book Copies</label>
+            <input type="number" name="max_book_copies" class="form-control" value="{{ plan.max_book_copies|default:'' }}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Staff</label>
+            <input type="number" name="max_staff" class="form-control" value="{{ plan.max_staff|default:'' }}">
+          </div>
         </div>
 
         <div class="form-group">
