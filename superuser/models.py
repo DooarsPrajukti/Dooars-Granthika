@@ -25,95 +25,95 @@ from django.core.validators import MinValueValidator
 #  Plan
 # ─────────────────────────────────────────────
 
-class Plan(models.Model):
-    """
-    SaaS pricing tier.  slug must match accounts.Subscription.PLAN_CHOICES values
-    (basic | silver | gold | pro | enterprise) so the superuser can cross-reference
-    which accounts.Subscription rows belong to which Plan definition.
-    """
+# class Plan(models.Model):
+#     """
+#     SaaS pricing tier.  slug must match accounts.Subscription.PLAN_CHOICES values
+#     (basic | silver | gold | pro | enterprise) so the superuser can cross-reference
+#     which accounts.Subscription rows belong to which Plan definition.
+#     """
 
-    BILLING_MONTHLY   = 'monthly'
-    BILLING_QUARTERLY = 'quarterly'
-    BILLING_ANNUAL    = 'annual'
-    BILLING_CHOICES = [
-        (BILLING_MONTHLY,   'Monthly'),
-        (BILLING_QUARTERLY, 'Quarterly'),
-        (BILLING_ANNUAL,    'Annual'),
-    ]
+#     BILLING_MONTHLY   = 'monthly'
+#     BILLING_QUARTERLY = 'quarterly'
+#     BILLING_ANNUAL    = 'annual'
+#     BILLING_CHOICES = [
+#         (BILLING_MONTHLY,   'Monthly'),
+#         (BILLING_QUARTERLY, 'Quarterly'),
+#         (BILLING_ANNUAL,    'Annual'),
+#     ]
 
-    # Mirrors accounts.Subscription.PLAN_CHOICES
-    SLUG_BASIC      = 'basic'
-    SLUG_SILVER     = 'silver'
-    SLUG_GOLD       = 'gold'
-    SLUG_PRO        = 'pro'
-    SLUG_ENTERPRISE = 'enterprise'
+#     # Mirrors accounts.Subscription.PLAN_CHOICES
+#     SLUG_BASIC      = 'basic'
+#     SLUG_SILVER     = 'silver'
+#     SLUG_GOLD       = 'gold'
+#     SLUG_PRO        = 'pro'
+#     SLUG_ENTERPRISE = 'enterprise'
 
-    name          = models.CharField(max_length=100, unique=True)
-    slug          = models.SlugField(
-                        max_length=20, unique=True,
-                        help_text='Must match accounts.Subscription plan value '
-                                  '(basic|silver|gold|pro|enterprise)')
-    description   = models.TextField(blank=True)
-    price         = models.DecimalField(
-                        max_digits=10, decimal_places=2,
-                        validators=[MinValueValidator(Decimal('0.00'))],
-                        help_text='Monthly price in INR')
-    billing_cycle = models.CharField(
-                        max_length=20, choices=BILLING_CHOICES,
-                        default=BILLING_MONTHLY)
-    trial_days    = models.PositiveIntegerField(default=0)
+#     name          = models.CharField(max_length=100, unique=True)
+#     slug          = models.SlugField(
+#                         max_length=20, unique=True,
+#                         help_text='Must match accounts.Subscription plan value '
+#                                   '(basic|silver|gold|pro|enterprise)')
+#     description   = models.TextField(blank=True)
+#     price         = models.DecimalField(
+#                         max_digits=10, decimal_places=2,
+#                         validators=[MinValueValidator(Decimal('0.00'))],
+#                         help_text='Monthly price in INR')
+#     billing_cycle = models.CharField(
+#                         max_length=20, choices=BILLING_CHOICES,
+#                         default=BILLING_MONTHLY)
+#     trial_days    = models.PositiveIntegerField(default=0)
 
-    # Resource limits
-    max_books     = models.PositiveIntegerField(
-                        null=True, blank=True,
-                        help_text='Max BookCopy records. Blank = unlimited')
-    max_members   = models.PositiveIntegerField(
-                        null=True, blank=True,
-                        help_text='Max Member records. Blank = unlimited')
-    storage_gb    = models.PositiveIntegerField(
-                        null=True, blank=True,
-                        help_text='Storage cap in GB. Blank = unlimited')
+#     # Resource limits
+#     max_books     = models.PositiveIntegerField(
+#                         null=True, blank=True,
+#                         help_text='Max BookCopy records. Blank = unlimited')
+#     max_members   = models.PositiveIntegerField(
+#                         null=True, blank=True,
+#                         help_text='Max Member records. Blank = unlimited')
+#     storage_gb    = models.PositiveIntegerField(
+#                         null=True, blank=True,
+#                         help_text='Storage cap in GB. Blank = unlimited')
 
-    features_text = models.TextField(blank=True, help_text='One feature per line')
-    is_active     = models.BooleanField(default=True)
-    created_at    = models.DateTimeField(auto_now_add=True)
-    updated_at    = models.DateTimeField(auto_now=True)
+#     features_text = models.TextField(blank=True, help_text='One feature per line')
+#     is_active     = models.BooleanField(default=True)
+#     created_at    = models.DateTimeField(auto_now_add=True)
+#     updated_at    = models.DateTimeField(auto_now=True)
 
-    class Meta:
-        ordering = ['price']
+#     class Meta:
+#         ordering = ['price']
 
-    def __str__(self):
-        return f'{self.name} (₹{self.price}/{self.billing_cycle})'
+#     def __str__(self):
+#         return f'{self.name} (₹{self.price}/{self.billing_cycle})'
 
-    # ── Template helpers ─────────────────────────────────────
-    @property
-    def features_list(self):
-        return [f.strip() for f in self.features_text.splitlines() if f.strip()]
+#     # ── Template helpers ─────────────────────────────────────
+#     @property
+#     def features_list(self):
+#         return [f.strip() for f in self.features_text.splitlines() if f.strip()]
 
-    # max_patrons is an alias used by templates inherited from the earlier build
-    @property
-    def max_patrons(self):
-        return self.max_members
+#     # max_patrons is an alias used by templates inherited from the earlier build
+#     @property
+#     def max_patrons(self):
+#         return self.max_members
 
-    # ── Live counts from accounts app ────────────────────────
-    @property
-    def active_subscription_count(self):
-        try:
-            from accounts.models import Subscription as AccSub
-            return AccSub.objects.filter(plan=self.slug, is_active=True).count()
-        except Exception:
-            return 0
+#     # ── Live counts from accounts app ────────────────────────
+#     @property
+#     def active_subscription_count(self):
+#         try:
+#             from accounts.models import Subscription as AccSub
+#             return AccSub.objects.filter(plan=self.slug, is_active=True).count()
+#         except Exception:
+#             return 0
 
-    @property
-    def mrr(self):
-        count = self.active_subscription_count
-        if not count:
-            return Decimal('0')
-        if self.billing_cycle == self.BILLING_ANNUAL:
-            return (self.price / 12) * count
-        if self.billing_cycle == self.BILLING_QUARTERLY:
-            return (self.price / 3) * count
-        return self.price * count
+#     @property
+#     def mrr(self):
+#         count = self.active_subscription_count
+#         if not count:
+#             return Decimal('0')
+#         if self.billing_cycle == self.BILLING_ANNUAL:
+#             return (self.price / 12) * count
+#         if self.billing_cycle == self.BILLING_QUARTERLY:
+#             return (self.price / 3) * count
+#         return self.price * count
 
 
 # ─────────────────────────────────────────────

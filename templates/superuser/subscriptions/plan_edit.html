@@ -1,16 +1,16 @@
 {% extends "superuser/superuser_dashboard_base.html" %}
-{% block title %}Edit Plan — {{ plan.name|default:"Pro" }}{% endblock %}
+{% block title %}Edit Plan — {{ plan.name }}{% endblock %}
 {% block breadcrumb %}Edit Plan{% endblock %}
 {% block nav_plans %}active{% endblock %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Edit Plan: {{ plan.name|default:"Pro Plan" }}</h1>
-    <p class="page-subtitle">Update pricing, features, and settings for this plan.</p>
+    <h1 class="page-title">Edit Plan: {{ plan.name }}</h1>
+    <p class="page-subtitle">Update pricing, limits, and settings for this plan.</p>
   </div>
   <div class="page-actions">
-    <a href="{% url 'superuser:plan_delete' plan.pk|default:1 %}" class="btn btn-danger">Delete Plan</a>
+    <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-danger">Delete Plan</a>
     <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">← Back</a>
   </div>
 </div>
@@ -30,68 +30,75 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Plan Name <span class="required">*</span></label>
-            <input type="text" name="name" class="form-control" required value="{{ plan.name|default:'Pro' }}">
+            {{ form.name }}
+            {% if form.name.errors %}<div class="form-error">{{ form.name.errors.0 }}</div>{% endif %}
           </div>
           <div class="form-group">
-            <label class="form-label">Slug</label>
-            <input type="text" name="slug" class="form-control" value="{{ plan.slug|default:'pro' }}">
+            <label class="form-label">Slug <span class="required">*</span></label>
+            {{ form.slug }}
+            {% if form.slug.errors %}<div class="form-error">{{ form.slug.errors.0 }}</div>{% endif %}
           </div>
         </div>
 
         <div class="form-group">
           <label class="form-label">Description</label>
-          <textarea name="description" class="form-control" rows="3">{{ plan.description|default:'Advanced features for growing library networks.' }}</textarea>
+          {{ form.description }}
         </div>
 
         <div class="form-row-3">
           <div class="form-group">
-            <label class="form-label">Price (₹/mo) <span class="required">*</span></label>
+            <label class="form-label">Price (₹) <span class="required">*</span></label>
             <div class="input-group">
               <span class="input-prefix">₹</span>
-              <input type="number" name="price" class="form-control" step="0.01" min="0" required value="{{ plan.price|default:'249' }}">
+              {{ form.price }}
             </div>
+            {% if form.price.errors %}<div class="form-error">{{ form.price.errors.0 }}</div>{% endif %}
           </div>
           <div class="form-group">
             <label class="form-label">Billing Cycle</label>
-            <select name="billing_cycle" class="form-control">
-              <option value="monthly" {% if plan.billing_cycle == 'monthly' or not plan.billing_cycle %}selected{% endif %}>Monthly</option>
-              <option value="yearly" {% if plan.billing_cycle == 'yearly' %}selected{% endif %}>Yearly</option>
-            </select>
+            {{ form.billing_cycle }}
           </div>
           <div class="form-group">
             <label class="form-label">Duration (days) <span class="required">*</span></label>
-            <input type="number" name="duration_days" class="form-control" min="1" required value="{{ plan.duration_days|default:'30' }}">
-            <div class="form-hint">Subscription validity period (30 = monthly, 365 = yearly).</div>
+            {{ form.duration_days }}
+            {% if form.duration_days.errors %}<div class="form-error">{{ form.duration_days.errors.0 }}</div>{% endif %}
+            <div class="form-hint">30 = monthly · 365 = yearly.</div>
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Max Members</label>
-            <input type="number" name="max_members" class="form-control" placeholder="Unlimited" value="{{ plan.max_members|default:'' }}">
+            {{ form.max_members }}
+            <div class="form-hint">Leave blank for unlimited.</div>
           </div>
           <div class="form-group">
             <label class="form-label">Max Books</label>
-            <input type="number" name="max_books" class="form-control" value="{{ plan.max_books|default:'' }}">
+            {{ form.max_books }}
+            <div class="form-hint">Leave blank for unlimited.</div>
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Max Book Copies</label>
-            <input type="number" name="max_book_copies" class="form-control" value="{{ plan.max_book_copies|default:'' }}">
+            {{ form.max_book_copies }}
+            <div class="form-hint">Leave blank for unlimited.</div>
           </div>
           <div class="form-group">
             <label class="form-label">Max Staff</label>
-            <input type="number" name="max_staff" class="form-control" value="{{ plan.max_staff|default:'' }}">
+            {{ form.max_staff }}
+            <div class="form-hint">Leave blank for unlimited.</div>
           </div>
         </div>
 
         <div class="form-group">
           <label class="form-label">Status</label>
           <div style="display:flex; align-items:center; gap:10px; padding:10px 0;">
-            <input type="checkbox" name="is_active" id="is_active" {% if plan.is_active or not plan %}checked{% endif %} style="width:16px; height:16px; accent-color:var(--accent); cursor:pointer;">
-            <label for="is_active" style="cursor:pointer; font-size:13.5px; color:var(--text-secondary);">Active — visible and available for new subscriptions</label>
+            {{ form.is_active }}
+            <label for="{{ form.is_active.id_for_label }}" style="cursor:pointer; font-size:13.5px; color:var(--text-secondary);">
+              Active — visible and available for new subscriptions
+            </label>
           </div>
         </div>
 
@@ -106,7 +113,7 @@
     </div>
   </form>
 
-  <!-- Stats sidebar -->
+  <!-- Stats Sidebar -->
   <div>
     <div class="card mb-2">
       <div class="card-header"><span class="card-title">Plan Stats</span></div>
@@ -114,23 +121,56 @@
         <div style="display:flex; flex-direction:column; gap:14px;">
           <div>
             <div class="dl-label">Active Subscriptions</div>
-            <div style="font-family:'Syne',sans-serif; font-size:28px; font-weight:800; color:var(--text-primary); margin-top:4px;">{{ plan.active_subscription_count }}</div>
+            <div style="font-family:'Syne',sans-serif; font-size:28px; font-weight:800; color:var(--text-primary); margin-top:4px;">
+              {{ plan.active_subscription_count }}
+            </div>
           </div>
           <div>
             <div class="dl-label">Monthly Revenue (MRR)</div>
-            <div style="font-family:'JetBrains Mono',monospace; font-size:20px; font-weight:700; color:var(--success); margin-top:4px;">₹{{ plan.mrr|floatformat:2 }}</div>
+            <div style="font-family:'JetBrains Mono',monospace; font-size:20px; font-weight:700; color:var(--success); margin-top:4px;">
+              ₹{{ plan.mrr|floatformat:2 }}
+            </div>
+          </div>
+          <div>
+            <div class="dl-label">Duration</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.duration_days }} days</div>
           </div>
           <div>
             <div class="dl-label">Created</div>
-            <div class="dl-value mono" style="margin-top:4px;">{{ plan.created_at|date:"M d, Y"|default:"Jan 01, 2024" }}</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.created_at|date:"M d, Y" }}</div>
           </div>
           <div>
             <div class="dl-label">Last Updated</div>
-            <div class="dl-value mono" style="margin-top:4px;">{{ plan.updated_at|date:"M d, Y"|default:"Mar 01, 2025" }}</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.updated_at|date:"M d, Y" }}</div>
           </div>
         </div>
       </div>
     </div>
+
+    <div class="card mb-2">
+      <div class="card-header"><span class="card-title">Resource Limits</span></div>
+      <div class="card-body">
+        <div style="display:flex; flex-direction:column; gap:10px; font-size:13px; color:var(--text-secondary);">
+          <div style="display:flex; justify-content:space-between;">
+            <span>Members</span>
+            <span class="mono">{% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Books</span>
+            <span class="mono">{% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Book Copies</span>
+            <span class="mono">{% if plan.max_book_copies %}{{ plan.max_book_copies }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Staff</span>
+            <span class="mono">{% if plan.max_staff %}{{ plan.max_staff }}{% else %}∞{% endif %}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="alert alert-warning">
       <span class="alert-icon">⚠</span>
       <div class="alert-text">

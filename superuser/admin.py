@@ -5,48 +5,48 @@ Django admin for the Dooars Granthika SaaS superuser models.
 """
 
 from django.contrib import admin
-from .models import Plan, Invoice, BillingTransaction, ActivityLog
-
+from .models import Invoice, BillingTransaction, ActivityLog
+# from subscriptions.models import Plan
 
 # ─────────────────────────────────────────────
 #  Plan
 # ─────────────────────────────────────────────
 
-@admin.register(Plan)
-class PlanAdmin(admin.ModelAdmin):
-    list_display  = ('name', 'slug', 'price', 'billing_cycle',
-                     'live_subs', 'mrr_display', 'is_active')
-    list_filter   = ('is_active', 'billing_cycle')
-    search_fields = ('name', 'slug')
-    list_editable = ('is_active',)
-    readonly_fields = ('created_at', 'updated_at')
+# @admin.register(Plan)
+# class PlanAdmin(admin.ModelAdmin):
+#     list_display  = ('name', 'slug', 'price', 'billing_cycle',
+#                      'live_subs', 'mrr_display', 'is_active')
+#     list_filter   = ('is_active', 'billing_cycle')
+#     search_fields = ('name', 'slug')
+#     list_editable = ('is_active',)
+#     readonly_fields = ('created_at', 'updated_at')
 
-    fieldsets = (
-        ('Identity', {
-            'fields': ('name', 'slug', 'description', 'is_active'),
-        }),
-        ('Pricing', {
-            'fields': ('price', 'billing_cycle', 'trial_days'),
-        }),
-        ('Resource Limits', {
-            'fields': ('max_books', 'max_members', 'storage_gb'),
-        }),
-        ('Features', {
-            'fields': ('features_text',),
-        }),
-        ('Timestamps', {
-            'fields': ('created_at', 'updated_at'),
-            'classes': ('collapse',),
-        }),
-    )
+#     fieldsets = (
+#         ('Identity', {
+#             'fields': ('name', 'slug', 'description', 'is_active'),
+#         }),
+#         ('Pricing', {
+#             'fields': ('price', 'billing_cycle', 'trial_days'),
+#         }),
+#         ('Resource Limits', {
+#             'fields': ('max_books', 'max_members', 'storage_gb'),
+#         }),
+#         ('Features', {
+#             'fields': ('features_text',),
+#         }),
+#         ('Timestamps', {
+#             'fields': ('created_at', 'updated_at'),
+#             'classes': ('collapse',),
+#         }),
+#     )
 
-    @admin.display(description='Live Subs')
-    def live_subs(self, obj):
-        return obj.active_subscription_count
+#     @admin.display(description='Live Subs')
+#     def live_subs(self, obj):
+#         return obj.active_subscription_count
 
-    @admin.display(description='MRR (₹)')
-    def mrr_display(self, obj):
-        return f'₹{obj.mrr:,.2f}'
+#     @admin.display(description='MRR (₹)')
+#     def mrr_display(self, obj):
+#         return f'₹{obj.mrr:,.2f}'
 
 
 # ─────────────────────────────────────────────

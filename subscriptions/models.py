@@ -157,7 +157,24 @@ class Plan(models.Model):
             if enabled:
                 items.append(label)
         return items
-
+    @property
+    def active_subscription_count(self):
+        try:
+            from accounts.models import Subscription as AccSub
+            return AccSub.objects.filter(plan=self.slug, is_active=True).count()
+        except Exception:
+            return 0
+        
+    @property
+    def mrr(self):
+        count = self.active_subscription_count
+        if not count:
+            return Decimal('0')
+        if self.billing_cycle == self.BILLING_ANNUAL:
+            return (self.price / 12) * count
+        if self.billing_cycle == self.BILLING_QUARTERLY:
+            return (self.price / 3) * count
+        return self.price * count
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Subscription  (one per Library)

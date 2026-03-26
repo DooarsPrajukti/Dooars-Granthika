@@ -14,9 +14,12 @@
 
     <div class="confirm-target">
       <div class="label">Plan to delete</div>
-      <div class="value">{{ plan.name|default:"Pro Plan" }}</div>
+      <div class="value">{{ plan.name }}</div>
       <div style="margin-top:6px; font-size:12.5px; color:var(--text-secondary); font-family:'JetBrains Mono',monospace;">
-        ₹{{ plan.price }}/mo · {{ plan.active_subscription_count }} active subscription{{ plan.active_subscription_count|pluralize }}
+        ₹{{ plan.price }} · {{ plan.get_billing_cycle_display }} · {{ plan.duration_days }} days
+      </div>
+      <div style="margin-top:4px; font-size:12.5px; color:var(--text-secondary);">
+        {{ plan.active_subscription_count }} active subscription{{ plan.active_subscription_count|pluralize }}
       </div>
     </div>
 
@@ -25,7 +28,10 @@
       <span class="alert-icon">⚠</span>
       <div class="alert-text">
         <div class="alert-title">Active subscriptions exist</div>
-        <div style="font-size:12.5px;">There are {{ plan.active_subscription_count }} active subscriptions on this plan. You must migrate or cancel them before deleting.</div>
+        <div style="font-size:12.5px;">
+          There are {{ plan.active_subscription_count }} active subscriptions on this plan.
+          You must migrate or cancel them before deleting.
+        </div>
       </div>
     </div>
     {% else %}
@@ -38,11 +44,11 @@
     </div>
     {% endif %}
 
-    <form method="post" data-confirm>
+    <form method="post">
       {% csrf_token %}
       <div class="confirm-actions">
         <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary">Cancel</a>
-        <button type="submit" class="btn btn-danger" {% if plan.active_subscription_count %}disabled{% endif %}>
+        <button type="submit" class="btn btn-danger" {% if plan.active_subscription_count %}disabled title="Cannot delete while active subscriptions exist"{% endif %}>
           Delete Plan
         </button>
       </div>
