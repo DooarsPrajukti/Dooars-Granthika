@@ -30,7 +30,8 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.core.cache import cache
 
-from .models import Plan, Invoice, BillingTransaction, ActivityLog, StaffRole, StaffMember, StaffTask
+from .models import Invoice, BillingTransaction, ActivityLog, StaffRole, StaffMember, StaffTask
+from subscriptions.models import Plan
 from .forms import (
     PlanForm, PlanDeleteForm,
     LibraryFilterForm, LibrarySuspendForm,
