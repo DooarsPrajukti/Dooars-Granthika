@@ -10,6 +10,8 @@ logger = logging.getLogger("core.whatsapp_service")
 # Shared WhatsApp Business Sender
 # ==============================
 def send_whatsapp_message(to_number, message):
+    if not getattr(settings, "WA_PHONE_NUMBER_ID", "") or not getattr(settings, "WA_ACCESS_TOKEN", ""):
+        return False
     """
     Send a WhatsApp message via the Meta WhatsApp Business Cloud API.
 

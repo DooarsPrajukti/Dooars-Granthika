@@ -400,4 +400,6 @@ def send_book_issued_whatsapp(transaction):
         f"🔹 *Due Date:* {due_date}\n\n"
         "⚠️ Please return the book *on or before the due date* to avoid late fines.\n\n"
         "📖 *Happy Reading!*\n\n"
- 
+        "_This is an automated message from Dooars Granthika Library._"
+    )
+    return send_whatsapp_message(phone, message)
