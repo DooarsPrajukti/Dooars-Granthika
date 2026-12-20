@@ -71,9 +71,15 @@ class IssueBookForm(forms.Form):
             return None
         from books.models import BookCopy
         try:
-            return BookCopy.objects.get(pk=pk)
+            copy = BookCopy.objects.get(pk=pk, book__owner=self.library.user)
         except BookCopy.DoesNotExist:
-            return None
+            raise forms.ValidationError("Selected book copy does not belong to your library.")
+        book = self.cleaned_data.get("book")
+        if book and copy.book_id != book.pk:
+            raise forms.ValidationError("Selected copy does not match the selected book.")
+        if copy.status != BookCopy.Status.AVAILABLE:
+            raise forms.ValidationError("Selected book copy is not currently available.")
+        return copy
 
 
 # ─────────────────────────────────────────────────────────────────────────────

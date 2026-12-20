@@ -95,7 +95,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // The cert button: always show, JS handles the blocking explanation
     const certBtn = `
       <button id="issueCertBtn"
-        onclick="window._issueClearance(${d.pk}, '${esc(d.full_name)}')"
+        data-pk="${d.pk}"
+        data-name="${esc(d.full_name)}"
         style="display:inline-flex;align-items:center;gap:.5rem;
                background:linear-gradient(135deg,#10b981,#059669);
                color:#fff;border:none;border-radius:8px;
@@ -153,6 +154,13 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
 
       </div>`;
+
+    const issueCertBtn = document.getElementById('issueCertBtn');
+    if (issueCertBtn) {
+      issueCertBtn.addEventListener('click', function() {
+        window._issueClearance(this.dataset.pk, this.dataset.name);
+      });
+    }
 
     applyStatusBadgeColors();
   }

@@ -144,7 +144,7 @@
           <label for="alternatePhone">Alternate Phone</label>
           <input type="tel" id="alternatePhone" name="alternate_phone" class="form-control"
                  placeholder="Optional alternate 10-digit number" maxlength="10"
-                 value="{{ form.alternate_phone.value|default:'0000000000' }}" />
+                 value="{{ form.alternate_phone.value|default:'' }}" />
           {% if form.alternate_phone.errors %}<span class="error-message">{{ form.alternate_phone.errors.0 }}</span>{% endif %}
         </div>
 
@@ -154,7 +154,7 @@
           <label for="guardianPhone">Guardian / Parent Phone</label>
           <input type="tel" id="guardianPhone" name="guardian_phone" class="form-control"
                  placeholder="Parent or guardian 10-digit number" maxlength="10"
-                 value="{{ form.guardian_phone.value|default:'0000000000' }}" />
+                 value="{{ form.guardian_phone.value|default:'' }}" />
           {% if form.guardian_phone.errors %}<span class="error-message">{{ form.guardian_phone.errors.0 }}</span>{% endif %}
         </div>
         {% endif %}

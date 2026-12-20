@@ -544,6 +544,44 @@ If you did not request this, please contact support.
     return send_basic_email(subject, plain_message, html_message, user.email)
 
 
+def send_password_reset_link_email(user, reset_url, lib_name):
+    from django.utils.html import escape
+    subject = "Reset Your Password - Dooars Granthika"
+    safe_lib = escape(lib_name)
+    safe_user = escape(user.username)
+    safe_url = escape(reset_url)
+
+    plain_message = (
+        f"Hello {lib_name},\n\n"
+        f"We received a request to reset the password for your account ({user.username}).\n"
+        f"Click the link below to set a new password:\n\n{reset_url}\n\n"
+        f"If you did not request this, you can safely ignore this email."
+    )
+
+    body_content = f"""
+        <p class="greeting">Password Reset Request</p>
+        <p>Hello <span class="highlight">{safe_lib}</span>, click the button below to choose a new password for <strong>{safe_user}</strong>:</p>
+
+        <p style="margin: 24px 0;">
+            <a href="{safe_url}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">
+                Reset Password
+            </a>
+        </p>
+
+        <div class="warning-box">
+            If the button does not work, copy and paste this link into your browser:<br/>
+            <span style="word-break:break-all;">{safe_url}</span>
+        </div>
+
+        <div class="danger-box">
+            If you did not request a password reset, please ignore this email — your password will remain unchanged.
+        </div>
+    """
+
+    html_message = build_html_email("Reset Password", body_content)
+    return send_basic_email(subject, plain_message, html_message, user.email)
+
+
 # ==============================
 # 4️⃣ Member Registration Confirmation Email
 # ==============================

@@ -11,11 +11,18 @@ from django.contrib.auth import (
 )
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.contrib.auth.tokens import default_token_generator
+from django.core.cache import cache
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import Http404, JsonResponse
 from django.shortcuts import render, redirect
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.timesince import timesince
 from django.views.decorators.http import require_POST
 
@@ -130,12 +137,33 @@ def view_signin(request):
             messages.error(request, "Please enter username and password.")
             return render(request, "accounts/sign_in.html")
 
+        # Check SecuritySettings lockout if user exists
+        target_user = User.objects.filter(username=username).first()
+        sec_cfg = None
+        if target_user:
+            try:
+                sec_cfg = target_user.library.security
+            except Exception:
+                sec_cfg = None
+
+        ip_addr = request.META.get("REMOTE_ADDR", "unknown")
+        lock_key = f"login_fail:{username}:{ip_addr}"
+        if sec_cfg and sec_cfg.lock_after_failed_attempts:
+            fails = cache.get(lock_key, 0)
+            if fails >= sec_cfg.failed_login_attempts_limit:
+                messages.error(
+                    request,
+                    "Too many failed login attempts. Please wait 15 minutes or reset your password."
+                )
+                return render(request, "accounts/sign_in.html")
+
         user = authenticate(request, username=username, password=password)
         if user:
             if not user.is_active:
                 messages.error(request, "Your account has been deactivated.")
                 return render(request, "accounts/sign_in.html")
 
+            cache.delete(lock_key)
             login(request, user)
             if remember_me:
                 request.session.set_expiry(timedelta(days=7))
@@ -144,6 +172,9 @@ def view_signin(request):
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
+        if sec_cfg and sec_cfg.lock_after_failed_attempts:
+            fails = cache.get(lock_key, 0) + 1
+            cache.set(lock_key, fails, timeout=900)
         messages.error(request, "Invalid username or password.")
 
     return render(request, "accounts/sign_in.html")
@@ -310,25 +341,53 @@ def register_library(request):
 # ==========================================================
 def view_forget_password(request):
     if request.method == "POST":
-        email = request.POST.get("email", "").lower()
-        user  = User.objects.filter(email=email).first()
+        email = request.POST.get("email", "").strip().lower()
+        user  = User.objects.filter(email__iexact=email, is_active=True).first()
 
         if user:
-            new_password = generate_random_password()
-            user.set_password(new_password)
-            user.save()
+            uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+            token  = default_token_generator.make_token(user)
+            reset_path = reverse("accounts:password_reset_confirm", kwargs={"uidb64": uidb64, "token": token})
+            reset_url  = request.build_absolute_uri(reset_path)
 
             lib      = getattr(user, "library", None)
-            lib_name = lib.library_name if lib else "Library"
+            lib_name = lib.library_name if lib else (user.get_full_name() or user.username)
+            _send_email("send_password_reset_link_email", user, reset_url, lib_name)
 
-            # send_password_reset_email(user, new_password, lib_name, username)
-            _send_email("send_password_reset_email", user, new_password, lib_name, user.username)
-            # _send_whatsapp("send_password_reset_whatsapp", user, new_password, lib_name, user.username)
-
-        messages.success(request, "If this email exists, a new password has been sent.")
-        return redirect("/authentication/sign_in/")
+        messages.success(request, "If this email exists, password reset instructions have been sent.")
+        return redirect("accounts:signin")
 
     return render(request, "accounts/forget_password.html")
+
+
+def view_password_reset_confirm(request, uidb64, token):
+    try:
+        uid = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=uid, is_active=True)
+    except Exception:
+        user = None
+
+    if user is None or not default_token_generator.check_token(user, token):
+        messages.error(request, "This password reset link is invalid or has expired.")
+        return redirect("accounts:forgetpassword")
+
+    if request.method == "POST":
+        new_pw     = request.POST.get("new_password", "")
+        confirm_pw = request.POST.get("confirm_password", "")
+        if len(new_pw) < 8:
+            messages.error(request, "Password must be at least 8 characters.")
+        elif new_pw != confirm_pw:
+            messages.error(request, "Passwords do not match.")
+        else:
+            user.set_password(new_pw)
+            user.save()
+            messages.success(request, "Your password has been updated. Please sign in.")
+            return redirect("accounts:signin")
+
+    return render(request, "accounts/reset_password_confirm.html", {
+        "uidb64": uidb64,
+        "token":  token,
+    })
 
 
 # ==========================================================
@@ -760,9 +819,19 @@ def settings_view(request):
         # ── Profile ───────────────────────────────────────────────
         if section == "profile":
             user            = request.user
+            new_email       = request.POST.get("email", user.email).strip().lower()
+            try:
+                validate_email(new_email)
+            except DjangoValidationError:
+                messages.error(request, "Please enter a valid email address.")
+                return redirect("/authentication/settings/")
+            if User.objects.exclude(pk=user.pk).filter(email__iexact=new_email).exists():
+                messages.error(request, "This email address is already used by another account.")
+                return redirect("/authentication/settings/")
+
             user.first_name = request.POST.get("first_name", user.first_name).strip()
             user.last_name  = request.POST.get("last_name",  user.last_name).strip()
-            user.email      = request.POST.get("email",      user.email).strip()
+            user.email      = new_email
             user.save()
 
             library.library_name   = request.POST.get("library_name",   library.library_name).strip()
@@ -774,7 +843,13 @@ def settings_view(request):
             _can_brand = _plan is None or _plan.allow_custom_branding
             if "library_logo" in request.FILES:
                 if _can_brand:
-                    logo_file                 = request.FILES["library_logo"]
+                    logo_file = request.FILES["library_logo"]
+                    if logo_file.content_type not in ("image/jpeg", "image/png", "image/webp"):
+                        messages.error(request, "Logo must be a JPG, PNG, or WebP image.")
+                        return redirect("/authentication/settings/")
+                    if logo_file.size > 2 * 1024 * 1024:
+                        messages.error(request, "Logo file must be under 2 MB.")
+                        return redirect("/authentication/settings/")
                     library.library_logo      = logo_file.read()
                     library.library_logo_mime = logo_file.content_type
                 else:
@@ -822,7 +897,17 @@ def settings_view(request):
 
         # ── System ────────────────────────────────────────────────
         elif section == "system":
-            library.institute_email = request.POST.get("institute_email", library.institute_email).strip()
+            new_inst_email = request.POST.get("institute_email", library.institute_email).strip().lower()
+            try:
+                validate_email(new_inst_email)
+            except DjangoValidationError:
+                messages.error(request, "Please enter a valid institute email address.")
+                return redirect("/authentication/settings/")
+            if Library.objects.exclude(pk=library.pk).filter(institute_email__iexact=new_inst_email).exists():
+                messages.error(request, "Another library is already registered with this email.")
+                return redirect("/authentication/settings/")
+
+            library.institute_email = new_inst_email
             library.phone_number    = request.POST.get("phone_number",    library.phone_number or "").strip()
             library.address         = request.POST.get("address",         library.address).strip()
             library.district        = request.POST.get("district",        library.district).strip()

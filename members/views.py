@@ -104,7 +104,7 @@ def _pending_counts(member, owner):
             lost_items = TxnModel.objects.for_library(library).filter(
                 member=member,
                 status=TxnModel.STATUS_LOST,
-            ).count()
+            ).exclude(missing_record__status="recovered").count()
 
             # All unpaid fines: overdue + damage + lost-book penalties
             pending_fines = (
@@ -196,6 +196,13 @@ def members_dashboard(request):
 # Member list views
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _safe_int(val):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
 @login_required
 def members_list(request):
     members = Member.objects.filter(owner=request.user).select_related(
@@ -206,14 +213,14 @@ def members_list(request):
         members = members.filter(status=request.GET["status"])
     if request.GET.get("role"):
         members = members.filter(role=request.GET["role"])
-    if request.GET.get("department"):
-        members = members.filter(department_id=request.GET["department"])
-    if request.GET.get("course"):
-        members = members.filter(course_id=request.GET["course"])
-    if request.GET.get("year"):
-        members = members.filter(year_id=request.GET["year"])
-    if request.GET.get("semester"):
-        members = members.filter(semester_id=request.GET["semester"])
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
+    if _safe_int(request.GET.get("course")) is not None:
+        members = members.filter(course_id=_safe_int(request.GET["course"]))
+    if _safe_int(request.GET.get("year")) is not None:
+        members = members.filter(year_id=_safe_int(request.GET["year"]))
+    if _safe_int(request.GET.get("semester")) is not None:
+        members = members.filter(semester_id=_safe_int(request.GET["semester"]))
 
     search = request.GET.get("search", "").strip()
     if search:
@@ -241,12 +248,12 @@ def members_active(request):
         owner=request.user, status="active"
     ).select_related("department", "course", "year", "semester")
 
-    if request.GET.get("department"):
-        members = members.filter(department_id=request.GET["department"])
-    if request.GET.get("course"):
-        members = members.filter(course_id=request.GET["course"])
-    if request.GET.get("year"):
-        members = members.filter(year_id=request.GET["year"])
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
+    if _safe_int(request.GET.get("course")) is not None:
+        members = members.filter(course_id=_safe_int(request.GET["course"]))
+    if _safe_int(request.GET.get("year")) is not None:
+        members = members.filter(year_id=_safe_int(request.GET["year"]))
 
     search = request.GET.get("search", "").strip()
     if search:
@@ -273,12 +280,12 @@ def members_inactive(request):
         owner=request.user, status="inactive"
     ).select_related("department", "course", "year", "semester")
 
-    if request.GET.get("department"):
-        members = members.filter(department_id=request.GET["department"])
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
     if request.GET.get("reason"):
         members = members.filter(inactive_reason__icontains=request.GET["reason"])
-    if request.GET.get("year"):
-        members = members.filter(year_id=request.GET["year"])
+    if _safe_int(request.GET.get("year")) is not None:
+        members = members.filter(year_id=_safe_int(request.GET["year"]))
 
     total_count = members.count()
     page_obj    = _paginate(members, request)
@@ -299,8 +306,8 @@ def members_passout(request):
         owner=request.user, status="passout"
     ).select_related("department", "course", "year", "semester")
 
-    if request.GET.get("department"):
-        members = members.filter(department_id=request.GET["department"])
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
 
     if request.GET.get("passout_year"):
         try:
@@ -354,9 +361,15 @@ def members_passout(request):
 @login_required
 def member_detail(request, pk):
     member = get_object_or_404(Member, pk=pk, owner=request.user)
-    transactions = Transaction.objects.filter(
-        member=member, owner=request.user
-    ).order_by("-issue_date")[:10]
+    try:
+        from transactions.models import Transaction as TxnModel
+        transactions = TxnModel.objects.filter(
+            member=member, library__user=request.user
+        ).select_related("book").order_by("-issue_date")[:10]
+    except Exception:
+        transactions = Transaction.objects.filter(
+            member=member, owner=request.user
+        ).order_by("-issue_date")[:10]
 
     # BinaryField is always truthy — check bytes length instead
     has_photo = bool(member.photo and bytes(member.photo))
@@ -372,7 +385,7 @@ def member_detail(request, pk):
 @login_required
 def member_add(request):
     institute_type = _get_institute_type(request.user)
-    default_role   = "student" if institute_type == "private" else "general"
+    default_role   = "student" if institute_type == "Institution" else "general"
 
     if request.method == "POST":
         role      = request.POST.get("role", default_role)
@@ -552,10 +565,10 @@ def member_mark_cleared(request, pk):
         return redirect("members:pending_clearance")
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
-    pending_books, pending_fines, _ = _pending_counts(member, request.user)
+    pending_books, pending_fines, lost_items = _pending_counts(member, request.user)
     json_resp = _wants_json(request)
 
-    if pending_books == 0 and float(pending_fines) == 0:
+    if pending_books == 0 and float(pending_fines) == 0 and lost_items == 0:
         member.clearance_status = "cleared"
         member.clearance_date   = timezone.now()
         member.cleared_by       = request.user
@@ -623,8 +636,8 @@ def clearance_check(request):
             if not member:
                 return JsonResponse({"success": False, "message": "Member not found."})
 
-            pending_books, pending_fines, _ = _pending_counts(member, request.user)
-            is_cleared = (pending_books == 0 and float(pending_fines) == 0)
+            pending_books, pending_fines, lost_items = _pending_counts(member, request.user)
+            is_cleared = (pending_books == 0 and float(pending_fines) == 0 and lost_items == 0)
 
             payload = {
                 "pk":               member.pk,
@@ -660,8 +673,8 @@ def cleared_members(request):
         owner=request.user, clearance_status="cleared"
     ).select_related("department", "cleared_by").order_by("-clearance_date")
 
-    if request.GET.get("department"):
-        members = members.filter(department_id=request.GET["department"])
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
 
     now = timezone.now()
     date_filter = request.GET.get("clearance_date")
@@ -949,7 +962,7 @@ def _build_blocking_reasons(member, owner):
             lost_items = TxnModel.objects.for_library(library).filter(
                 member=member,
                 status=TxnModel.STATUS_LOST,
-            ).count()
+            ).exclude(missing_record__status="recovered").count()
 
             unpaid_fine = float(
                 FineModel.objects.for_library(library).filter(

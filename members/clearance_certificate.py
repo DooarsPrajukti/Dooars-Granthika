@@ -62,7 +62,7 @@ def _add_footer(canvas, doc):
 
     canvas.saveState()
     try:
-        logo_path  = _resource_path("IMG/logo2.png")
+        logo_path  = _resource_path("assets/img/logo2.png")
         canvas.setFont("Helvetica-Bold", 10)
         text_width = canvas.stringWidth(text, "Helvetica-Bold", 10)
         logo_x     = page_width - logo_width - spacing - text_width - right_margin
@@ -187,8 +187,8 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
 
     # ── Resolve institution details ───────────────────────────────────────────
     if library is not None:
-        institution_name  = getattr(library, "name", "Library")
-        institution_email = getattr(library, "email", "")
+        institution_name  = getattr(library, "library_name", None) or getattr(library, "name", "Library")
+        institution_email = getattr(library, "institute_email", None) or getattr(library, "email", "")
         address           = getattr(library, "address", "")
         district          = getattr(library, "district", "")
         state             = getattr(library, "state", "")

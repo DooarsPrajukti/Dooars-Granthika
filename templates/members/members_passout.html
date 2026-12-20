@@ -121,7 +121,7 @@
         <tr>
           <td>
             <div class="member-info">
-              {% if member.photo_mime_type %}
+              {% if member.photo %}
               <img src="{% url 'members:member_photo' member.pk %}"
                    alt="{{ member.full_name }}"
                    class="member-avatar"

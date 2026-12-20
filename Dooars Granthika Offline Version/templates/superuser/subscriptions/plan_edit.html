@@ -1,0 +1,183 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Edit Plan — {{ plan.name }}{% endblock %}
+{% block breadcrumb %}Edit Plan{% endblock %}
+{% block nav_plans %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Edit Plan: {{ plan.name }}</h1>
+    <p class="page-subtitle">Update pricing, limits, and settings for this plan.</p>
+  </div>
+  <div class="page-actions">
+    <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-danger">Delete Plan</a>
+    <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">← Back</a>
+  </div>
+</div>
+
+<div style="display:grid; grid-template-columns: 1fr 360px; gap: 20px;">
+  <form method="post" data-confirm>
+    {% csrf_token %}
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Plan Information</span>
+        <span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">
+          {% if plan.is_active %}Active{% else %}Inactive{% endif %}
+        </span>
+      </div>
+      <div class="card-body">
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Plan Name <span class="required">*</span></label>
+            {{ form.name }}
+            {% if form.name.errors %}<div class="form-error">{{ form.name.errors.0 }}</div>{% endif %}
+          </div>
+          <div class="form-group">
+            <label class="form-label">Slug <span class="required">*</span></label>
+            {{ form.slug }}
+            {% if form.slug.errors %}<div class="form-error">{{ form.slug.errors.0 }}</div>{% endif %}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          {{ form.description }}
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label class="form-label">Price (₹) <span class="required">*</span></label>
+            <div class="input-group">
+              <span class="input-prefix">₹</span>
+              {{ form.price }}
+            </div>
+            {% if form.price.errors %}<div class="form-error">{{ form.price.errors.0 }}</div>{% endif %}
+          </div>
+          <div class="form-group">
+            <label class="form-label">Billing Cycle</label>
+            {{ form.billing_cycle }}
+          </div>
+          <div class="form-group">
+            <label class="form-label">Duration (days) <span class="required">*</span></label>
+            {{ form.duration_days }}
+            {% if form.duration_days.errors %}<div class="form-error">{{ form.duration_days.errors.0 }}</div>{% endif %}
+            <div class="form-hint">30 = monthly · 365 = yearly.</div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Max Members</label>
+            {{ form.max_members }}
+            <div class="form-hint">Leave blank for unlimited.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Books</label>
+            {{ form.max_books }}
+            <div class="form-hint">Leave blank for unlimited.</div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Max Book Copies</label>
+            {{ form.max_book_copies }}
+            <div class="form-hint">Leave blank for unlimited.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Max Staff</label>
+            {{ form.max_staff }}
+            <div class="form-hint">Leave blank for unlimited.</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <div style="display:flex; align-items:center; gap:10px; padding:10px 0;">
+            {{ form.is_active }}
+            <label for="{{ form.is_active.id_for_label }}" style="cursor:pointer; font-size:13.5px; color:var(--text-secondary);">
+              Active — visible and available for new subscriptions
+            </label>
+          </div>
+        </div>
+
+      </div>
+      <div class="card-footer" style="display:flex; justify-content:flex-end; gap:10px;">
+        <a href="{% url 'superuser:plans_list' %}" class="btn btn-ghost">Cancel</a>
+        <button type="submit" class="btn btn-primary">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          Save Changes
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <!-- Stats Sidebar -->
+  <div>
+    <div class="card mb-2">
+      <div class="card-header"><span class="card-title">Plan Stats</span></div>
+      <div class="card-body">
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <div>
+            <div class="dl-label">Active Subscriptions</div>
+            <div style="font-family:'Syne',sans-serif; font-size:28px; font-weight:800; color:var(--text-primary); margin-top:4px;">
+              {{ plan.active_subscription_count }}
+            </div>
+          </div>
+          <div>
+            <div class="dl-label">Monthly Revenue (MRR)</div>
+            <div style="font-family:'JetBrains Mono',monospace; font-size:20px; font-weight:700; color:var(--success); margin-top:4px;">
+              ₹{{ plan.mrr|floatformat:2 }}
+            </div>
+          </div>
+          <div>
+            <div class="dl-label">Duration</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.duration_days }} days</div>
+          </div>
+          <div>
+            <div class="dl-label">Created</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.created_at|date:"M d, Y" }}</div>
+          </div>
+          <div>
+            <div class="dl-label">Last Updated</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.updated_at|date:"M d, Y" }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-header"><span class="card-title">Resource Limits</span></div>
+      <div class="card-body">
+        <div style="display:flex; flex-direction:column; gap:10px; font-size:13px; color:var(--text-secondary);">
+          <div style="display:flex; justify-content:space-between;">
+            <span>Members</span>
+            <span class="mono">{% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Books</span>
+            <span class="mono">{% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Book Copies</span>
+            <span class="mono">{% if plan.max_book_copies %}{{ plan.max_book_copies }}{% else %}∞{% endif %}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>Staff</span>
+            <span class="mono">{% if plan.max_staff %}{{ plan.max_staff }}{% else %}∞{% endif %}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="alert alert-warning">
+      <span class="alert-icon">⚠</span>
+      <div class="alert-text">
+        <div class="alert-title">Price changes</div>
+        <div style="font-size:12.5px;">Price changes only affect new subscriptions. Existing subscribers keep their current rate until renewal.</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

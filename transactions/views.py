@@ -184,8 +184,15 @@ def _get_borrow_limit(library, member=None) -> int:
     try:
         from accounts.models import MemberSettings
         ms = MemberSettings.objects.get(library=library)
-        if ms.borrow_limit:
-            return int(ms.borrow_limit)
+        role = getattr(member, "role", "") if member else ""
+        if role in ("teacher", "faculty", "staff"):
+            limit = getattr(ms, "teacher_borrow_limit", 0)
+        elif role == "student":
+            limit = getattr(ms, "student_borrow_limit", 0)
+        else:
+            limit = getattr(ms, "member_borrow_limit", 0)
+        if limit:
+            return int(limit)
     except Exception:
         pass
     return 0
@@ -751,6 +758,7 @@ def transaction_list(request):
             Q(member__first_name__icontains=q)
             | Q(member__last_name__icontains=q)
             | Q(book__title__icontains=q)
+            | Q(transaction_id__icontains=q)
             | Q(pk__icontains=q)
         )
 
@@ -758,8 +766,14 @@ def transaction_list(request):
     if status:
         qs = qs.filter(status=status)
 
-    date_from = request.GET.get("date_from", "")
-    date_to   = request.GET.get("date_to",   "")
+    def _safe_date(val):
+        try:
+            return date.fromisoformat(str(val).strip()) if val else None
+        except (ValueError, TypeError):
+            return None
+
+    date_from = _safe_date(request.GET.get("date_from", ""))
+    date_to   = _safe_date(request.GET.get("date_to",   ""))
     if date_from:
         qs = qs.filter(issue_date__gte=date_from)
     if date_to:
@@ -784,7 +798,10 @@ def transaction_list(request):
     returned_count = base.filter(status=Transaction.STATUS_RETURNED).count()
     lost_count     = base.filter(status=Transaction.STATUS_LOST).count()
 
-    per_page     = int(request.GET.get("per_page", 5))
+    try:
+        per_page = max(1, min(int(request.GET.get("per_page", 5)), 100))
+    except (TypeError, ValueError):
+        per_page = 5
     paginator    = Paginator(qs.order_by("-created_at"), per_page)
     transactions = paginator.get_page(request.GET.get("page", 1))
 
@@ -833,6 +850,7 @@ def transaction_detail(request, pk):
     # Per-status totals — used for Amount Due / Already Paid rows
     unpaid_fine_amount = _sum(fine_qs.filter(status=Fine.STATUS_UNPAID))
     paid_fine_amount   = _sum(fine_qs.filter(status=Fine.STATUS_PAID))
+    waived_fine_amount = _sum(fine_qs.filter(status=Fine.STATUS_WAIVED))
 
     # Outstanding fine = all unpaid fines across ALL of this member's transactions
     # (shown in the Member info card — may differ from unpaid_fine_amount above)
@@ -855,6 +873,7 @@ def transaction_detail(request, pk):
         "db_lost_penalty":    db_lost_penalty,
         "unpaid_fine_amount": unpaid_fine_amount,
         "paid_fine_amount":   paid_fine_amount,
+        "waived_fine_amount": waived_fine_amount,
     })
 
 
@@ -1083,9 +1102,9 @@ def issue_book(request):
                     notes              = cd.get("notes", ""),
                 )
 
-                # Mark copy as issued
+                # Mark copy as borrowed (matches BookCopy.Status.BORROWED)
                 if book_copy is not None:
-                    book_copy.status = "issued"
+                    book_copy.status = "borrowed"
                     book_copy.save(update_fields=["status"])
                 else:
                     if hasattr(book, "available_copies"):
@@ -1492,13 +1511,30 @@ def renew_book(request, pk):
         late_fine_created = None
         if overdue_days > 0 and _auto_fine_enabled(library):
             late_fine_amount  = Decimal(overdue_days) * fine_rate
-            late_fine_created = Fine.objects.create(
-                library     = library,
-                transaction = txn,
-                fine_type   = Fine.TYPE_OVERDUE,
-                amount      = late_fine_amount,
-                status      = Fine.STATUS_UNPAID,
-            )
+            existing_overdue  = Fine.objects.filter(
+                library=library, transaction=txn, fine_type=Fine.TYPE_OVERDUE
+            ).order_by("-created_at").first()
+            if existing_overdue and existing_overdue.status == Fine.STATUS_UNPAID:
+                existing_overdue.amount = late_fine_amount
+                existing_overdue.save(update_fields=["amount", "updated_at"])
+                late_fine_created = existing_overdue
+            elif not existing_overdue:
+                late_fine_created = Fine.objects.create(
+                    library     = library,
+                    transaction = txn,
+                    fine_type   = Fine.TYPE_OVERDUE,
+                    amount      = late_fine_amount,
+                    status      = Fine.STATUS_UNPAID,
+                )
+            else:
+                # Overdue fine was already settled; record additional late charge as TYPE_OTHER
+                late_fine_created = Fine.objects.create(
+                    library     = library,
+                    transaction = txn,
+                    fine_type   = Fine.TYPE_OTHER,
+                    amount      = late_fine_amount,
+                    status      = Fine.STATUS_UNPAID,
+                )
 
         # Extend the loan
         txn.renewal_count    += 1
@@ -1519,6 +1555,14 @@ def renew_book(request, pk):
             f"({overdue_days} day(s) late) has been applied."
         )
 
+    if _member_emails_on(library) and getattr(member, "email", None):
+        _send_email(
+            "send_book_renewed_email",
+            member,
+            txn,
+            late_fine_created.amount if late_fine_created else None,
+        )
+
     if want_json:
         return JsonResponse({
             "ok":               True,
@@ -1530,15 +1574,6 @@ def renew_book(request, pk):
         })
 
     messages.success(request, msg)
-
-    # ── Email: renewal confirmation ────────────────────────────────────────────
-    if _member_emails_on(library) and getattr(member, "email", None):
-        _send_email(
-            "send_book_renewed_email",
-            member,
-            txn,
-            late_fine_created.amount if late_fine_created else None,
-        )
 
     return redirect("transactions:transaction_detail", pk=pk)
 
@@ -1627,8 +1662,14 @@ def fine_list(request):
     if fine_type in (Fine.TYPE_OVERDUE, Fine.TYPE_LOST, Fine.TYPE_DAMAGE):
         qs = qs.filter(fine_type=fine_type)
 
-    date_from = request.GET.get("date_from", "")
-    date_to   = request.GET.get("date_to",   "")
+    def _safe_fine_date(val):
+        try:
+            return date.fromisoformat(str(val).strip()) if val else None
+        except (ValueError, TypeError):
+            return None
+
+    date_from = _safe_fine_date(request.GET.get("date_from", ""))
+    date_to   = _safe_fine_date(request.GET.get("date_to",   ""))
     if date_from:
         qs = qs.filter(created_at__date__gte=date_from)
     if date_to:
@@ -1647,6 +1688,9 @@ def fine_list(request):
     paid_qs          = base.filter(status=Fine.STATUS_PAID)
     paid_fine        = _agg(paid_qs)
     paid_count       = paid_qs.count()
+    waived_qs        = base.filter(status=Fine.STATUS_WAIVED)
+    waived_fine      = _agg(waived_qs)
+    waived_count     = waived_qs.count()
 
     paginator = Paginator(qs.order_by("-created_at"), 25)
     fines     = paginator.get_page(request.GET.get("page", 1))
@@ -1659,6 +1703,8 @@ def fine_list(request):
         "unpaid_count":     unpaid_count,
         "paid_fine":        paid_fine,
         "paid_count":       paid_count,
+        "waived_fine":      waived_fine,
+        "waived_count":     waived_count,
     })
 
 
@@ -1677,11 +1723,14 @@ def mark_fine_paid(request, pk=None):
     form    = MarkFinePaidForm(request.POST)
 
     if form.is_valid():
+        from django.utils.http import url_has_allowed_host_and_scheme
         cd   = form.cleaned_data
-        fine = get_object_or_404(
-            Fine.objects.for_library(library).select_related("transaction"),
-            fine_id=cd["fine_id"],
-        )
+        raw_fid = str(cd["fine_id"]).strip()
+        fine_qs = Fine.objects.for_library(library).select_related("transaction")
+        if raw_fid.isdigit():
+            fine = get_object_or_404(fine_qs, pk=int(raw_fid))
+        else:
+            fine = get_object_or_404(fine_qs, fine_id=raw_fid)
         # ── Rule: partial payments require the toggle to be ON ──────────────
         payment_amount = cd.get("payment_amount", None)
         is_partial = (
@@ -1695,7 +1744,10 @@ def mark_fine_paid(request, pk=None):
                 "Enable partial payments in Settings → Fine & Loans → Allow Partial Payment, "
                 f"or pay the full amount of ₹{fine.amount}.",
             )
-            return redirect(request.POST.get("next") or reverse("transactions:fine_list"))
+            nxt = request.POST.get("next", "")
+            if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+                return redirect(nxt)
+            return redirect(reverse("transactions:fine_list"))
 
         if fine.status == Fine.STATUS_UNPAID:
             with db_transaction.atomic():
@@ -1703,17 +1755,13 @@ def mark_fine_paid(request, pk=None):
                     method=cd["payment_method"],
                     ref=cd.get("payment_ref", ""),
                 )
-                # Re-fetch the transaction from DB so _reset sees fresh state
-                # (fine.transaction is a cached object; mark_paid() only updated
-                #  the Fine row — the Transaction object in memory is stale)
-                txn_fresh = Transaction.objects.select_related("member").get(
-                    pk=fine.transaction_id
-                )
-                # Flip overdue → overdue_settled if all fines now paid/waived
-                _reset_overdue_after_fine_settled(txn_fresh, library)
+                if fine.transaction_id:
+                    txn_fresh = Transaction.objects.select_related("member").get(
+                        pk=fine.transaction_id
+                    )
+                    _reset_overdue_after_fine_settled(txn_fresh, library)
             messages.success(request, f"Fine of ₹{fine.amount} marked as paid.")
-            # ── Email: fine payment receipt ────────────────────────────────────
-            _member = fine.transaction.member if hasattr(fine.transaction, "member") else None
+            _member = fine.transaction.member if fine.transaction and hasattr(fine.transaction, "member") else None
             if _member and _member_emails_on(library) and getattr(_member, "email", None):
                 _send_email("send_fine_paid_email", _member, fine, fine.transaction)
         else:
@@ -1721,7 +1769,11 @@ def mark_fine_paid(request, pk=None):
     else:
         messages.error(request, "Invalid form submission.")
 
-    return redirect(request.POST.get("next") or reverse("transactions:fine_list"))
+    from django.utils.http import url_has_allowed_host_and_scheme
+    nxt = request.POST.get("next", "")
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect(reverse("transactions:fine_list"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1912,10 +1964,21 @@ def mark_recovered(request, pk):
         missing.status = MissingBook.STATUS_RECOVERED
         missing.save(update_fields=["status", "updated_at"])
 
-        book = missing.book
-        book.total_copies     += 1
-        book.available_copies += 1
-        book.save(update_fields=["total_copies", "available_copies"])
+        if missing.transaction_id and missing.transaction.status == Transaction.STATUS_LOST:
+            txn = missing.transaction
+            txn.status = Transaction.STATUS_RETURNED
+            txn.return_date = txn.return_date or date.today()
+            txn.save(update_fields=["status", "return_date", "updated_at"])
+            if txn.book_copy:
+                from books.models import BookCopy as _BC
+                txn.book_copy.status = _BC.Status.AVAILABLE
+                txn.book_copy.returned_at = date.today()
+                txn.book_copy.save(update_fields=["status", "returned_at", "updated_at"])
+            else:
+                book = missing.book
+                book.total_copies += 1
+                book.available_copies += 1
+                book.save(update_fields=["total_copies", "available_copies"])
 
     messages.success(request, f'"{missing.book.title}" marked as recovered.')
     return redirect("transactions:missing_books")
@@ -1952,13 +2015,22 @@ def add_penalty(request, pk=None):
             missing.notes = cd["notes"]
         missing.save(update_fields=["penalty_amount", "penalty_reason", "notes", "updated_at"])
 
-        # ── Rule: upsert Fine(TYPE_LOST) with confirmed penalty amount ─────────
-        Fine.objects.update_or_create(
-            library     = library,
-            transaction = missing.transaction,
-            fine_type   = Fine.TYPE_LOST,
-            defaults    = {"amount": cd["penalty_amount"], "status": Fine.STATUS_UNPAID},
-        )
+        # ── Rule: upsert Fine(TYPE_LOST) without overwriting already-paid status ──
+        existing_lost = Fine.objects.filter(
+            library=library, transaction=missing.transaction, fine_type=Fine.TYPE_LOST
+        ).first()
+        if existing_lost:
+            if existing_lost.status == Fine.STATUS_UNPAID:
+                existing_lost.amount = cd["penalty_amount"]
+                existing_lost.save(update_fields=["amount", "updated_at"])
+        else:
+            Fine.objects.create(
+                library=library,
+                transaction=missing.transaction,
+                fine_type=Fine.TYPE_LOST,
+                amount=cd["penalty_amount"],
+                status=Fine.STATUS_UNPAID,
+            )
 
     messages.success(request, f"Penalty of ₹{cd['penalty_amount']} applied.")
 
@@ -2458,10 +2530,14 @@ def export_transactions_excel(request):
         else:
             fine_status = "✔" if t.fine_paid else "❌"
 
+        def _safe_xl(val):
+            s = "" if val is None else str(val)
+            return ("'" + s) if s and s[0] in ("=", "+", "-", "@", "\t", "\r") else s
+
         sheet.append([
-            t.transaction_id,
-            str(t.member),
-            str(t.book),
+            _safe_xl(t.transaction_id),
+            _safe_xl(t.member),
+            _safe_xl(t.book),
             t.issue_date,
             t.due_date,
             t.return_date,
@@ -2471,8 +2547,8 @@ def export_transactions_excel(request):
             float(t.fine_amount),
             float(t.damage_charge),
             fine_status,
-            t.issued_by,
-            t.returned_to,
+            _safe_xl(t.issued_by),
+            _safe_xl(t.returned_to),
         ])
 
         # STATUS COLOR

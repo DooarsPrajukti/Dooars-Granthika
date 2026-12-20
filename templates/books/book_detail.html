@@ -167,8 +167,8 @@
               <td>
                 {% if copy.status == "available" %}
                   <span class="badge badge-available">Available</span>
-                {% elif copy.status == "issued" %}
-                  <span class="badge badge-low-stock">Issued</span>
+                {% elif copy.status == "borrowed" or copy.status == "issued" %}
+                  <span class="badge badge-low-stock">Borrowed</span>
                 {% elif copy.status == "lost" %}
                   <span class="badge badge-out-stock">Lost</span>
                 {% else %}

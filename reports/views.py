@@ -65,6 +65,13 @@ def _get_library_or_404(request):
 # CSV helper
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _csv_cell(val):
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 def _csv_response(filename, headers, rows):
     """
     Build and return a StreamingHttpResponse-style CSV download.
@@ -75,7 +82,7 @@ def _csv_response(filename, headers, rows):
     writer = csv.writer(response)
     writer.writerow(headers)
     for row in rows:
-        writer.writerow(row)
+        writer.writerow([_csv_cell(c) for c in row])
     return response
 
 
@@ -350,7 +357,7 @@ def export_books(request):
         for r in books:
             b = r["book"]
             yield [
-                b.book_id,
+                b.pk,
                 b.title,
                 b.author,
                 b.isbn,
@@ -493,7 +500,7 @@ def export_inventory(request):
     def rows():
         for b in qs:
             yield [
-                b.book_id,
+                b.pk,
                 b.title,
                 b.author,
                 b.isbn,

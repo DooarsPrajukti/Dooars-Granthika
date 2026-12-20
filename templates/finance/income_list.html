@@ -23,7 +23,7 @@
       </div>
     </div>
     <div class="fin-page-header__actions">
-      <a href="{{ request.get_full_path }}&export=csv" class="fin-btn fin-btn--ghost">
+      <a href="?{% if request.GET %}{{ request.GET.urlencode }}&{% endif %}export=csv" class="fin-btn fin-btn--ghost">
         <i class="fas fa-download"></i> Export CSV
       </a>
       <a href="{% url 'finance:overview' %}" class="fin-btn fin-btn--ghost">

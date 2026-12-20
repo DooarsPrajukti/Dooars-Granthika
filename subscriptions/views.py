@@ -176,7 +176,7 @@ class MySubscriptionView(LoginRequiredMixin, View):
         usage = {}
         try:
             from members.models import Member
-            usage["members"] = Member.objects.filter(library=library).count()
+            usage["members"] = Member.objects.filter(owner=library.user).count()
         except Exception:
             usage["members"] = 0
 
@@ -257,9 +257,9 @@ class CheckoutView(LoginRequiredMixin, View):
             )
             return redirect("subscriptions:plans")
 
-        # ── All plans: create a pending payment and go to gateway ──────────
-        # In production, integrate Razorpay / Stripe here.
-        # For now we simulate a successful payment (demo mode).
+        from django.conf import settings
+        allow_demo = getattr(settings, "ALLOW_DEMO_CHECKOUT", settings.DEBUG)
+
         payment = Payment.objects.create(
             library=library,
             plan=plan,
@@ -270,12 +270,14 @@ class CheckoutView(LoginRequiredMixin, View):
             gateway_order_id=f"order_{uuid.uuid4().hex[:12].upper()}",
         )
 
-        # --- DEMO SIMULATION: mark as success immediately ---
-        # Replace this block with real gateway callback handling.
-        payment.mark_success()
-        # ---------------------------------------------------
-
-        messages.success(request, f"Payment successful! You're now on the {plan.name} plan.")
+        if allow_demo or plan.price == 0:
+            payment.mark_success()
+            messages.success(request, f"Payment successful! You're now on the {plan.name} plan.")
+        else:
+            messages.info(
+                request,
+                "Payment initiated and pending verification. Complete payment or contact support to activate."
+            )
         return redirect("subscriptions:payment_status", payment_id=payment.payment_id)
 
 

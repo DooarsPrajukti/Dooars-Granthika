@@ -10,6 +10,7 @@ urlpatterns = [
     path("sign_in/",          views.view_signin,              name="sign_in"),   # alias used by superuser views
     path("sign_up/",          views.register_library,         name="signup"),
     path("forget_password/",  views.view_forget_password,     name="forgetpassword"),
+    path("reset_password/<uidb64>/<token>/", views.view_password_reset_confirm, name="password_reset_confirm"),
     path("sign_out/",         views.view_logout,              name="signout"),
     path("sign_out/",         views.view_logout,              name="sign_out"),  # alias used by superuser base template
 

@@ -3,6 +3,7 @@ transactions/urls.py
 """
 from django.urls import path
 from . import views
+from finance import views as finance_views
 
 app_name = "transactions"
 
@@ -18,12 +19,14 @@ urlpatterns = [
     path("overdue/",                  views.overdue_list,       name="overdue_list"),
     path("fines/",                    views.fine_list,          name="fine_list"),
     path("fines/pay/",                views.mark_fine_paid,     name="mark_fine_paid"),
+    path("fines/<int:fine_id>/waive/", finance_views.waive_fine, name="waive_fine"),
 
     # ── Missing / Lost ────────────────────────────────────────────────────────
     path("missing/",                  views.missing_books,      name="missing_books"),
     path("missing/lost/",             views.mark_lost,          name="mark_lost"),
     path("missing/<int:pk>/recover/", views.mark_recovered,     name="mark_recovered"),
-    path("missing/<int:pk>/penalty/", views.add_penalty,        name="add_penalty"),
+    path("missing/penalty/",          views.add_penalty,        name="add_penalty"),
+    path("missing/<int:pk>/penalty/", views.add_penalty,        name="add_penalty_pk"),
 
     # ── AJAX / API ────────────────────────────────────────────────────────────
     path("api/member-lookup/",        views.member_lookup_api,      name="member_lookup_api"),

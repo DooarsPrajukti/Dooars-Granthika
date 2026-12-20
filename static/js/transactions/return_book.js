@@ -153,6 +153,8 @@
     const condition = document.querySelector('input[name="condition"]:checked')?.value || 'good';
     if (damageChargeGroup) damageChargeGroup.hidden = condition !== 'damaged';
     if (lostChargeGroup)   lostChargeGroup.hidden   = condition !== 'lost';
+    if (damageHidden)      damageHidden.disabled    = condition !== 'damaged';
+    if (lostHidden)        lostHidden.disabled      = condition !== 'lost';
     renderButton(condition);
     animateMeter(calcTotal(condition));
   }

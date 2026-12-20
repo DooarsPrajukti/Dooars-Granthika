@@ -20,7 +20,7 @@
 
   document.querySelectorAll('.action-btn--mark-lost').forEach(btn => {
     btn.addEventListener('click', function () {
-      const id = this.dataset.id;
+      const id = this.dataset.txnId || this.dataset.id;
       markLostTxnId.value = id;
       if (markLostForm) {
         const action = markLostForm.action.replace('/0/', `/${id}/`);
@@ -68,35 +68,12 @@
     el?.addEventListener('click', () => closeModal(addPenaltyModal));
   });
 
-  /* ── Recover Button ── */
+  /* ── Recover Button (confirms native form POST) ── */
   document.querySelectorAll('.action-btn--recover').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const id = this.dataset.id;
-      if (!confirm('Mark this book as recovered? The inventory will be updated.')) return;
-
-      this.disabled = true;
-      this.textContent = 'Recovering…';
-
-      fetch(`/transactions/missing/${id}/recover/`, {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
-      })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          showToast('Book marked as recovered.', 'success');
-          setTimeout(() => window.location.reload(), 900);
-        } else {
-          showToast(data.error || 'Error.', 'error');
-          this.disabled = false;
-          this.textContent = 'Recover';
-        }
-      })
-      .catch(() => {
-        showToast('Network error.', 'error');
-        this.disabled = false;
-        this.textContent = 'Recover';
-      });
+    btn.addEventListener('click', function (e) {
+      if (!confirm('Mark this book as recovered? The inventory will be updated.')) {
+        e.preventDefault();
+      }
     });
   });
 

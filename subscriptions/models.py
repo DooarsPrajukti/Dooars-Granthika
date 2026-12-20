@@ -249,6 +249,24 @@ class Subscription(models.Model):
 
     # ── Lifecycle methods ─────────────────────────────────────────────────
 
+    def _sync_accounts_subscription(self) -> None:
+        """Keep legacy accounts.Subscription mirrored with subscriptions.Subscription."""
+        try:
+            from accounts.models import Subscription as AccSub
+            valid_plans = {c[0] for c in AccSub.PLAN_CHOICES}
+            mapped_plan = self.plan.tier if self.plan and self.plan.tier in valid_plans else "basic"
+            AccSub.objects.update_or_create(
+                library=self.library,
+                defaults={
+                    "plan":        mapped_plan,
+                    "start_date":  self.start_date,
+                    "expiry_date": self.expiry_date,
+                    "is_active":   self.status in (self.STATUS_ACTIVE, self.STATUS_TRIAL),
+                },
+            )
+        except Exception:
+            pass
+
     def activate_trial(self, plan: Plan, trial_days: int = 14) -> None:
         """
         Start a free trial on the given plan.
@@ -262,6 +280,7 @@ class Subscription(models.Model):
         self.trial_used    = True
         self.trial_ends_at = self.expiry_date
         self.save()
+        self._sync_accounts_subscription()
 
     def expire_to_free(self) -> None:
         """
@@ -278,6 +297,7 @@ class Subscription(models.Model):
             # No free plan configured — just mark expired and leave it.
             self.status = self.STATUS_EXPIRED
             self.save(update_fields=["status", "updated_at"])
+            self._sync_accounts_subscription()
             return
         self.plan        = free_plan
         self.status      = self.STATUS_ACTIVE
@@ -285,6 +305,7 @@ class Subscription(models.Model):
         # Free plan has no expiry — set a far-future sentinel date.
         self.expiry_date = date.today() + timedelta(days=36500)  # ~100 years
         self.save(update_fields=["plan", "status", "start_date", "expiry_date", "updated_at"])
+        self._sync_accounts_subscription()
 
     def activate(self, plan: Plan) -> None:
         """
@@ -310,6 +331,7 @@ class Subscription(models.Model):
         self.renewal_count  += 1
         self.last_renewed_at = timezone.now()
         self.save()
+        self._sync_accounts_subscription()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -380,18 +402,47 @@ class Payment(models.Model):
         return f"Payment {self.payment_id} — {self.library} ({self.status})"
 
     def mark_success(self) -> None:
-        """Mark payment as successful and activate the subscription."""
-        self.status  = self.STATUS_SUCCESS
-        self.paid_at = timezone.now()
-        self.save(update_fields=["status", "paid_at", "updated_at"])
-        # Activate subscription
-        sub, _ = Subscription.objects.get_or_create(
-            library=self.library,
-            defaults={"plan": self.plan, "expiry_date": date.today() + timedelta(days=self.plan.duration_days)},
-        )
-        sub.activate(self.plan)
-        self.subscription = sub
-        self.save(update_fields=["subscription"])
+        """Mark payment as successful, activate the subscription, and record BillingTransaction."""
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            if self.status == self.STATUS_SUCCESS:
+                return
+            self.status  = self.STATUS_SUCCESS
+            self.paid_at = timezone.now()
+            self.save(update_fields=["status", "paid_at", "updated_at"])
+            sub, _ = Subscription.objects.get_or_create(
+                library=self.library,
+                defaults={"plan": self.plan, "expiry_date": date.today() + timedelta(days=self.plan.duration_days)},
+            )
+            sub.activate(self.plan)
+            self.subscription = sub
+            self.save(update_fields=["subscription"])
+
+            try:
+                from superuser.models import BillingTransaction
+                ref = f"SUB-{self.payment_id.hex[:12].upper()}"
+                if not BillingTransaction.objects.filter(reference=ref).exists():
+                    acc_sub = getattr(self.library, "subscription", None)
+                    BillingTransaction.objects.create(
+                        library=self.library,
+                        accounts_subscription=acc_sub,
+                        plan_name=self.plan.slug,
+                        library_name=self.library.library_name,
+                        reference=ref,
+                        status=BillingTransaction.STATUS_PAID,
+                        type=BillingTransaction.TYPE_UPGRADE if sub.renewal_count > 1 else BillingTransaction.TYPE_INITIAL,
+                        amount=self.amount,
+                        currency=self.currency,
+                        gateway=self.get_payment_method_display(),
+                        gateway_reference=self.gateway_payment_id or self.gateway_order_id,
+                        payment_method=self.payment_method,
+                        subtotal=self.amount,
+                        net_amount=self.amount,
+                        period_start=sub.start_date,
+                        period_end=sub.expiry_date,
+                    )
+            except Exception:
+                pass
 
     def mark_failed(self, notes: str = "") -> None:
         self.status = self.STATUS_FAILED

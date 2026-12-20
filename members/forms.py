@@ -298,10 +298,16 @@ class MemberForm(forms.ModelForm):
                 owner=self.user, name__iexact=new_dept_name
             ).first()
             if not dept:
+                base_code = new_dept_name[:16].upper().replace(" ", "_") or "DEPT"
+                code = base_code[:20]
+                suffix = 1
+                while Department.objects.filter(owner=self.user, code=code).exists():
+                    code = f"{base_code[:15]}_{suffix}"
+                    suffix += 1
                 dept = Department.objects.create(
                     owner=self.user,
                     name=new_dept_name,
-                    code=new_dept_name[:20].upper().replace(" ", "_"),
+                    code=code,
                 )
         member.department = dept
 
@@ -313,10 +319,16 @@ class MemberForm(forms.ModelForm):
                 owner=self.user, name__iexact=new_course_name
             ).first()
             if not course:
+                base_code = new_course_name[:16].upper().replace(" ", "_") or "CRS"
+                code = base_code[:20]
+                suffix = 1
+                while Course.objects.filter(owner=self.user, code=code).exists():
+                    code = f"{base_code[:15]}_{suffix}"
+                    suffix += 1
                 course = Course.objects.create(
                     owner=self.user,
                     name=new_course_name,
-                    code=new_course_name[:20].upper().replace(" ", "_"),
+                    code=code,
                     duration=3,
                 )
         member.course = course
@@ -959,12 +971,16 @@ class TeacherMemberForm(_BaseMemberForm):
             self.fields["employee_id"].initial = self.instance.roll_number or ""
 
     def save_with_create(self, commit=True):
-        # Map extra fields → model fields before the base save runs
+        # Map extra fields → model fields before the base save runs (accept template fallback names too)
         self.instance.specialization = (
-            self.cleaned_data.get("designation") or ""
+            self.cleaned_data.get("designation")
+            or self.data.get("specialization")
+            or ""
         ).strip()
         self.instance.roll_number = (
-            self.cleaned_data.get("employee_id") or ""
+            self.cleaned_data.get("employee_id")
+            or self.data.get("roll_number")
+            or ""
         ).strip() or None
 
         return super().save_with_create(commit=commit)
@@ -1071,18 +1087,26 @@ class GeneralMemberForm(_BaseMemberForm):
     def save_with_create(self, commit=True):
         import re
 
-        # ── Map extra fields → model fields ───────────────────────────────────
+        # ── Map extra fields → model fields (accept template fallback names too)
         self.instance.specialization = (
-            self.cleaned_data.get("occupation") or ""
+            self.cleaned_data.get("occupation")
+            or self.data.get("specialization")
+            or ""
         ).strip() or None
 
         self.instance.roll_number = (
-            self.cleaned_data.get("govt_id") or ""
+            self.cleaned_data.get("govt_id")
+            or self.data.get("roll_number")
+            or ""
         ).strip() or None
 
         # Pack area_type + notes → academic_notes
         area  = self.cleaned_data.get("area_type", "").strip()
-        notes = (self.cleaned_data.get("notes") or "").strip()
+        notes = (
+            self.cleaned_data.get("notes")
+            or self.data.get("academic_notes")
+            or ""
+        ).strip()
         if area:
             label = dict(self.AREA_CHOICES).get(area, area).capitalize()
             self.instance.academic_notes = f"[{label}] {notes}".strip()

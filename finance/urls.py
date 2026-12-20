@@ -18,6 +18,7 @@ urlpatterns = [
     # ── Payment flow ──────────────────────────────────────────────────────────
     path('process/',             views.process_payment,    name='process_payment'),
     path('cash/',                views.cash_payment,       name='cash_payment'),
+    path('waive/<int:fine_id>/', views.waive_fine,         name='waive_fine'),
     path('receipt/<int:payment_id>/', views.payment_receipt, name='payment_receipt'),
     path('confirm/',             views.confirm_recovery,   name='confirm_recovery'),
 

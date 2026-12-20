@@ -296,6 +296,32 @@ class Fine(models.Model):
     def is_paid(self) -> bool:
         return self.status == self.STATUS_PAID
 
+    def mark_paid(self, method: str = METHOD_CASH, ref: str = "", paid_date=None) -> None:
+        """Mark this fine as paid and sync the parent transaction if all its fines are settled."""
+        from django.db import transaction as db_txn
+        pdate = paid_date or date.today()
+        with db_txn.atomic():
+            if self.status == self.STATUS_PAID:
+                return
+            self.status = self.STATUS_PAID
+            self.paid_date = pdate
+            self.payment_method = method
+            self.payment_ref = ref
+            self.save(update_fields=["status", "paid_date", "payment_method", "payment_ref", "updated_at"])
+            if self.transaction_id:
+                has_unpaid = Fine.objects.filter(
+                    transaction_id=self.transaction_id,
+                    status=Fine.STATUS_UNPAID,
+                ).exists()
+                if not has_unpaid:
+                    try:
+                        txn = self.transaction
+                        txn.fine_paid = True
+                        txn.fine_paid_date = pdate
+                        txn.save(update_fields=["fine_paid", "fine_paid_date"])
+                    except Exception:
+                        pass
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Payment
@@ -424,32 +450,34 @@ class Payment(models.Model):
         Atomically transition this payment to SUCCESS and mark the associated
         fine(s) as paid.  Safe to call multiple times (idempotent).
         """
-        if self.status == self.STATUS_SUCCESS:
-            return  # already done — idempotent
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            locked = Payment.objects.select_for_update().get(pk=self.pk)
+            if locked.status == self.STATUS_SUCCESS:
+                self.status = self.STATUS_SUCCESS
+                return
 
-        if gateway_payment_id:
-            self.gateway_payment_id = gateway_payment_id
+            if gateway_payment_id:
+                self.gateway_payment_id = gateway_payment_id
 
-        self.status = self.STATUS_SUCCESS
-        self.save(update_fields=["status", "gateway_payment_id", "updated_at"])
+            self.status = self.STATUS_SUCCESS
+            self.save(update_fields=["status", "gateway_payment_id", "updated_at"])
 
-        # Mark the fine paid
-        if self.fine_id:
-            Fine.objects.filter(pk=self.fine_id, status=Fine.STATUS_UNPAID).update(
-                status         = Fine.STATUS_PAID,
-                paid_date      = date.today(),
-                payment_method = self.method,
-                payment_ref    = self.receipt_number or self.gateway_payment_id,
-            )
-            # Also keep the transaction's fine_paid flag in sync
-            try:
-                txn = self.fine.transaction
-                if txn:
-                    txn.fine_paid      = True
-                    txn.fine_paid_date = date.today()
-                    txn.save(update_fields=["fine_paid", "fine_paid_date"])
-            except Exception:
-                pass
+            if self.fine_id:
+                Fine.objects.filter(pk=self.fine_id, status=Fine.STATUS_UNPAID).update(
+                    status         = Fine.STATUS_PAID,
+                    paid_date      = date.today(),
+                    payment_method = self.method,
+                    payment_ref    = self.receipt_number or self.gateway_payment_id,
+                )
+                try:
+                    txn = self.fine.transaction
+                    if txn and not Fine.objects.filter(transaction=txn, status=Fine.STATUS_UNPAID).exists():
+                        txn.fine_paid      = True
+                        txn.fine_paid_date = date.today()
+                        txn.save(update_fields=["fine_paid", "fine_paid_date"])
+                except Exception:
+                    pass
 
     def mark_failed(self) -> None:
         """Transition this payment to FAILED."""

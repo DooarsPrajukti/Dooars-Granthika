@@ -271,9 +271,10 @@ class BookCopy(models.Model):
         Called after every status change (save / delete / borrow / return).
         """
         qs          = BookCopy.objects.filter(book_id=self.book_id)
+        total_count = qs.count()
         avail_count = qs.filter(status=BookCopy.Status.AVAILABLE).count()
         Book.objects.filter(pk=self.book_id).update(
-            total_copies=avail_count,
+            total_copies=total_count,
             available_copies=avail_count,
         )
 

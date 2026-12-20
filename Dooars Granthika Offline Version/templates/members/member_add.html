@@ -1,0 +1,428 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Add New Member - Dooars Granthika{% endblock %}
+
+{% block nav_members %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/member_add.css' %}" />
+
+{% endblock %}
+
+{% block content %}
+<div class="form-container">
+
+  <!-- Form Header -->
+  <div class="form-header">
+    <h2><i class="fas fa-user-plus"></i> Add New Member</h2>
+    <p>Fill in the information below to register a new library member</p>
+  </div>
+
+  <form id="memberForm" method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+
+    <!-- ── 1. Member Role ─────────────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-user-tag"></i> Member Role
+      </div>
+      <div class="form-group full-width">
+        <label class="required">Select Role</label>
+        <div class="role-selector" id="roleSelectorGroup">
+
+          {# ── Student card: shown for Institution type only ── #}
+          {% if institute_type == "Institution" %}
+          <label class="role-option {% if form.role.value == 'student' or not form.role.value %}selected{% endif %}" data-role="student">
+            <input type="radio" name="role" value="student"
+                   {% if form.role.value == 'student' or not form.role.value %}checked{% endif %} />
+            <i class="fas fa-user-graduate"></i>
+            <span>Student</span>
+            <small>Enrolled academic student</small>
+          </label>
+          {% endif %}
+
+          {# ── Teacher card: shown for Institution type only ── #}
+          {% if institute_type == "Institution" %}
+          <label class="role-option {% if form.role.value == 'teacher' %}selected{% endif %}" data-role="teacher">
+            <input type="radio" name="role" value="teacher"
+                   {% if form.role.value == 'teacher' %}checked{% endif %} />
+            <i class="fas fa-chalkboard-teacher"></i>
+            <span>Teacher / Faculty</span>
+            <small>Teaching or research staff</small>
+          </label>
+          {% endif %}
+
+          {# ── General card: shown for all non-Institution institutes ── #}
+          {% if institute_type != "Institution" %}
+          <label class="role-option {% if form.role.value == 'general' or not form.role.value %}selected{% endif %}" data-role="general">
+            <input type="radio" name="role" value="general"
+                   {% if form.role.value == 'general' or not form.role.value %}checked{% endif %} />
+            <i class="fas fa-user"></i>
+            <span>General Member</span>
+            <small>Govt / Rural / Urban / Public</small>
+          </label>
+          {% endif %}
+
+        </div>
+        {% if form.role.errors %}<span class="error-message">{{ form.role.errors.0 }}</span>{% endif %}
+      </div>
+    </div>
+
+    <!-- ── 2. Personal Information ───────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-user"></i> Personal Information
+      </div>
+      <div class="form-grid">
+
+        <div class="form-group">
+          <label for="firstName" class="required">First Name</label>
+          <input type="text" id="firstName" name="first_name" class="form-control" required
+                 value="{{ form.first_name.value|default:'' }}" />
+          {% if form.first_name.errors %}<span class="error-message">{{ form.first_name.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="lastName" class="required">Last Name</label>
+          <input type="text" id="lastName" name="last_name" class="form-control" required
+                 value="{{ form.last_name.value|default:'' }}" />
+          {% if form.last_name.errors %}<span class="error-message">{{ form.last_name.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="dateOfBirth" class="required">Date of Birth</label>
+          <input type="date" id="dateOfBirth" name="date_of_birth" class="form-control" required
+                 value="{{ form.date_of_birth.value|default:'' }}" />
+          {% if form.date_of_birth.errors %}<span class="error-message">{{ form.date_of_birth.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="gender" class="required">Gender</label>
+          <select id="gender" name="gender" class="form-control" required>
+            <option value="">Select Gender</option>
+            <option value="M" {% if form.gender.value == 'M' %}selected{% endif %}>Male</option>
+            <option value="F" {% if form.gender.value == 'F' %}selected{% endif %}>Female</option>
+            <option value="O" {% if form.gender.value == 'O' %}selected{% endif %}>Other</option>
+          </select>
+          {% if form.gender.errors %}<span class="error-message">{{ form.gender.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group full-width">
+          <label for="address">Address</label>
+          <textarea id="address" name="address" class="form-control" rows="3"
+                    placeholder="House No., Village/Town, District, State, PIN">{{ form.address.value|default:'' }}</textarea>
+          {% if form.address.errors %}<span class="error-message">{{ form.address.errors.0 }}</span>{% endif %}
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── 3. Contact Information ────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-phone"></i> Contact Information
+      </div>
+      <div class="form-grid">
+
+        <div class="form-group">
+          <label for="email" class="required">Email Address</label>
+          <input type="email" id="email" name="email" class="form-control" required
+                 value="{{ form.email.value|default:'' }}" />
+          {% if form.email.errors %}<span class="error-message">{{ form.email.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="phone" class="required">Phone Number</label>
+          <input type="tel" id="phone" name="phone" class="form-control" required
+                 placeholder="10-digit number" maxlength="10"
+                 value="{{ form.phone.value|default:'' }}" />
+          {% if form.phone.errors %}<span class="error-message">{{ form.phone.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="alternatePhone">Alternate Phone</label>
+          <input type="tel" id="alternatePhone" name="alternate_phone" class="form-control"
+                 placeholder="Optional alternate 10-digit number" maxlength="10"
+                 value="{{ form.alternate_phone.value|default:'' }}" />
+          {% if form.alternate_phone.errors %}<span class="error-message">{{ form.alternate_phone.errors.0 }}</span>{% endif %}
+        </div>
+
+        {# Guardian phone — student only; hidden server-side for non-Institution #}
+        {% if institute_type == "Institution" %}
+        <div class="form-group" id="guardian-phone-wrapper">
+          <label for="guardianPhone">Guardian / Parent Phone</label>
+          <input type="tel" id="guardianPhone" name="guardian_phone" class="form-control"
+                 placeholder="Parent or guardian 10-digit number" maxlength="10"
+                 value="{{ form.guardian_phone.value|default:'' }}" />
+          {% if form.guardian_phone.errors %}<span class="error-message">{{ form.guardian_phone.errors.0 }}</span>{% endif %}
+        </div>
+        {% endif %}
+
+      </div>
+    </div>
+
+    <!-- ── 4. Academic / Professional Information ─────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-graduation-cap"></i>
+        <span id="academicSectionTitle">
+          {% if institute_type == "Institution" %}Academic Information{% else %}Additional Information{% endif %}
+        </span>
+      </div>
+
+      <div class="form-subsection-label">
+        <i class="fas fa-list-ul"></i> Select or Create
+      </div>
+
+      {# Department — private institutes only (Student / Teacher roles) #}
+      {% if institute_type == "Institution" %}
+      <div class="form-group--soc">
+        <div class="select-or-create" id="soc-department">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">
+              Department <span class="star" id="dept-star">*</span>
+            </div>
+            <select name="department" id="department" class="form-control">
+              <option value="">— Select existing department —</option>
+              {% for dept in departments %}
+              <option value="{{ dept.id }}"
+                      {% if form.department.value == dept.id|stringformat:"s" %}selected{% endif %}>
+                {{ dept.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new department</div>
+            <input type="text" name="new_department" id="new_department" class="form-control"
+                   placeholder="e.g. Computer Science"
+                   value="{{ request.POST.new_department|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching department already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.department.errors %}<span class="error-message">{{ form.department.errors.0 }}</span>{% endif %}
+      </div>
+      {% endif %}
+
+      {# Course, Academic Year, Semester — Institution only #}
+      {% if institute_type == "Institution" %}
+
+      <!-- Course — student only -->
+      <div class="form-group--soc role-field student-field" id="soc-course-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-course">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Course <span class="star">*</span></div>
+            <select name="course" id="course" class="form-control">
+              <option value="">— Select existing course —</option>
+              {% for course in courses %}
+              <option value="{{ course.id }}"
+                      {% if form.course.value == course.id|stringformat:"s" %}selected{% endif %}>
+                {{ course.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new course</div>
+            <input type="text" name="new_course" id="new_course" class="form-control"
+                   placeholder="e.g. B.Sc. Honours"
+                   value="{{ request.POST.new_course|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching course already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.course.errors %}<span class="error-message">{{ form.course.errors.0 }}</span>{% endif %}
+      </div>
+
+      <!-- Academic Year — student only -->
+      <div class="form-group--soc role-field student-field" id="soc-year-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-year">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Academic Year</div>
+            <select name="year" id="year" class="form-control">
+              <option value="">— Select existing year —</option>
+              {% for yr in academic_years %}
+              <option value="{{ yr.id }}"
+                      {% if form.year.value == yr.id|stringformat:"s" %}selected{% endif %}>
+                {{ yr.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new year</div>
+            <input type="text" name="new_year" id="new_year" class="form-control"
+                   placeholder="e.g. 3rd Year"
+                   value="{{ request.POST.new_year|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching year already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.year.errors %}<span class="error-message">{{ form.year.errors.0 }}</span>{% endif %}
+      </div>
+
+      <!-- Semester — student only -->
+      <div class="form-group--soc role-field student-field" id="soc-semester-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-semester">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Semester</div>
+            <select name="semester" id="semester" class="form-control">
+              <option value="">— Select existing semester —</option>
+              {% for sem in semesters %}
+              <option value="{{ sem.id }}"
+                      {% if form.semester.value == sem.id|stringformat:"s" %}selected{% endif %}>
+                {{ sem.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new semester</div>
+            <input type="text" name="new_semester" id="new_semester" class="form-control"
+                   placeholder="e.g. Semester 5"
+                   value="{{ request.POST.new_semester|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching semester already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.semester.errors %}<span class="error-message">{{ form.semester.errors.0 }}</span>{% endif %}
+      </div>
+
+      {% endif %}{# end institute_type == "Institution" #}
+
+      {# Area Type — non-Institution type only #}
+      {% if institute_type != "Institution" %}
+      <div class="form-group" id="area-type-wrapper" style="margin-bottom:1rem;">
+        <label for="areaType">Area Type</label>
+        <select id="areaType" name="area_type" class="form-control">
+          <option value="">— Select area type —</option>
+          <option value="urban"      {% if request.POST.area_type == 'urban'      %}selected{% endif %}>Urban</option>
+          <option value="rural"      {% if request.POST.area_type == 'rural'      %}selected{% endif %}>Rural</option>
+          <option value="peri_urban" {% if request.POST.area_type == 'peri_urban' %}selected{% endif %}>Peri-Urban</option>
+          <option value="other"      {% if request.POST.area_type == 'other'      %}selected{% endif %}>Other</option>
+        </select>
+        <small class="form-hint">Rural / Urban classification for community members.</small>
+      </div>
+      {% endif %}
+
+      <hr class="form-subsection-divider" />
+
+      <div class="form-subsection-label">
+        <i class="fas fa-keyboard"></i> Enter Details
+      </div>
+
+      <div class="form-grid">
+
+        <!-- Roll Number (private) / Government ID (non-Institution, required) -->
+        <div class="form-group" id="roll-wrapper">
+          {% if institute_type == "Institution" %}
+            <label for="rollNumber" id="roll-label">Roll Number</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control"
+                   placeholder="e.g. CS2024001"
+                   value="{{ form.roll_number.value|default:'' }}" />
+          {% else %}
+            <label for="rollNumber" id="roll-label" class="required">Government ID</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control" required
+                   placeholder="Aadhaar / Voter ID / PAN…"
+                   value="{{ form.roll_number.value|default:'' }}" />
+          {% endif %}
+          {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
+        </div>
+
+        {# Admission Year — Institution only #}
+        {% if institute_type == "Institution" %}
+        <div class="form-group role-field student-field" id="admission-wrapper">
+          <label for="admissionYear">Admission Year</label>
+          <input type="number" id="admissionYear" name="admission_year" class="form-control"
+                 min="2000" max="2100" placeholder="e.g. 2024"
+                 value="{{ form.admission_year.value|default:'' }}" />
+          {% if form.admission_year.errors %}<span class="error-message">{{ form.admission_year.errors.0 }}</span>{% endif %}
+        </div>
+        {% endif %}
+
+        <div class="form-group">
+          <label for="status" class="required">Status</label>
+          <select id="status" name="status" class="form-control" required>
+            <option value="active"   {% if form.status.value == 'active'   or not form.status.value %}selected{% endif %}>Active</option>
+            <option value="inactive" {% if form.status.value == 'inactive' %}selected{% endif %}>Inactive</option>
+            <option value="passout"  {% if form.status.value == 'passout'  %}selected{% endif %}>Pass Out</option>
+          </select>
+          {% if form.status.errors %}<span class="error-message">{{ form.status.errors.0 }}</span>{% endif %}
+        </div>
+
+        <!-- Specialization / Designation / Occupation -->
+        <div class="form-group">
+          <label for="specialization" id="spec-label">
+            {% if institute_type == "Institution" %}Specialization / Subject{% else %}Occupation{% endif %}
+          </label>
+          <input type="text" id="specialization" name="specialization" class="form-control"
+                 placeholder="{% if institute_type == 'Institution' %}e.g. Machine Learning, Finance…{% else %}e.g. Farmer, Govt. Teacher…{% endif %}"
+                 value="{{ form.specialization.value|default:'' }}" />
+          {% if form.specialization.errors %}<span class="error-message">{{ form.specialization.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group full-width">
+          <label for="academicNotes" id="notes-label">Notes / Remarks</label>
+          <textarea id="academicNotes" name="academic_notes" class="form-control" rows="2"
+                    placeholder="Any additional information…">{{ form.academic_notes.value|default:'' }}</textarea>
+          {% if form.academic_notes.errors %}<span class="error-message">{{ form.academic_notes.errors.0 }}</span>{% endif %}
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── 5. Photo Upload ───────────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-camera"></i> Member Photo
+      </div>
+      <div class="photo-upload-area">
+        <div class="photo-upload-zone" id="photoDropZone">
+          <div class="photo-upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+          <div class="photo-upload-text">
+            <span>Drag &amp; drop or browse</span>
+            <small>JPG, PNG or GIF · Max 5 MB</small>
+          </div>
+          <input type="file" id="memberPhoto" name="photo_upload" accept="image/*" />
+        </div>
+        <div class="photo-preview-box" id="photoPreviewBox" style="display:none;">
+          <img id="photoPreviewImg" src="" alt="Preview" />
+          <button type="button" class="photo-remove-btn" id="photoRemoveBtn" title="Remove photo">
+            <i class="fas fa-times"></i>
+          </button>
+        </div>
+      </div>
+      {% if form.photo_upload.errors %}
+        <span class="error-message" style="margin-top:.5rem;display:block;">{{ form.photo_upload.errors.0 }}</span>
+      {% endif %}
+    </div>
+
+    <!-- ── Form Actions ──────────────────────────────────────── -->
+    <div class="form-actions">
+      <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
+        <i class="fas fa-times"></i> Cancel
+      </a>
+      <button type="submit" class="btn btn-primary" id="submitBtn">
+        <i class="fas fa-save"></i> Add Member
+      </button>
+    </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/members/members.js' %}"></script>
+<script src="{% static 'js/members/member_add.js' %}"></script>
+
+{% endblock %}

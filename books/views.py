@@ -187,6 +187,9 @@ def book_create(request):
 
     if request.method == "POST" and form_type == "import_confirm":
         session_rows  = request.session.pop("import_preview", [])
+        if not session_rows:
+            messages.error(request, "Import session expired. Please upload the Excel file again.")
+            return redirect("books:book_create")
         selected_rows = set(request.POST.getlist("selected_rows"))
         created = updated = skipped = 0
         lib_code = _get_library_code(request.user)
@@ -196,14 +199,17 @@ def book_create(request):
                 skipped += 1
                 continue
             d   = r["data"]
-            cat = Category.objects.filter(pk=d.get("category_pk")).first() if d.get("category_pk") else None
-            total = int(d.get("total_copies") or 1)
+            cat = Category.objects.filter(pk=d.get("category_pk"), owner=request.user).first() if d.get("category_pk") else None
+            total = max(int(d.get("total_copies") or 1), 1)
 
             title   = d.get("title", "")
             author  = d.get("author", "")
             edition = d.get("edition", "")
 
-            existing = _find_title_author_edition_duplicate(request.user, title, author, edition)
+            existing = (
+                Book.objects.filter(owner=request.user, isbn=d["isbn"]).first()
+                or _find_title_author_edition_duplicate(request.user, title, author, edition)
+            )
             if existing:
                 with transaction.atomic():
                     create_book_copies(existing, lib_code, total)
@@ -234,7 +240,7 @@ def book_create(request):
         if created: parts.append(f"{created} book{'s' if created != 1 else ''} imported")
         if updated: parts.append(f"{updated} updated")
         if skipped: parts.append(f"{skipped} skipped")
-        messages.success(request, " · ".join(parts) + ".")
+        messages.success(request, (" · ".join(parts) + ".") if parts else "No rows imported.")
         return redirect("books:book_list")
 
     if request.method == "POST" and form_type == "manual":
@@ -447,7 +453,7 @@ def stock_dashboard(request):
     above_threshold = total_books - low_stock_count - out_of_stock_count
     _low_pct  = pct(low_stock_count)
     _out_pct  = pct(out_of_stock_count)
-    _above_pct = 100 - _low_pct - _out_pct  # absorbs rounding remainder
+    _above_pct = (100 - _low_pct - _out_pct) if total_books else 0
 
     category_stats = []
     for cat in _user_categories(request.user):
@@ -733,7 +739,7 @@ def import_books_excel(request):
 
             cat = None
             if d.get("category_pk"):
-                cat = Category.objects.filter(pk=d["category_pk"]).first()
+                cat = Category.objects.filter(pk=d["category_pk"], owner=request.user).first()
 
             with transaction.atomic():
                 if r["status"] == "duplicate":

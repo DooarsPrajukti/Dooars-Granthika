@@ -351,11 +351,17 @@ def library_suspend(request, pk):
 
     if request.method == 'POST' and form.is_valid():
         reason = form.cleaned_data.get('reason', '')
-        # Deactivate the subscription
+        # Deactivate both accounts.Subscription and subscriptions.Subscription
         try:
             sub = library.subscription
             sub.is_active = False
             sub.save(update_fields=['is_active'])
+        except Exception:
+            pass
+        try:
+            s_sub = library.subscription_detail
+            s_sub.status = s_sub.STATUS_CANCELLED
+            s_sub.save(update_fields=['status', 'updated_at'])
         except Exception:
             pass
 
@@ -388,6 +394,14 @@ def library_activate(request, pk):
             if sub.expiry_date < timezone.now().date():
                 sub.expiry_date = timezone.now().date() + timezone.timedelta(days=30)
             sub.save(update_fields=['is_active', 'expiry_date'])
+        except Exception:
+            pass
+        try:
+            s_sub = library.subscription_detail
+            s_sub.status = s_sub.STATUS_ACTIVE
+            if s_sub.expiry_date < timezone.now().date():
+                s_sub.expiry_date = timezone.now().date() + timezone.timedelta(days=30)
+            s_sub.save(update_fields=['status', 'expiry_date', 'updated_at'])
         except Exception:
             pass
 
@@ -481,6 +495,13 @@ def activate_subscription(request, pk):
         if sub.expiry_date < timezone.now().date():
             sub.expiry_date = timezone.now().date() + timezone.timedelta(days=30)
         sub.save(update_fields=['is_active', 'expiry_date'])
+        try:
+            s_sub = sub.library.subscription_detail
+            s_sub.status = s_sub.STATUS_ACTIVE
+            s_sub.expiry_date = sub.expiry_date
+            s_sub.save(update_fields=['status', 'expiry_date', 'updated_at'])
+        except Exception:
+            pass
 
         ActivityLog.log(
             action='subscription_activated',
@@ -508,6 +529,12 @@ def suspend_subscription(request, pk):
         reason = form.cleaned_data.get('reason', '')
         sub.is_active = False
         sub.save(update_fields=['is_active'])
+        try:
+            s_sub = sub.library.subscription_detail
+            s_sub.status = s_sub.STATUS_CANCELLED
+            s_sub.save(update_fields=['status', 'updated_at'])
+        except Exception:
+            pass
 
         ActivityLog.log(
             action='subscription_suspended',
@@ -538,6 +565,13 @@ def cancel_subscription(request, pk):
         sub.is_active   = False
         sub.expiry_date = timezone.now().date()
         sub.save(update_fields=['is_active', 'expiry_date'])
+        try:
+            s_sub = sub.library.subscription_detail
+            s_sub.status = s_sub.STATUS_CANCELLED
+            s_sub.expiry_date = sub.expiry_date
+            s_sub.save(update_fields=['status', 'expiry_date', 'updated_at'])
+        except Exception:
+            pass
 
         ActivityLog.log(
             action='subscription_cancelled',
@@ -749,12 +783,31 @@ def invoices(request):
 @superuser_view
 @require_POST
 def invoice_remind(request, pk):
-    invoice = get_object_or_404(Invoice, pk=pk)
-    # TODO: send actual email via celery / send_mail
-    messages.success(
-        request,
-        f'Payment reminder sent for invoice {invoice.number}.'
-    )
+    invoice = get_object_or_404(Invoice.objects.select_related('library'), pk=pk)
+    sent = False
+    recipient = getattr(invoice.library, 'institute_email', '') if invoice.library_id else ''
+    if recipient:
+        try:
+            from core.email_service import send_basic_email, build_html_email
+            from django.utils.html import escape
+            subj = f"Payment Reminder — Invoice {invoice.number}"
+            plain = (
+                f"Hello {invoice.library.library_name},\n\n"
+                f"This is a reminder for Invoice {invoice.number} (Amount: ₹{invoice.total}, Due: {invoice.due_date}).\n"
+                f"Please settle the invoice at your earliest convenience."
+            )
+            html = build_html_email(
+                "Invoice Payment Reminder",
+                f"<p>Hello <strong>{escape(invoice.library.library_name)}</strong>,</p>"
+                f"<p>Reminder for Invoice <strong>{escape(invoice.number)}</strong> — Amount: <strong>₹{invoice.total}</strong>, Due: <strong>{invoice.due_date}</strong>.</p>"
+            )
+            sent = bool(send_basic_email(subj, plain, html, recipient))
+        except Exception:
+            sent = False
+    if sent:
+        messages.success(request, f'Payment reminder emailed for invoice {invoice.number}.')
+    else:
+        messages.warning(request, f'Reminder logged for invoice {invoice.number} (email delivery unavailable).')
     return redirect('superuser:invoices')
 
 
@@ -765,7 +818,10 @@ def invoice_remind(request, pk):
 @superuser_only
 def revenue_report(request):
     now  = timezone.now()
-    year = int(request.GET.get('year', now.year))
+    try:
+        year = int(request.GET.get('year', now.year))
+    except (TypeError, ValueError):
+        year = now.year
 
     monthly_data = []
     cumulative   = Decimal('0')
@@ -947,26 +1003,21 @@ def settings_save(request, section):
         messages.success(request, f'Marked {updated} invoice(s) as overdue.')
         return redirect('superuser:settings')
 
-    # For all other sections, collect POST data and persist
+    section_booleans = {
+        'general':       ['allow_registrations', 'allow_trials', 'maintenance_mode'],
+        'billing':       ['auto_invoice_email', 'auto_payment_reminder', 'auto_activate_on_payment'],
+        'notifications': ['notify_new_library', 'notify_expiry_7d', 'notify_failed_payment', 'notify_weekly_digest'],
+        'security':      ['require_staff'],
+    }
     data = {}
-    bool_fields = [
-        'allow_registrations', 'allow_trials', 'maintenance_mode',
-        'auto_invoice_email', 'auto_payment_reminder',
-        'notify_new_library', 'notify_expiry_7d',
-        'notify_failed_payment', 'notify_weekly_digest',
-        'auto_activate_on_payment', 'require_staff',
-    ]
     for key, value in request.POST.items():
         if key == 'csrfmiddlewaretoken':
             continue
         data[key] = value
 
-    # Checkboxes not submitted = False
-    for field in bool_fields:
-        if field not in request.POST:
-            data[field] = False
-        else:
-            data[field] = True
+    # Only toggle booleans belonging to this section (preserve other tabs' settings)
+    for field in section_booleans.get(section, []):
+        data[field] = (field in request.POST)
 
     _save_settings(data)
     messages.success(request, f'{section.replace("_", " ").title()} settings saved.')
@@ -1171,26 +1222,35 @@ def staff_add(request):
                 'post': request.POST,
             })
 
-        user = User.objects.create_user(
-            username=username, email=email,
-            password=password,
-            first_name=first_name, last_name=last_name,
-            is_staff=(role.level <= 2),
-        )
+        from django.db import transaction as dj_tx
+        with dj_tx.atomic():
+            user = User.objects.create_user(
+                username=username, email=email,
+                password=password,
+                first_name=first_name, last_name=last_name,
+                is_staff=(role.level <= 2),
+            )
 
-        secondary_ids = request.POST.getlist('secondary_roles')
-        member = StaffMember.objects.create(
-            user=user,
-            primary_role=role,
-            added_by=requesting_staff,
-            phone=request.POST.get('phone', ''),
-            bio=request.POST.get('bio', ''),
-            notes=request.POST.get('notes', ''),
-            joined_date=request.POST.get('joined_date') or timezone.now().date(),
-        )
-        if secondary_ids:
-            sec_roles = StaffRole.objects.filter(pk__in=secondary_ids)
-            member.secondary_roles.set(sec_roles)
+            secondary_ids = request.POST.getlist('secondary_roles')
+            joined_raw = request.POST.get('joined_date', '').strip()
+            try:
+                from datetime import date as _d
+                joined_dt = _d.fromisoformat(joined_raw) if joined_raw else timezone.now().date()
+            except ValueError:
+                joined_dt = timezone.now().date()
+
+            member = StaffMember.objects.create(
+                user=user,
+                primary_role=role,
+                added_by=requesting_staff,
+                phone=request.POST.get('phone', ''),
+                bio=request.POST.get('bio', ''),
+                notes=request.POST.get('notes', ''),
+                joined_date=joined_dt,
+            )
+            if secondary_ids:
+                sec_roles = StaffRole.objects.filter(pk__in=secondary_ids)
+                member.secondary_roles.set(sec_roles)
 
         ActivityLog.log(
             action='staff_added',
@@ -1375,8 +1435,14 @@ def role_save(request, pk=None):
         role = StaffRole()
 
     role.name       = request.POST.get('name', '').strip()
+    if not role.name:
+        messages.error(request, 'Role name is required.')
+        return redirect('superuser:roles_list')
     role.department = request.POST.get('department', 'tech')
-    role.level      = int(request.POST.get('level', 10))
+    try:
+        role.level = max(0, int(request.POST.get('level', 10)))
+    except (TypeError, ValueError):
+        role.level = 10
     role.description = request.POST.get('description', '')
     role.is_active  = request.POST.get('is_active') == 'on'
 
@@ -1388,11 +1454,15 @@ def role_save(request, pk=None):
         role.permissions = {}
 
     from django.utils.text import slugify as dj_slugify
+    from django.db import IntegrityError as DjIntegrityError
     if not pk:
         role.slug = dj_slugify(role.name)
 
-    role.save()
-    messages.success(request, f'Role "{role.name}" saved.')
+    try:
+        role.save()
+        messages.success(request, f'Role "{role.name}" saved.')
+    except DjIntegrityError:
+        messages.error(request, f'A role named "{role.name}" already exists.')
     return redirect('superuser:roles_list')
 
 
@@ -1440,7 +1510,10 @@ def tasks_list(request):
     if priority_f:
         qs = qs.filter(priority=priority_f)
     if assignee_f:
-        qs = qs.filter(assigned_to_id=assignee_f)
+        try:
+            qs = qs.filter(assigned_to_id=int(assignee_f))
+        except (TypeError, ValueError):
+            pass
     if q:
         qs = qs.filter(Q(title__icontains=q) | Q(description__icontains=q))
 
@@ -1525,7 +1598,13 @@ def task_save(request, pk=None):
 @require_POST
 def task_status_update(request, pk):
     """Quick AJAX-friendly status update."""
-    task = get_object_or_404(StaffTask, pk=pk)
+    requesting_staff = _get_requesting_staff(request)
+    task = get_object_or_404(StaffTask.objects.select_related('assigned_to__primary_role'), pk=pk)
+    if requesting_staff and task.assigned_to_id != requesting_staff.pk and task.assigned_to.hierarchy_level <= requesting_staff.hierarchy_level:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'ok': False, 'error': 'Permission denied.'}, status=403)
+        messages.error(request, 'You do not have permission to update this task.')
+        return redirect('superuser:tasks_list')
     new_status = request.POST.get('status')
     if new_status in dict(StaffTask.STATUS_CHOICES):
         task.status = new_status
@@ -1538,7 +1617,11 @@ def task_status_update(request, pk):
 @superuser_view
 @require_POST
 def task_delete(request, pk):
-    task = get_object_or_404(StaffTask, pk=pk)
+    requesting_staff = _get_requesting_staff(request)
+    task = get_object_or_404(StaffTask.objects.select_related('assigned_to__primary_role'), pk=pk)
+    if requesting_staff and task.assigned_to.hierarchy_level <= requesting_staff.hierarchy_level:
+        messages.error(request, 'You do not have permission to delete this task.')
+        return redirect('superuser:tasks_list')
     task.delete()
     messages.success(request, 'Task deleted.')
     return redirect('superuser:tasks_list')

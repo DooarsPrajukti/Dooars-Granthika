@@ -325,7 +325,7 @@ def _send_daily_fine_reminders(library, Fine) -> int:
             _last_reminder_date.pop(library.pk, None)
         return 0
 
-    library_name = getattr(library, "name", "Dooars Granthika")
+    library_name = getattr(library, "library_name", None) or getattr(library, "name", "Dooars Granthika")
 
     # Fetch all unpaid fines for this library, grouped by member
     try:
@@ -411,7 +411,7 @@ def _run_sync_once() -> int:
             reminded = _send_daily_fine_reminders(library, Fine)
             logger.debug(
                 "fine_sync: library %s — %d fine row(s) created/updated, %d reminder(s) sent.",
-                getattr(library, "name", library.pk),
+                getattr(library, "library_name", library.pk),
                 touched,
                 reminded,
             )
@@ -419,7 +419,7 @@ def _run_sync_once() -> int:
         except Exception as exc:
             logger.warning(
                 "fine_sync: error syncing library %s (pk=%s): %s",
-                getattr(library, "name", "?"),
+                getattr(library, "library_name", "?"),
                 library.pk,
                 exc,
             )

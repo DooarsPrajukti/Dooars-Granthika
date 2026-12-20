@@ -428,10 +428,10 @@
 
 {% block extra_js %}
 <script>
-  const monthlyLoanLabels = {{ monthly_loan_labels|safe }};
-  const monthlyLoanData   = {{ monthly_loan_data|safe }};
-  const categoryLabels    = {{ category_labels|safe }};
-  const categoryData      = {{ category_data|safe }};
+  const monthlyLoanLabels = {{ monthly_loan_labels|default:"[]"|safe }};
+  const monthlyLoanData   = {{ monthly_loan_data|default:"[]"|safe }};
+  const categoryLabels    = {{ category_labels|default:"[]"|safe }};
+  const categoryData      = {{ category_data|default:"[]"|safe }};
 </script>
 <script src="{% static 'js/dashboards/admin_dashboard.js' %}"></script>
 {% endblock %}

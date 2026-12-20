@@ -67,13 +67,14 @@ def _send_contact_emails(data: dict) -> bool:
     """
     try:
         from core.email_service import build_html_email, send_basic_email
+        from django.utils.html import escape
 
-        name         = data["name"]
-        email        = data["email"]
-        phone        = data.get("phone") or "Not provided"
-        organization = data.get("organization") or "Not provided"
-        subject_val  = data["subject"].replace("_", " ").title()
-        message      = data["message"]
+        name         = escape(data["name"])
+        email        = escape(data["email"])
+        phone        = escape(data.get("phone") or "Not provided")
+        organization = escape(data.get("organization") or "Not provided")
+        subject_val  = escape(data["subject"].replace("_", " ").title())
+        message      = escape(data["message"])
 
         # ── 1. Admin notification email ───────────────────────────────────
         admin_body = f"""
@@ -249,11 +250,9 @@ def _get_home_stats() -> dict:
 def _get_active_plan():
     try:
         from subscriptions.models import Plan
-        print(Plan.objects.filter(is_active=True).order_by("display_order", "price"))
         return Plan.objects.filter(is_active=True).order_by("display_order", "price")
     except Exception:
-        print("no")
-        return[]
+        return []
 def home(request):
     stats = _get_home_stats()
     return render(request, 'core/home.html', {"stats": stats})

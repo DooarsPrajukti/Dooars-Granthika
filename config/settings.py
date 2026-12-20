@@ -14,24 +14,44 @@ from pathlib import Path
 from decouple import config
 from dotenv import load_dotenv
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+DEBUG = os.getenv("DEBUG", "False").strip().lower() in ("true", "1", "yes")
+OFFLINE_MODE = os.getenv("DG_OFFLINE_MODE", "False").strip().lower() in ("true", "1", "yes")
+ALLOW_DEMO_CHECKOUT = os.getenv("ALLOW_DEMO_CHECKOUT", "").strip().lower() in ("true", "1", "yes") or DEBUG or OFFLINE_MODE
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-ay^1j)6qsmz1la47&5$p4z(ei9)s%h6ipgfh&1sa55+2zv6mck'
+SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("SK")
+if not SECRET_KEY:
+    if OFFLINE_MODE:
+        _key_dir = Path(os.getenv("SQLITE_PATH") or (BASE_DIR / "db.sqlite3")).resolve().parent
+        _key_file = _key_dir / ".dg_secret_key"
+        try:
+            _key_dir.mkdir(parents=True, exist_ok=True)
+            if _key_file.exists():
+                SECRET_KEY = _key_file.read_text(encoding="utf-8").strip()
+            if not SECRET_KEY:
+                import secrets as _secrets
+                SECRET_KEY = _secrets.token_urlsafe(50)
+                _key_file.write_text(SECRET_KEY, encoding="utf-8")
+        except Exception:
+            SECRET_KEY = "offline-desktop-fallback-key"
+    elif DEBUG:
+        SECRET_KEY = 'dev-only-insecure-fallback-key-change-in-production'
+    else:
+        raise ImproperlyConfigured("SECRET_KEY (or SK) environment variable must be set when DEBUG is False.")
 
-# # SECURITY WARNING: don't run with debug turned on in production!
-# DEBUG = True
+_raw_hosts = os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost")
+ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(",") if h.strip()] or ["127.0.0.1", "localhost"]
 
-# ALLOWED_HOSTS = []
+LOGIN_URL = "accounts:signin"
+LOGIN_REDIRECT_URL = "accounts:admin_dashboard"
+LOGOUT_REDIRECT_URL = "accounts:signin"
 
-# SECRET_KEY = os.getenv("SECRET_KEY")
-DEBUG = os.getenv("DEBUG") == "True"
-ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
+FERNET_KEY = os.getenv("FERNET_KEY") or None
 
 # Application definition
 
@@ -92,47 +112,43 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 
-# ========================================================
-#                        SQLITE
-# ========================================================
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.sqlite3',
-#         'NAME': BASE_DIR / 'db.sqlite3',
-#     }
-# }
+_db_engine = os.getenv("DB_ENGINE", "mysql" if os.getenv("DB_NAME") else "sqlite3").strip().lower()
 
-
-# ========================================================
-#                        MYSQL
-# ========================================================
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': os.getenv("DB_NAME"),
-        'USER': os.getenv("DB_USER"),
-        'PASSWORD': os.getenv("DB_PASSWORD"),
-        'HOST': os.getenv("DB_HOST"),
-        'PORT': os.getenv("DB_PORT"),
-        'OPTIONS': {
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'"
+if _db_engine in ("sqlite", "sqlite3"):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': os.getenv("SQLITE_PATH") or (BASE_DIR / 'db.sqlite3'),
+            'OPTIONS': {
+                'timeout': 20,
+            },
         }
     }
-}
-
-# ========================================================
-#                        POSTGRESQL
-# ========================================================
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.postgresql',
-#         'NAME': os.getenv("DB_NAME"),
-#         'USER': os.getenv("DB_USER"),
-#         'PASSWORD': os.getenv("DB_PASSWORD"),
-#         'HOST': os.getenv("DB_HOST", "localhost"),
-#         'PORT': os.getenv("DB_PORT", "5432"),
-#     }
-# }
+elif _db_engine in ("postgres", "postgresql"):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.getenv("DB_NAME"),
+            'USER': os.getenv("DB_USER"),
+            'PASSWORD': os.getenv("DB_PASSWORD"),
+            'HOST': os.getenv("DB_HOST", "localhost"),
+            'PORT': os.getenv("DB_PORT", "5432"),
+        }
+    }
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.getenv("DB_NAME"),
+            'USER': os.getenv("DB_USER"),
+            'PASSWORD': os.getenv("DB_PASSWORD"),
+            'HOST': os.getenv("DB_HOST", "127.0.0.1"),
+            'PORT': os.getenv("DB_PORT", "3306"),
+            'OPTIONS': {
+                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'"
+            }
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
@@ -169,22 +185,46 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
-STATICFILES_DIRS = [os.path.join(BASE_DIR , "static")]
+STATICFILES_DIRS = [os.path.join(BASE_DIR, "static")]
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
 
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": (
+            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        ),
+    },
+}
 
-# EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = os.getenv("EMAIL_HOST")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT"))
-EMAIL_USE_TLS = True
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER")
-EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL")
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+try:
+    EMAIL_PORT = int(os.getenv("EMAIL_PORT") or 587)
+except (TypeError, ValueError):
+    EMAIL_PORT = 587
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").strip().lower() in ("true", "1", "yes")
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "noreply@dooarsgranthika.local"
 
+if EMAIL_HOST and EMAIL_HOST_USER:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+# Security hardening for production (configurable via env for local HTTPS/HTTP)
+if not DEBUG:
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "True").lower() in ("true", "1", "yes")
+    CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "True").lower() in ("true", "1", "yes")
+    SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ("true", "1", "yes")
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = "SAMEORIGIN"
 
 env = os.getenv
 
-WA_PHONE_NUMBER_ID = env("WA_PHONE_NUMBER_ID")
-WA_ACCESS_TOKEN    = env("WA_ACCESS_TOKEN")
+WA_PHONE_NUMBER_ID = env("WA_PHONE_NUMBER_ID", "")
+WA_ACCESS_TOKEN    = env("WA_ACCESS_TOKEN", "")

@@ -110,12 +110,13 @@ def process_payment(request):
     # ── Fine lookup ───────────────────────────────────────────────────────────
     if fine_id:
         try:
-            fine = (
-                Fine.objects
-                .for_library(library)
-                .select_related("transaction__member", "transaction__book")
-                .get(fine_id=fine_id)
+            fine_qs = Fine.objects.for_library(library).select_related(
+                "transaction__member", "transaction__book"
             )
+            if str(fine_id).strip().isdigit():
+                fine = fine_qs.get(pk=int(str(fine_id).strip()))
+            else:
+                fine = fine_qs.get(fine_id=str(fine_id).strip())
             member = fine.transaction.member if fine.transaction else None
         except Fine.DoesNotExist:
             pass  # fine_id from a different library — silently ignore
@@ -183,6 +184,24 @@ def process_payment(request):
 # Cash Payment  (POST only — creates Payment + marks fines paid)
 # ─────────────────────────────────────────────────────────────────────────────
 
+from django.db import transaction as db_txn
+from django.utils.http import url_has_allowed_host_and_scheme
+
+def _csv_cell(val):
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+def _parse_iso_date(val):
+    if not val:
+        return None
+    try:
+        return date.fromisoformat(str(val).strip())
+    except (ValueError, TypeError):
+        return None
+
+
 @login_required
 def cash_payment(request):
     """
@@ -200,82 +219,90 @@ def cash_payment(request):
 
     fine_id         = request.POST.get("fine_id", "").strip()
     pay_all         = request.POST.get("pay_all") == "1"
-    method          = request.POST.get("method", Payment.METHOD_CASH)
+    raw_method      = request.POST.get("method", Payment.METHOD_CASH).strip()
+    valid_methods   = {c[0] for c in Payment.METHOD_CHOICES}
+    method          = raw_method if raw_method in valid_methods else Payment.METHOD_CASH
     transaction_ref = request.POST.get("transaction_ref", "").strip()
 
-    # ── Resolve the primary fine ──────────────────────────────────────────────
-    fine = get_object_or_404(
-        Fine.objects.for_library(library).select_related(
+    with db_txn.atomic():
+        # ── Resolve & lock the primary fine ──────────────────────────────────
+        fine_qs = Fine.objects.select_for_update().for_library(library).select_related(
             "transaction__member", "transaction__book"
-        ),
-        fine_id=fine_id,
-    )
-    member = fine.transaction.member
-
-    # ── Decide which fines to settle ──────────────────────────────────────────
-    if pay_all:
-        fines_to_pay = (
-            Fine.objects
-            .for_library(library)
-            .filter(transaction__member=member, status=Fine.STATUS_UNPAID)
         )
-    else:
-        fines_to_pay = (
-            Fine.objects
-            .for_library(library)
-            .filter(pk=fine.pk, status=Fine.STATUS_UNPAID)
+        if fine_id.isdigit():
+            fine = get_object_or_404(fine_qs, pk=int(fine_id))
+        else:
+            fine = get_object_or_404(fine_qs, fine_id=fine_id)
+        member = fine.transaction.member if fine.transaction else None
+        member_label = (
+            f"{member.first_name} {member.last_name}".strip()
+            if member else (fine.member_name or "Member")
         )
 
-    total_amount = fines_to_pay.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
+        # ── Decide which fines to settle ─────────────────────────────────────
+        if pay_all and member:
+            fines_to_pay = (
+                Fine.objects.select_for_update()
+                .for_library(library)
+                .filter(transaction__member=member, status=Fine.STATUS_UNPAID)
+            )
+        else:
+            fines_to_pay = (
+                Fine.objects.select_for_update()
+                .for_library(library)
+                .filter(pk=fine.pk, status=Fine.STATUS_UNPAID)
+            )
 
-    if total_amount == Decimal("0.00"):
-        messages.warning(request, "No unpaid fines to collect.")
-        return redirect(
-            reverse("finance:process_payment") + f"?fine_id={fine.fine_id}"
+        total_amount = fines_to_pay.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
+
+        if total_amount == Decimal("0.00"):
+            messages.warning(request, "No unpaid fines to collect.")
+            return redirect(
+                reverse("finance:process_payment") + f"?fine_id={fine.fine_id}"
+            )
+
+        # ── Create the Payment record ────────────────────────────────────────
+        receipt_number = generate_receipt_number(library)
+        is_online = method in (Payment.METHOD_ONLINE, Payment.METHOD_UPI, Payment.METHOD_CARD)
+
+        payment = Payment.objects.create(
+            fine               = fine,
+            amount             = total_amount,
+            method             = method,
+            status             = Payment.STATUS_SUCCESS,
+            receipt_number     = receipt_number,
+            collected_by       = request.user.get_full_name() or request.user.username,
+            library            = library,
+            transaction_date   = timezone.now(),
+            gateway_order_id   = transaction_ref if is_online else "",
+            gateway_payment_id = transaction_ref if is_online else "",
         )
 
-    # ── Create the Payment record ─────────────────────────────────────────────
-    receipt_number = generate_receipt_number(library)
-    is_online = method in (Payment.METHOD_ONLINE, Payment.METHOD_UPI, Payment.METHOD_CARD)
+        # ── Mark fines as paid + sync transactions ───────────────────────────
+        txn_ids = [tid for tid in fines_to_pay.values_list("transaction_id", flat=True) if tid]
+        today   = date.today()
 
-    payment = Payment.objects.create(
-        fine               = fine,
-        amount             = total_amount,
-        method             = method,
-        status             = Payment.STATUS_SUCCESS,
-        receipt_number     = receipt_number,
-        collected_by       = request.user.get_full_name() or request.user.username,
-        library            = library,
-        transaction_date   = timezone.now(),
-        gateway_order_id   = transaction_ref if is_online else "",
-        gateway_payment_id = transaction_ref if is_online else "",
-    )
-
-    # ── Mark fines as paid + sync transactions ────────────────────────────────
-    txn_ids = list(fines_to_pay.values_list("transaction_id", flat=True))
-    today   = date.today()
-
-    fines_to_pay.update(
-        status         = Fine.STATUS_PAID,
-        paid_date      = today,
-        payment_method = method,
-        payment_ref    = transaction_ref or receipt_number,
-    )
-
-    try:
-        from transactions.models import Transaction
-        Transaction.objects.filter(pk__in=txn_ids).update(
-            fine_paid      = True,
-            fine_paid_date = today,
+        fines_to_pay.update(
+            status         = Fine.STATUS_PAID,
+            paid_date      = today,
+            payment_method = method,
+            payment_ref    = transaction_ref or receipt_number,
         )
-    except Exception:
-        pass  # transactions app may not be installed in all envs
+
+        try:
+            from transactions.models import Transaction
+            for tid in set(txn_ids):
+                if not Fine.objects.filter(transaction_id=tid, status=Fine.STATUS_UNPAID).exists():
+                    Transaction.objects.filter(pk=tid).update(
+                        fine_paid      = True,
+                        fine_paid_date = today,
+                    )
+        except Exception:
+            pass
 
     messages.success(
         request,
-        f"₹{total_amount} collected from "
-        f"{member.first_name} {member.last_name}. "
-        f"Receipt: {receipt_number}",
+        f"₹{total_amount} collected from {member_label}. Receipt: {receipt_number}",
     )
     return redirect("finance:payment_receipt", payment_id=payment.pk)
 
@@ -377,12 +404,13 @@ def confirm_recovery(request):
     if not fine_id:
         raise Http404("fine_id is required.")
 
-    fine = get_object_or_404(
-        Fine.objects.for_library(library).select_related(
-            "transaction__member", "transaction__book"
-        ),
-        fine_id=fine_id,
+    fine_qs = Fine.objects.for_library(library).select_related(
+        "transaction__member", "transaction__book"
     )
+    if str(fine_id).strip().isdigit():
+        fine = get_object_or_404(fine_qs, pk=int(str(fine_id).strip()))
+    else:
+        fine = get_object_or_404(fine_qs, fine_id=str(fine_id).strip())
 
     return render(request, "finance/confirm_recovery.html", {
         "fine":   fine,
@@ -410,17 +438,20 @@ def waive_fine(request, fine_id):
     if fine.status == Fine.STATUS_UNPAID:
         fine.status    = Fine.STATUS_WAIVED
         fine.paid_date = date.today()
-        fine.save(update_fields=["status", "paid_date", "updated_at"])
-        messages.success(
-            request,
-            f"Fine of ₹{fine.amount} waived for "
-            f"{fine.transaction.member.first_name} "
-            f"{fine.transaction.member.last_name}.",
+        fine.payment_method = Fine.METHOD_WAIVER
+        fine.save(update_fields=["status", "paid_date", "payment_method", "updated_at"])
+        member_label = (
+            f"{fine.transaction.member.first_name} {fine.transaction.member.last_name}".strip()
+            if fine.transaction and fine.transaction.member else (fine.member_name or "Member")
         )
+        messages.success(request, f"Fine of ₹{fine.amount} waived for {member_label}.")
     else:
         messages.warning(request, "Only unpaid fines can be waived.")
 
-    return redirect(request.POST.get("next") or "transactions:fine_list")
+    next_url = request.POST.get("next", "")
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    return redirect("transactions:fine_list")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -430,17 +461,19 @@ def waive_fine(request, fine_id):
 @login_required
 def create_online_order(request):
     """
-    GET/POST ?fine_id=<id>
+    POST/GET ?fine_id=<id>
 
-    Creates a Razorpay order and returns JSON:
+    Creates a Razorpay order and a pending Payment record, returning JSON:
         { order_id, amount (paise), key_id, fine_id, member }
     """
     library = _get_library_or_404(request)
-    fine_id = request.GET.get("fine_id") or request.POST.get("fine_id")
+    fine_id = (request.GET.get("fine_id") or request.POST.get("fine_id") or "").strip()
 
     fine = get_object_or_404(
         Fine.objects.for_library(library), fine_id=fine_id
     )
+    if fine.status != Fine.STATUS_UNPAID:
+        return JsonResponse({"error": "This fine is already settled."}, status=400)
 
     try:
         import razorpay
@@ -455,6 +488,17 @@ def create_online_order(request):
             "currency": "INR",
             "receipt":  fine.fine_id,
         })
+
+        Payment.objects.create(
+            fine             = fine,
+            amount           = fine.amount,
+            method           = Payment.METHOD_ONLINE,
+            status           = Payment.STATUS_PENDING,
+            receipt_number   = generate_receipt_number(library),
+            library          = library,
+            gateway_order_id = order["id"],
+            collected_by     = request.user.get_full_name() or request.user.username,
+        )
 
         return JsonResponse({
             "order_id": order["id"],
@@ -478,27 +522,64 @@ def create_online_order(request):
 def payment_success(request):
     """
     Handles the Razorpay callback after a successful online payment.
-    Query params: razorpay_order_id, razorpay_payment_id, fine_id
+    Verifies razorpay_signature using the library's key_secret before settling.
     """
     library             = _get_library_or_404(request)
-    razorpay_order_id   = request.GET.get("razorpay_order_id", "")
-    razorpay_payment_id = request.GET.get("razorpay_payment_id", "")
-    fine_id             = request.GET.get("fine_id", "")
+    razorpay_order_id   = (request.POST.get("razorpay_order_id") or request.GET.get("razorpay_order_id") or "").strip()
+    razorpay_payment_id = (request.POST.get("razorpay_payment_id") or request.GET.get("razorpay_payment_id") or "").strip()
+    razorpay_signature  = (request.POST.get("razorpay_signature") or request.GET.get("razorpay_signature") or "").strip()
+    fine_id             = (request.POST.get("fine_id") or request.GET.get("fine_id") or "").strip()
 
     fine = get_object_or_404(Fine.objects.for_library(library), fine_id=fine_id)
 
-    receipt_number = generate_receipt_number(library)
-    payment = Payment.objects.create(
-        fine               = fine,
-        amount             = fine.amount,
-        method             = Payment.METHOD_ONLINE,
-        status             = Payment.STATUS_PENDING,
-        receipt_number     = receipt_number,
-        library            = library,
-        gateway_order_id   = razorpay_order_id,
-        gateway_payment_id = razorpay_payment_id,
-        collected_by       = request.user.get_full_name() or request.user.username,
-    )
+    # Idempotency check if payment already recorded for this gateway_payment_id
+    if razorpay_payment_id:
+        existing = Payment.objects.filter(
+            library=library, gateway_payment_id=razorpay_payment_id, status=Payment.STATUS_SUCCESS
+        ).first()
+        if existing:
+            return redirect("finance:payment_receipt", payment_id=existing.pk)
+
+    if not (razorpay_order_id and razorpay_payment_id and razorpay_signature):
+        messages.error(request, "Missing Razorpay verification parameters.")
+        return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
+
+    try:
+        import razorpay
+        ps = library.payment_settings
+        if not ps.is_configured():
+            messages.error(request, "Payment gateway is not configured.")
+            return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        client.utility.verify_payment_signature({
+            "razorpay_order_id":   razorpay_order_id,
+            "razorpay_payment_id": razorpay_payment_id,
+            "razorpay_signature":  razorpay_signature,
+        })
+    except Exception:
+        messages.error(request, "Payment signature verification failed.")
+        return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
+
+    if fine.status != Fine.STATUS_UNPAID:
+        messages.warning(request, "Fine is already settled.")
+        return redirect("transactions:fine_list")
+
+    payment = Payment.objects.filter(
+        library=library, fine=fine, gateway_order_id=razorpay_order_id, status=Payment.STATUS_PENDING
+    ).first()
+    if payment is None:
+        payment = Payment.objects.create(
+            fine               = fine,
+            amount             = fine.amount,
+            method             = Payment.METHOD_ONLINE,
+            status             = Payment.STATUS_PENDING,
+            receipt_number     = generate_receipt_number(library),
+            library            = library,
+            gateway_order_id   = razorpay_order_id,
+            gateway_payment_id = razorpay_payment_id,
+            collected_by       = request.user.get_full_name() or request.user.username,
+        )
     payment.mark_success(gateway_payment_id=razorpay_payment_id)
 
     return redirect("finance:payment_receipt", payment_id=payment.pk)
@@ -513,9 +594,8 @@ def payment_success(request):
 def razorpay_webhook(request, library_id):
     """
     Webhook endpoint: POST /finance/webhook/razorpay/<library_id>/
-
-    Verifies the Razorpay webhook signature (if webhook_secret is configured)
-    and transitions pending payments to SUCCESS on "payment.captured" events.
+    Verifies X-Razorpay-Signature (fail-closed when webhook_secret is set)
+    and transitions pending payments for THIS library to SUCCESS.
     """
     from accounts.models import Library
 
@@ -525,42 +605,39 @@ def razorpay_webhook(request, library_id):
     except Exception:
         return HttpResponse(status=404)
 
+    signature = request.headers.get("X-Razorpay-Signature", "")
+    if ps.webhook_secret:
+        if not signature:
+            return HttpResponse(status=400)
+        import hmac, hashlib
+        expected = hmac.new(
+            ps.webhook_secret.encode(),
+            request.body,
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            return HttpResponse(status=400)
+
     try:
-        payload   = json.loads(request.body)
-        signature = request.headers.get("X-Razorpay-Signature", "")
-
-        # Optional signature verification
-        if ps.webhook_secret and signature:
-            import hmac, hashlib
-            expected = hmac.new(
-                ps.webhook_secret.encode(),
-                request.body,
-                hashlib.sha256,
-            ).hexdigest()
-            if not hmac.compare_digest(expected, signature):
-                return HttpResponse(status=400)
-
+        payload = json.loads(request.body)
         event = payload.get("event", "")
         if event == "payment.captured":
-            pid = payload["payload"]["payment"]["entity"]["id"]
-            updated = Payment.objects.filter(
-                gateway_payment_id = pid,
-                status             = Payment.STATUS_PENDING,
-            ).update(status=Payment.STATUS_SUCCESS)
+            entity = payload["payload"]["payment"]["entity"]
+            pid = entity["id"]
+            oid = entity.get("order_id", "")
+            qs = Payment.objects.filter(
+                library=library,
+                status=Payment.STATUS_PENDING,
+            )
+            if oid:
+                qs = qs.filter(Q(gateway_payment_id=pid) | Q(gateway_order_id=oid))
+            else:
+                qs = qs.filter(gateway_payment_id=pid)
 
-            if updated:
-                # Also mark associated fines as paid
-                payments = Payment.objects.filter(
-                    gateway_payment_id=pid, status=Payment.STATUS_SUCCESS
-                )
-                for p in payments:
-                    if p.fine_id:
-                        Fine.objects.filter(
-                            pk=p.fine_id, status=Fine.STATUS_UNPAID
-                        ).update(status=Fine.STATUS_PAID, paid_date=date.today())
-
+            for p in qs:
+                p.mark_success(gateway_payment_id=pid)
     except Exception:
-        pass  # never return 5xx to Razorpay
+        pass
 
     return HttpResponse(status=200)
 
@@ -620,10 +697,12 @@ def income_list(request):
 
     if method:
         qs = qs.filter(method=method)
-    if from_date:
-        qs = qs.filter(transaction_date__date__gte=from_date)
-    if to_date:
-        qs = qs.filter(transaction_date__date__lte=to_date)
+    d_from = _parse_iso_date(from_date)
+    d_to   = _parse_iso_date(to_date)
+    if d_from:
+        qs = qs.filter(transaction_date__date__gte=d_from)
+    if d_to:
+        qs = qs.filter(transaction_date__date__lte=d_to)
     if q:
         qs = qs.filter(
             Q(receipt_number__icontains=q)
@@ -664,14 +743,14 @@ def income_list(request):
                 mid    = p.member_id_snapshot or ""
                 btitle = p.book_title or ""
             writer.writerow([
-                p.transaction_date.strftime("%d %b %Y"),
-                p.receipt_number or "",
-                mname,
-                mid,
-                btitle,
-                p.fine_type_snapshot or "",
-                p.get_method_display(),
-                p.amount,
+                _csv_cell(p.transaction_date.strftime("%d %b %Y")),
+                _csv_cell(p.receipt_number or ""),
+                _csv_cell(mname),
+                _csv_cell(mid),
+                _csv_cell(btitle),
+                _csv_cell(p.fine_type_snapshot or ""),
+                _csv_cell(p.get_method_display()),
+                _csv_cell(p.amount),
             ])
         return response
 
@@ -742,13 +821,18 @@ def add_expense(request, expense_id=None):
     if request.method == "POST":
         amount_raw  = request.POST.get("amount", "").strip()
         description = request.POST.get("description", "").strip()
-        category    = request.POST.get("category", "")
+        raw_cat     = request.POST.get("category", "").strip()
+        valid_cats  = {c[0] for c in Expense.CATEGORY_CHOICES}
+        category    = raw_cat if raw_cat in valid_cats else (Expense.CATEGORY_OTHER if raw_cat else "")
         notes       = request.POST.get("notes", "").strip()
-        exp_date    = request.POST.get("date") or date.today().isoformat()
+        exp_date_s  = request.POST.get("date", "").strip()
+        exp_date    = _parse_iso_date(exp_date_s) if exp_date_s else date.today()
 
         # ── Validate ──────────────────────────────────────────────────────────
         if not amount_raw or not description:
             messages.error(request, "Amount and description are required.")
+        elif exp_date is None:
+            messages.error(request, "Enter a valid expense date (YYYY-MM-DD).")
         else:
             try:
                 amount = Decimal(amount_raw)
@@ -823,7 +907,6 @@ def finance_reports(request):
     import datetime
     from calendar import month_name
     today  = datetime.date.today()
-    print(today)
     if period == "last_month":
         first_day = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
         last_day  = today.replace(day=1) - timedelta(days=1)
@@ -835,6 +918,7 @@ def finance_reports(request):
         period_label = f"{today.year}"
 
     else:  # this_month
+        period = "this_month"
         first_day = today.replace(day=1)
         last_day  = today
         period_label = f"{month_name[today.month]} {today.year}"
@@ -886,12 +970,12 @@ def finance_reports(request):
         response["Content-Disposition"] = 'attachment; filename="finance_overview.csv"'
         writer = csv.writer(response)
         writer.writerow(["Period", "Total Income", "Total Expenses", "Net Surplus", "Pending Fines"])
-        print(period)
-        writer.writerow([period, total_income, total_expenses, net_surplus, pending_fines])
+        writer.writerow([_csv_cell(period_label), total_income, total_expenses, net_surplus, pending_fines])
         return response
 
     return render(request, "finance/finance_reports.html", {
-        "period":         period_label,
+        "period":         period,
+        "period_label":   period_label,
         "total_income":   total_income,
         "total_expenses": total_expenses,
         "net_surplus":    net_surplus,
@@ -1143,10 +1227,12 @@ def audit_log(request):
     status    = request.GET.get("status",    "").strip()
     q         = request.GET.get("q",         "").strip()
 
-    if from_date:
-        qs = qs.filter(transaction_date__date__gte=from_date)
-    if to_date:
-        qs = qs.filter(transaction_date__date__lte=to_date)
+    d_from = _parse_iso_date(from_date)
+    d_to   = _parse_iso_date(to_date)
+    if d_from:
+        qs = qs.filter(transaction_date__date__gte=d_from)
+    if d_to:
+        qs = qs.filter(transaction_date__date__lte=d_to)
     if method:
         qs = qs.filter(method=method)
     if status:
@@ -1186,14 +1272,14 @@ def audit_log(request):
                 mid    = p.member_id_snapshot or ""
                 btitle = p.book_title or ""
             writer.writerow([
-                p.transaction_date.strftime("%d %b %Y"),
-                p.transaction_date.strftime("%H:%M"),
-                p.receipt_number or p.gateway_payment_id or "",
-                mname, mid, btitle,
-                p.get_method_display(),
-                p.collected_by or "",
-                p.status,
-                p.amount,
+                _csv_cell(p.transaction_date.strftime("%d %b %Y")),
+                _csv_cell(p.transaction_date.strftime("%H:%M")),
+                _csv_cell(p.receipt_number or p.gateway_payment_id or ""),
+                _csv_cell(mname), _csv_cell(mid), _csv_cell(btitle),
+                _csv_cell(p.get_method_display()),
+                _csv_cell(p.collected_by or ""),
+                _csv_cell(p.status),
+                _csv_cell(p.amount),
             ])
         return response
 

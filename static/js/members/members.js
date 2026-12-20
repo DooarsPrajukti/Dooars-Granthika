@@ -121,7 +121,12 @@ function showToast(message, type = 'info', duration = 3500) {
     transform:    'translateY(8px)',
     transition:   'opacity 0.25s, transform 0.25s',
   });
-  toast.innerHTML = `<i class="fas ${icon}"></i><span>${message}</span>`;
+  const iconEl = document.createElement('i');
+  iconEl.className = `fas ${icon}`;
+  const spanEl = document.createElement('span');
+  spanEl.textContent = message;
+  toast.appendChild(iconEl);
+  toast.appendChild(spanEl);
   container.appendChild(toast);
 
   // Animate in

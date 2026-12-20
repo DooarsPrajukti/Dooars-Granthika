@@ -51,7 +51,7 @@ class BookForm(forms.ModelForm):
             "publication_year": forms.NumberInput(attrs={"placeholder": "e.g. 2020", "min": 1000, "max": 2099}),
             "edition":          forms.TextInput(attrs={"placeholder": "e.g. 3rd Edition"}),
             "shelf_location":   forms.TextInput(attrs={"placeholder": "e.g. A-12-F"}),
-            "total_copies":     forms.NumberInput(attrs={"placeholder": "e.g. 10", "min": 0}),
+            "total_copies":     forms.NumberInput(attrs={"placeholder": "e.g. 10", "min": 1}),
             "price":            forms.NumberInput(attrs={"placeholder": "e.g. 350.00", "min": 0, "step": "0.01", "required": True}),
             "description":      forms.Textarea(attrs={
                                     "rows": 4,
@@ -103,11 +103,28 @@ class BookForm(forms.ModelForm):
         # Return a dict so the view can unpack both bytes and mime type
         return {"data": upload.read(), "mime": mime}
 
+    def clean_isbn(self):
+        isbn = (self.cleaned_data.get("isbn") or "").strip()
+        if not isbn:
+            raise forms.ValidationError("ISBN is required.")
+        if self.user is not None:
+            qs = Book.objects.filter(owner=self.user, isbn=isbn)
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise forms.ValidationError(f"A book with ISBN '{isbn}' already exists in your library.")
+        return isbn
+
     def clean(self):
         cleaned      = super().clean()
         total        = cleaned.get("total_copies")
         new_cat_name = cleaned.get("new_category", "").strip()
         chosen_cat   = cleaned.get("category")
+
+        # ── 0. Total copies >= 1 on create ────────────────────────────
+        if not (self.instance and self.instance.pk):
+            if total is None or total < 1:
+                self.add_error("total_copies", "Must add at least 1 physical copy when creating a book.")
 
         # ── 1. Price required ─────────────────────────────────────────
         price = cleaned.get("price")
@@ -124,8 +141,8 @@ class BookForm(forms.ModelForm):
             )
             return cleaned
 
-        # ── 3. Auto-create / reuse category ──────────────────────────
-        if new_cat_name:
+        # ── 3. Auto-create / reuse category only when form is valid ───
+        if new_cat_name and not self.errors:
             qs = Category.objects.filter(owner=self.user, name__iexact=new_cat_name)
             if qs.exists():
                 matched = qs.first()
@@ -185,9 +202,13 @@ class ExcelImportForm(forms.Form):
             )
 
         ext = upload.name.rsplit(".", 1)[-1].lower()
-        if ext not in ("xlsx", "xls"):
+        if ext == "xls":
             raise forms.ValidationError(
-                "Only .xlsx and .xls files are accepted."
+                "Legacy binary .xls files are not supported. Please save as .xlsx and re-upload."
+            )
+        if ext != "xlsx":
+            raise forms.ValidationError(
+                "Only .xlsx Excel files are accepted."
             )
 
         # Try to parse with openpyxl / xlrd to catch corrupt files early

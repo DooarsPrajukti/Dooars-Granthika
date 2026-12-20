@@ -380,13 +380,17 @@
     var input = document.querySelector(".search-input");
     if (!input) return;
 
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
     function highlight(q) {
       document.querySelectorAll(".book-title-cell").forEach(function (cell) {
         var plain = cell.getAttribute("data-plain") || cell.textContent;
         if (!cell.getAttribute("data-plain")) cell.setAttribute("data-plain", plain);
         if (!q) { cell.textContent = plain; return; }
         var re = new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
-        cell.innerHTML = plain.replace(re, "<mark>$1</mark>");
+        cell.innerHTML = escapeHtml(plain).replace(re, "<mark>$1</mark>");
       });
     }
 

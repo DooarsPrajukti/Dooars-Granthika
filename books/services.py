@@ -65,23 +65,17 @@ COPY_ID_LEN   = 2 + 3 + 2 + 2 + 2 + SERIAL_DIGITS
 
 def derive_library_code(library) -> str:
     """
-    Read accounts_library.library_name and return its first 3 characters,
-    uppercased.
-
-    e.g.  library_name = "Dooars Granthika"  →  "DOO"
+    Read accounts_library.library_name and return 3 uppercase alphanumeric
+    characters matching ^DG[A-Z0-9]{3}BK...
     """
     name = getattr(library, "library_name", None) or ""
-    name = name.strip()
-    if not name:
+    alnum = "".join(c for c in name.strip().upper() if c.isalnum())
+    if not alnum:
         raise ValueError(
-            "accounts_library.library_name is empty. "
+            "accounts_library.library_name is empty or has no alphanumeric characters. "
             "Please set a library name in Settings."
         )
-    if len(name) < 3:
-        raise ValueError(
-            f"accounts_library.library_name {name!r} must be at least 3 characters."
-        )
-    return name[:3].upper()
+    return alnum[:3].ljust(3, "X")
 
 
 def get_library_code(library_or_code: Union[str, object]) -> str:
@@ -193,9 +187,11 @@ def generate_book_copy_ids(
     with transaction.atomic():
         from .models import BookCopy
 
-        BookCopy.objects.select_for_update().filter(
-            copy_id__startswith=prefix
-        ).values("id")
+        list(
+            BookCopy.objects.select_for_update().filter(
+                copy_id__startswith=prefix
+            ).values_list("id", flat=True)
+        )
 
         max_serial   = _current_max_serial(prefix)
         start_serial = max_serial + 1
@@ -263,5 +259,7 @@ def create_book_copies(
             )
             for offset, copy_id in enumerate(ids)
         ])
+        if copies:
+            copies[0]._sync_book_copy_counts()
 
     return copies

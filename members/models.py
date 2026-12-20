@@ -397,17 +397,39 @@ class Member(models.Model):
         return f"{self.first_name} {self.last_name}"
 
     @property
+    def passout_label(self) -> str:
+        """
+        Returns a human-readable status label.
+        For passout members the label is role-aware.
+        """
+        if self.status != "passout":
+            return self.get_status_display()
+        return {
+            "student": "Alumni",
+            "teacher": "Ex-Teacher",
+            "general": "Former Member",
+        }.get(self.role, "Passout")
+
+    @property
     def books_issued_count(self) -> int:
         """Number of books currently issued or overdue to this member."""
-        return self.transactions.filter(
-            status__in=["issued", "overdue"],
-            owner=self.owner,
-        ).count()
+        try:
+            return self.issue_transactions.filter(
+                status__in=["issued", "overdue"],
+            ).count()
+        except Exception:
+            return self.transactions.filter(
+                status__in=["issued", "overdue"],
+                owner=self.owner,
+            ).count()
 
     @property
     def total_transactions(self) -> int:
         """Lifetime total number of transactions for this member."""
-        return self.transactions.filter(owner=self.owner).count()
+        try:
+            return self.issue_transactions.count()
+        except Exception:
+            return self.transactions.filter(owner=self.owner).count()
 
     @property
     def age(self):
@@ -700,31 +722,3 @@ class Transaction(models.Model):
             self.fine_paid_date = timezone.now()
 
         super().save(*args, **kwargs)
-
-"""
-members/models.py  — add this property to the Member class
-───────────────────────────────────────────────────────────
-Place it alongside the other @property methods on Member,
-e.g. right after the `full_name` property.
-"""
-
-# ── Add inside the Member class ───────────────────────────────────────────────
-
-@property
-def passout_label(self) -> str:
-    """
-    Returns a human-readable status label.
-    For active / inactive members this mirrors get_status_display().
-    For passout members the label is role-aware:
-        student  → "Alumni"
-        teacher  → "Ex-Teacher"
-        general  → "Former Member"
-    """
-    if self.status != "passout":
-        return self.get_status_display()
-
-    return {
-        "student": "Alumni",
-        "teacher": "Ex-Teacher",
-        "general": "Former Member",
-    }.get(self.role, "Passout")   # safe fallback for any future roles

@@ -128,7 +128,7 @@
         <div class="form-group full-width">
           <label for="address">Address</label>
           <textarea id="address" name="address" class="form-control" rows="3"
-                    placeholder="House No., Village/Town, District, State, PIN">{{ form.address.value|default:member.address }}</textarea>
+                    placeholder="House No., Village/Town, District, State, PIN">{{ form.address.value|default:member.address|default_if_none:"" }}</textarea>
           {% if form.address.errors %}<span class="error-message">{{ form.address.errors.0 }}</span>{% endif %}
         </div>
 
@@ -162,7 +162,7 @@
           <label for="alternatePhone">Alternate Phone</label>
           <input type="tel" id="alternatePhone" name="alternate_phone" class="form-control"
                  placeholder="Optional alternate 10-digit number" maxlength="10"
-                 value="{{ form.alternate_phone.value|default:member.alternate_phone }}" />
+                 value="{{ form.alternate_phone.value|default:member.alternate_phone|default_if_none:'' }}" />
           {% if form.alternate_phone.errors %}<span class="error-message">{{ form.alternate_phone.errors.0 }}</span>{% endif %}
         </div>
 
@@ -172,7 +172,7 @@
           <label for="guardianPhone">Guardian / Parent Phone</label>
           <input type="tel" id="guardianPhone" name="guardian_phone" class="form-control"
                  placeholder="Parent or guardian 10-digit number" maxlength="10"
-                 value="{{ form.guardian_phone.value|default:member.guardian_phone }}" />
+                 value="{{ form.guardian_phone.value|default:member.guardian_phone|default_if_none:'' }}" />
           {% if form.guardian_phone.errors %}<span class="error-message">{{ form.guardian_phone.errors.0 }}</span>{% endif %}
         </div>
         {% endif %}
@@ -349,12 +349,12 @@
             <label for="rollNumber" id="roll-label">Roll Number</label>
             <input type="text" id="rollNumber" name="roll_number" class="form-control"
                    placeholder="e.g. CS2024001"
-                   value="{{ form.roll_number.value|default:member.roll_number }}" />
+                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
           {% else %}
             <label for="rollNumber" id="roll-label" class="required">Government ID</label>
             <input type="text" id="rollNumber" name="roll_number" class="form-control" required
                    placeholder="Aadhaar / Voter ID / PAN…"
-                   value="{{ form.roll_number.value|default:member.roll_number }}" />
+                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
           {% endif %}
           {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
         </div>
@@ -365,7 +365,7 @@
           <label for="admissionYear">Admission Year</label>
           <input type="number" id="admissionYear" name="admission_year" class="form-control"
                  min="2000" max="2100"
-                 value="{{ form.admission_year.value|default:member.admission_year }}" />
+                 value="{{ form.admission_year.value|default:member.admission_year|default_if_none:'' }}" />
           {% if form.admission_year.errors %}<span class="error-message">{{ form.admission_year.errors.0 }}</span>{% endif %}
         </div>
         {% endif %}
@@ -387,14 +387,14 @@
           </label>
           <input type="text" id="specialization" name="specialization" class="form-control"
                  placeholder="{% if institute_type == 'Institution' %}e.g. Machine Learning, Finance…{% else %}e.g. Farmer, Govt. Teacher…{% endif %}"
-                 value="{{ form.specialization.value|default:member.specialization }}" />
+                 value="{{ form.specialization.value|default:member.specialization|default_if_none:'' }}" />
           {% if form.specialization.errors %}<span class="error-message">{{ form.specialization.errors.0 }}</span>{% endif %}
         </div>
 
         <div class="form-group full-width">
           <label for="academicNotes" id="notes-label">Notes / Remarks</label>
           <textarea id="academicNotes" name="academic_notes" class="form-control" rows="2"
-                    placeholder="Any additional information…">{{ form.academic_notes.value|default:member.academic_notes }}</textarea>
+                    placeholder="Any additional information…">{{ form.academic_notes.value|default:member.academic_notes|default_if_none:"" }}</textarea>
           {% if form.academic_notes.errors %}<span class="error-message">{{ form.academic_notes.errors.0 }}</span>{% endif %}
         </div>
 
