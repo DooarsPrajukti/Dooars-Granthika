@@ -1,0 +1,22 @@
+python-version = "3.14"
+python-interpreter-path = ".venv/Scripts/python.exe"
+search-path = [".", ".venv/Lib/site-packages"]
+project-excludes = [
+    "**/.venv/**",
+    "**/node_modules/**",
+    "**/Dooars-Granthika/**",
+    "**/Dooars Granthika Offline Version/**",
+    "**/migrations/**",
+]
+
+[errors]
+missing-attribute = false
+bad-assignment = false
+bad-argument-type = false
+bad-return = false
+unsupported-operation = false
+not-callable = false
+no-matching-overload = false
+unbound-name = false
+missing-import = false
+untyped-import = false

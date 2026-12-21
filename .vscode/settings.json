@@ -11,9 +11,16 @@
         "**/Dooars-Granthika/**",
         "**/Dooars Granthika Offline Version/**"
     ],
+    "files.associations": {
+        "**/templates/**/*.html": "django-html"
+    },
+    "emmet.includeLanguages": {
+        "django-html": "html"
+    },
     "html.validate.scripts": false,
     "html.validate.styles": false,
     "css.lint.unknownAtRules": "ignore",
+    "css.lint.compatibleVendorPrefixes": "ignore",
     "files.exclude": {
         "**/__pycache__": true
     }

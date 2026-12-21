@@ -445,15 +445,22 @@ def superuser_register(request):
                 user=user,
                 model_name='User',
                 object_id=user.pk,
-                notes=f'Superuser "{username}" registered via Email OTP',
+                notes=f'{pending.get("founder_title", "CEO / Founder")} "{username}" ({pending.get("ceo_founder_name", "")}) registered via Email OTP',
             )
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             messages.success(request, f'Superuser account "{username}" verified and created! Your User ID is {username}.')
             return redirect('superuser:dashboard')
 
         # Step 1: Validate registration fields and send OTP
-        first_name = request.POST.get('first_name', '').strip()
-        last_name = request.POST.get('last_name', '').strip()
+        ceo_founder_name = request.POST.get('ceo_founder_name', '').strip()
+        founder_title = request.POST.get('founder_title', 'CEO & Founder').strip() or 'CEO & Founder'
+        if not ceo_founder_name:
+            fn = request.POST.get('first_name', '').strip()
+            ln = request.POST.get('last_name', '').strip()
+            ceo_founder_name = f"{fn} {ln}".strip()
+        name_parts = ceo_founder_name.split(maxsplit=1) if ceo_founder_name else []
+        first_name = name_parts[0] if name_parts else ''
+        last_name = name_parts[1] if len(name_parts) > 1 else ''
         username = request.POST.get('username', '').strip()
         email = request.POST.get('email', '').strip().lower()
         submitted_key = request.POST.get('registration_key', '').strip()
@@ -464,6 +471,10 @@ def superuser_register(request):
             'registration_open': registration_open,
             'post': request.POST,
         }
+
+        if not ceo_founder_name:
+            messages.error(request, 'CEO / Founder name is required.')
+            return render(request, 'superuser/auth/register.html', ctx)
 
         if has_superuser and not is_existing_superuser:
             if not reg_key_env or submitted_key != reg_key_env:
@@ -500,6 +511,8 @@ def superuser_register(request):
             context_label='Superuser Registration',
         )
         pending = {
+            'ceo_founder_name': ceo_founder_name,
+            'founder_title': founder_title,
             'first_name': first_name,
             'last_name': last_name,
             'username': username,
