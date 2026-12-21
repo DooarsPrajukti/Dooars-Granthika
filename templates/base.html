@@ -42,7 +42,6 @@
         <a href="{% url 'home' %}" class="nav-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}">Home</a>
         <a href="{% url 'about' %}" class="nav-link {% if request.resolver_match.url_name == 'about' %}active{% endif %}">About</a>
         <a href="{% url 'pricing' %}" class="nav-link {% if request.resolver_match.url_name == 'pricing' %}active{% endif %}">Pricing</a>
-        <a href="{% url 'portal:portal_home' %}" class="nav-link {% if request.resolver_match.namespace == 'portal' %}active{% endif %}">Portals</a>
         <a href="{% url 'contact' %}" class="nav-link {% if request.resolver_match.url_name == 'contact' %}active{% endif %}">Contact</a>
 
         <!-- Auth buttons shown only inside hamburger on mobile -->
@@ -60,7 +59,7 @@
             {% endif %}
           {% else %}
             <a href="{% url 'accounts:signin' %}" class="btn btn-primary">Sign In</a>
-            <a href="{% url 'accounts:signup' %}" class="btn btn-secondary">Sign Up</a>
+            <a href="{% url 'accounts:admin_signin' %}" class="btn btn-outline">Admin</a>
           {% endif %}
         </div>
       </nav>
@@ -80,7 +79,7 @@
           {% endif %}
         {% else %}
           <a href="{% url 'accounts:signin' %}" id="loginBtn" class="btn btn-primary">Sign In</a>
-          <a href="{% url 'accounts:signup' %}" id="registerBtn" class="btn btn-secondary">Sign Up</a>
+          <a href="{% url 'accounts:admin_signin' %}" id="adminBtn" class="btn btn-outline">Admin</a>
         {% endif %}
       </div>
     </div>
@@ -109,7 +108,6 @@
           <li><a href="{% url 'home' %}">Home</a></li>
           <li><a href="{% url 'about' %}">About</a></li>
           <li><a href="{% url 'pricing' %}">Pricing</a></li>
-          <li><a href="{% url 'portal:portal_home' %}">Portals</a></li>
           <li><a href="{% url 'contact' %}">Contact</a></li>
         </ul>
       </div>

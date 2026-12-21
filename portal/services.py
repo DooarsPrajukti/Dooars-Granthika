@@ -24,12 +24,8 @@ from .models import BookPreBooking, PortalNotification
 
 
 def get_portal_login_path(role: str) -> str:
-    """Return URL path for the role-specific portal login page."""
-    if role == "student":
-        return reverse("portal:student_login")
-    if role == "teacher":
-        return reverse("portal:teacher_login")
-    return reverse("portal:member_login")
+    """All portal logins use the single unified Sign In page."""
+    return reverse("accounts:signin")
 
 
 def get_portal_home_url_name(role: str) -> str:

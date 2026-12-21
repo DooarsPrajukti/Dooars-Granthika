@@ -310,11 +310,15 @@ def resolve_staff_account(identifier: str):
     )
 
 
-def resolve_library_account(identifier: str):
+def resolve_library_account(identifier: str, *, admin_only: bool = False):
     """
-    Find a Library / Institution admin (or linked library Member signing in at /authentication/sign_in/)
-    by User ID (`user.username`) OR Email ID (`Library.institute_email` / `user.email` / `Member.email`).
-    Library Code is not accepted for sign-in.
+    Resolve an account for the unified Sign In / Library Admin login flow:
+      - `admin_only=True` (Admin button): STRICTLY Library Admin User ID (`user.username`),
+        never Email ID or Library Code.
+      - `admin_only=False` (unified Sign In):
+          * User ID (`user.username`): matches Library Admin, Student, Teacher, or General Member.
+          * Email ID (`@`): allowed only for unique Teacher or General Member accounts
+            (Library Admins and Students must always sign in using their User ID).
     Returns (user, library, email).
     """
     from accounts.models import Library
@@ -326,22 +330,13 @@ def resolve_library_account(identifier: str):
 
     User = get_user_model()
 
-    # Email ID lookup
+    # Email ID lookup (never accepted for Admin-only login, Library Admins, or Students)
     if "@" in clean:
+        if admin_only:
+            return None, None, ""
         clean_email = clean.lower()
-        # 1. Prefer exact Library official email match
-        lib = Library.objects.select_related("user").filter(institute_email__iexact=clean_email).first()
-        if lib and lib.user:
-            return lib.user, lib, lib.institute_email or lib.user.email or clean_email
 
-        # 2. Check Django User linked to a Library
-        lib_user = User.objects.filter(email__iexact=clean_email, library__isnull=False).first()
-        if lib_user:
-            lib = Library.objects.filter(user=lib_user).first()
-            email = (lib.institute_email if lib and lib.institute_email else lib_user.email) or clean_email
-            return lib_user, lib, email
-
-        # 3. Check unique linked Member (Teacher / General Library Member; Students must sign in via User ID)
+        # Check unique linked Teacher / General Member (exclude Students & Library Admins)
         member_matches = list(
             Member.objects.select_related("user", "owner", "owner__library")
             .filter(
@@ -359,8 +354,11 @@ def resolve_library_account(identifier: str):
                 lib = None
             return m.user, lib, (m.email or m.user.email or clean_email)
 
-        # 4. Fallback: superuser / staff lookup so view can show proper portal redirect notice
-        other_user = User.objects.filter(email__iexact=clean_email).first()
+        # Fallback: superuser / staff lookup so view can route them to their dedicated portal
+        other_user = User.objects.filter(
+            Q(is_superuser=True) | Q(staff_profile__isnull=False),
+            email__iexact=clean_email,
+        ).first()
         if other_user:
             return other_user, None, other_user.email or clean_email
 
@@ -376,7 +374,7 @@ def resolve_library_account(identifier: str):
         email = (lib.institute_email if lib.institute_email else user.email) or ""
         return user, lib, email
 
-    # If a portal member signs in with their User ID on the main sign-in page
+    # Portal member signing in with their User ID (USR...)
     member = Member.objects.select_related("owner", "owner__library").filter(user=user).first()
     if member:
         try:

@@ -513,7 +513,7 @@ Your library account has been created successfully.{code_line}
 Login User ID: {Username}
 Registered Email: {email}
 
-Sign in anytime using your User ID or Registered Email ID with Email OTP verification (no password needed).
+Sign in anytime using your Login User ID ({Username}) with Email OTP verification (no password needed).
 """
 
     safe_code = _html_escape(str(library_code))
@@ -525,7 +525,7 @@ Sign in anytime using your User ID or Registered Email ID with Email OTP verific
     )
     body_content = f"""
         <p class="greeting">Welcome aboard! 🎉</p>
-        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Use your User ID or Email ID below with Email OTP to sign in:</p>
+        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Use your Login User ID below with Email OTP to sign in:</p>
 
         <div class="credential-box">
             {code_html}
@@ -534,7 +534,7 @@ Sign in anytime using your User ID or Registered Email ID with Email OTP verific
         </div>
 
         <div class="success-box">
-            🔐 <strong>Passwordless OTP Login:</strong> Simply enter your User ID or Registered Email ID on the login page to receive a 6-digit verification OTP.
+            🔐 <strong>Passwordless OTP Login:</strong> Enter your Login User ID (<strong>{safe_user}</strong>) on the Admin or Sign In page to receive a 6-digit verification OTP.
         </div>
 
         <hr class="divider"/>

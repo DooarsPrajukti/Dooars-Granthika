@@ -148,14 +148,20 @@ def _post_login_redirect(user):
     return redirect("/authentication/admin_dashboard/")
 
 
-@never_cache
-def view_signin(request):
-    # Already logged in — route to the right dashboard
+def _handle_otp_signin(request, *, admin_only: bool):
+    """
+    Shared Email-OTP sign-in handler:
+      - `admin_only=False` (unified Sign In): routes Student, Teacher, General Member,
+        or Library Admin to their respective dashboard by User ID (+ Email OTP for Teachers/Members).
+      - `admin_only=True` (Admin button): Library Admin login strictly by User ID + Email OTP.
+    """
     if request.user.is_authenticated:
         return _post_login_redirect(request.user)
 
-    session_key = "lib_login_pending"
+    session_key = "lib_admin_login_pending" if admin_only else "lib_login_pending"
+    route_name = "accounts:admin_signin" if admin_only else "accounts:signin"
     pending = request.session.get(session_key)
+    base_ctx = {"is_admin_mode": admin_only}
 
     if request.method == "POST":
         action = request.POST.get("action", "send_otp")
@@ -163,38 +169,38 @@ def view_signin(request):
 
         if action == "reset":
             request.session.pop(session_key, None)
-            return redirect("accounts:signin")
+            return redirect(route_name)
 
         if action == "resend_otp" and pending:
             user = User.objects.filter(pk=pending.get("user_id"), is_active=True).first()
-            if not user or not pending.get("identifier"):
+            if not user or not pending.get("otp_identifier") or not pending.get("recipient_email"):
                 request.session.pop(session_key, None)
-                messages.error(request, "Session expired. Please enter your User ID or Email ID again.")
-                return redirect("accounts:signin")
+                messages.error(request, "Session expired. Please enter your User ID again.")
+                return redirect(route_name)
 
             wait = seconds_until_resend(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_LOGIN,
-                identifier=pending["identifier"],
+                identifier=pending["otp_identifier"],
             )
             if wait > 0:
                 messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
-                return render(request, "accounts/sign_in.html", {"pending": pending})
+                return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
             ok_rl, err_rl = check_otp_send_rate_limit(
                 scope=OTPVerification.SCOPE_LIBRARY,
-                identifier=pending["identifier"],
+                identifier=pending["otp_identifier"],
                 ip_address=client_ip,
             )
             if not ok_rl:
                 messages.error(request, err_rl)
-                return render(request, "accounts/sign_in.html", {"pending": pending})
+                return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_LOGIN,
-                identifier=pending["identifier"],
-                recipient_email=pending["identifier"],
+                identifier=pending["otp_identifier"],
+                recipient_email=pending["recipient_email"],
                 user=user,
                 context_label=pending.get("context_label", "Dooars Granthika"),
             )
@@ -203,22 +209,22 @@ def view_signin(request):
                     request,
                     "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
                 )
-                return render(request, "accounts/sign_in.html", {"pending": pending})
+                return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
-            return render(request, "accounts/sign_in.html", {"pending": pending})
+            return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
         if action == "verify_otp":
             if not pending:
-                messages.error(request, "Please enter your User ID or Email ID first.")
-                return redirect("accounts:signin")
+                messages.error(request, "Please enter your User ID first.")
+                return redirect(route_name)
 
             ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
             if not ok_rl:
                 messages.error(request, err_rl)
-                return render(request, "accounts/sign_in.html", {"pending": pending})
+                return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
             otp_code = request.POST.get("otp_code", "").strip()
             remember_me = request.POST.get("remember_me")
@@ -226,19 +232,19 @@ def view_signin(request):
             if not user or not user.is_active:
                 request.session.pop(session_key, None)
                 messages.error(request, "Account is inactive or not found.")
-                return redirect("accounts:signin")
+                return redirect(route_name)
 
             ok, _, err = verify_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_LOGIN,
-                identifier=pending["identifier"],
+                identifier=pending["otp_identifier"],
                 code=otp_code,
                 otp_id=pending.get("otp_id"),
                 expected_user=user,
             )
             if not ok:
                 messages.error(request, err)
-                return render(request, "accounts/sign_in.html", {"pending": pending})
+                return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
             request.session.pop(session_key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
@@ -253,7 +259,7 @@ def view_signin(request):
             if send_login_notif:
                 _send_email(
                     "send_login_confirmation_email",
-                    pending["identifier"],
+                    pending["recipient_email"],
                     username=user.username,
                     display_name=user.get_full_name() or pending.get("context_label", user.username),
                     account_label=pending.get("context_label", "Library Portal"),
@@ -262,29 +268,37 @@ def view_signin(request):
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
-        # Step 1: Resolve by User ID OR Email ID + send Email OTP
+        # Step 1: Resolve User ID (or Teacher/Member Email ID on unified Sign In) + send OTP
         identifier = request.POST.get("username", "").strip()
         if not identifier:
-            messages.error(request, "Please enter your User ID or Email ID.")
-            return render(request, "accounts/sign_in.html")
+            msg = "Please enter your Admin User ID." if admin_only else "Please enter your User ID."
+            messages.error(request, msg)
+            return render(request, "accounts/sign_in.html", base_ctx)
+
+        if admin_only and "@" in identifier:
+            messages.error(request, "Library Admin login requires your User ID (Email ID is not accepted).")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
         ok_rl, err_rl = check_otp_send_rate_limit(
             scope=OTPVerification.SCOPE_LIBRARY,
-            identifier=identifier,
+            identifier=f"{'admin' if admin_only else 'unified'}:{identifier}",
             ip_address=client_ip,
         )
         if not ok_rl:
             messages.error(request, err_rl)
-            return render(request, "accounts/sign_in.html")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
-        user, lib, email = resolve_library_account(identifier)
+        user, lib, email = resolve_library_account(identifier, admin_only=admin_only)
         if user is None:
-            messages.error(request, "No account found for that User ID or Email ID.")
-            return render(request, "accounts/sign_in.html")
+            if "@" in identifier:
+                messages.error(request, "Students and Library Admins must sign in using their User ID (not Email ID).")
+            else:
+                messages.error(request, "No account found for that User ID.")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
         if not user.is_active:
             messages.error(request, "Your account has been deactivated.")
-            return render(request, "accounts/sign_in.html")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
         if user.is_superuser:
             messages.info(request, "Superuser accounts should sign in via Dooars-Granthika Login.")
@@ -294,16 +308,33 @@ def view_signin(request):
             messages.info(request, "Company staff accounts must sign in on the Staff Login page.")
             return redirect("superuser:staff_login")
 
+        member = getattr(user, "member_profile", None)
+        if admin_only:
+            if not Library.objects.filter(user=user).exists():
+                if member is not None:
+                    messages.error(request, "Student, Teacher, and Member accounts must sign in via the Sign In button.")
+                else:
+                    messages.error(request, "No Library Admin account found for that User ID.")
+                return render(request, "accounts/sign_in.html", base_ctx)
+        elif member is not None:
+            if "@" in identifier and member.role == "student":
+                messages.error(request, "Students must sign in strictly using their Student User ID (not Email ID).")
+                return render(request, "accounts/sign_in.html", base_ctx)
+            if member.status != "active":
+                messages.error(request, "Your portal account is currently inactive. Contact your library administrator.")
+                return render(request, "accounts/sign_in.html", base_ctx)
+
         recipient_email = (email or user.email or "").strip()
         if not recipient_email:
             messages.error(request, "No email address is registered on this account to send OTP.")
-            return render(request, "accounts/sign_in.html")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
+        otp_identifier = f"u:{user.pk}:{recipient_email.lower()}"
         context_label = lib.library_name if lib else "Dooars Granthika"
         otp_rec, _ = issue_otp(
             scope=OTPVerification.SCOPE_LIBRARY,
             purpose=OTPVerification.PURPOSE_LOGIN,
-            identifier=recipient_email,
+            identifier=otp_identifier,
             recipient_email=recipient_email,
             user=user,
             context_label=context_label,
@@ -313,10 +344,12 @@ def view_signin(request):
                 request,
                 "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
             )
-            return render(request, "accounts/sign_in.html")
+            return render(request, "accounts/sign_in.html", base_ctx)
 
         pending = {
             "user_id": user.pk,
+            "otp_identifier": otp_identifier,
+            "recipient_email": recipient_email.lower(),
             "identifier": recipient_email.lower(),
             "display_identifier": identifier,
             "masked_email": mask_email(recipient_email),
@@ -325,9 +358,19 @@ def view_signin(request):
         }
         request.session[session_key] = pending
         messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
-        return render(request, "accounts/sign_in.html", {"pending": pending})
+        return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
-    return render(request, "accounts/sign_in.html", {"pending": pending})
+    return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
+
+
+@never_cache
+def view_signin(request):
+    return _handle_otp_signin(request, admin_only=False)
+
+
+@never_cache
+def view_admin_signin(request):
+    return _handle_otp_signin(request, admin_only=True)
 
 
 # ==========================================================
@@ -494,9 +537,9 @@ def register_library(request):
 
             messages.success(
                 request,
-                f"Library registered! Library Code: {library.library_code} | User ID: {username}. Sign in using your User ID or Email ID with OTP.",
+                f"Library registered! Library Code: {library.library_code} | User ID: {username}. Sign in using your User ID with OTP.",
             )
-            return redirect("accounts:signin")
+            return redirect("accounts:admin_signin")
 
         # Step 1: Validate registration fields and send Email OTP
         p = request.POST

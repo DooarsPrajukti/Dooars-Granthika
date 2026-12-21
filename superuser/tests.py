@@ -332,8 +332,15 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertIn('Granthika Pro', home_html)
         self.assertIn('v2.4.0', home_html)
         self.assertIn('Custom Hero Heading', home_html)
+        self.assertIn('Custom CTA Heading', home_html)
+        self.assertIn('Custom CTA Subtitle', home_html)
         self.assertIn('Fast Launch', home_html)
-        self.assertIn('Join Today', home_html)
+        self.assertIn(reverse('accounts:signin'), home_html)
+        self.assertIn(reverse('accounts:admin_signin'), home_html)
+        self.assertNotIn(reverse('accounts:signup'), home_html)
+
+        admin_login_html = self.client.get(reverse('accounts:admin_signin')).content.decode('utf-8')
+        self.assertIn(reverse('accounts:signup'), admin_login_html)
 
         logo_resp = self.client.get(reverse('site_logo'))
         self.assertEqual(logo_resp.status_code, 200)

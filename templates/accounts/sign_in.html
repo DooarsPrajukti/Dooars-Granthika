@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sign In — {{ site_cfg.site_name }}</title>
+  <title>{% if is_admin_mode %}Admin Sign In{% else %}Sign In{% endif %} — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
   <link rel="stylesheet" href="{% static 'css/accounts/sign_in.css' %}?v=20261221b" />
 </head>
@@ -66,8 +66,13 @@
 
     <!-- Heading -->
     <div class="header-section">
-      <h2>Welcome Back</h2>
-      <p class="subtitle">Sign in using your User ID or registered Email ID — an OTP will be sent to your email</p>
+      {% if is_admin_mode %}
+        <h2>Library Admin</h2>
+        <p class="subtitle">Sign in strictly using your Admin User ID — an OTP will be sent to your registered email</p>
+      {% else %}
+        <h2>Welcome Back</h2>
+        <p class="subtitle">Sign in with your User ID (Student, Teacher, Member, or Admin) — an OTP will be sent to your email</p>
+      {% endif %}
     </div>
 
     <!-- Django flash messages -->
@@ -117,7 +122,7 @@
       </button>
 
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
-        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change User ID / Email</button>
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change User ID</button>
         <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">Resend OTP</button>
       </div>
     </form>
@@ -128,20 +133,20 @@
       <input type="hidden" name="action" value="send_otp" />
 
       <div class="form-group">
-        <label for="username">User ID or Email ID</label>
+        <label for="username">{% if is_admin_mode %}Admin User ID{% else %}User ID{% endif %}</label>
         <div class="input-wrapper">
           <div class="input-icon">👤</div>
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="Enter User ID (e.g. DG12345678) or Email ID"
+            placeholder="{% if is_admin_mode %}Enter Admin User ID (e.g. DG12345678){% else %}Enter User ID (e.g. USR12345678 or DG12345678){% endif %}"
             required
             autofocus
             autocomplete="username"
           />
         </div>
-        <span class="error-message">Please enter your User ID or Email ID.</span>
+        <span class="error-message">Please enter your User ID.</span>
       </div>
 
       <!-- Submit -->
@@ -151,7 +156,12 @@
       </button>
     </form>
     {% endif %}
-    <h6 class='signup-text'>Don’t have an account? <a class='signup-link' href="{% url "accounts:signup" %}">Click here to register.</a></h6>
+    {% if is_admin_mode %}
+      <h6 class='signup-text'>Don’t have a library account? <a class='signup-link' href="{% url 'accounts:signup' %}">Sign Up</a></h6>
+      <h6 class='signup-text' style='margin-top:8px;'>Student, Teacher, or Member? <a class='signup-link' href="{% url 'accounts:signin' %}">Go to Sign In</a></h6>
+    {% else %}
+      <h6 class='signup-text'>Library Administrator? <a class='signup-link' href="{% url 'accounts:admin_signin' %}">Admin</a></h6>
+    {% endif %}
   </div><!-- /login-container -->
 
 </div><!-- /auth-wrapper -->

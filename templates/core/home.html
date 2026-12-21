@@ -25,8 +25,8 @@
           <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary btn-lg">Go to Dashboard</a>
         {% endif %}
       {% else %}
-        <a href="{% url 'accounts:signup' %}" class="btn btn-primary btn-lg">Get Started</a>
-        <a href="{% url 'about' %}" class="btn btn-outline-blue btn-lg">Learn More</a>
+        <a href="{% url 'accounts:signin' %}" class="btn btn-primary btn-lg">Sign In</a>
+        <a href="{% url 'accounts:admin_signin' %}" class="btn btn-outline-blue btn-lg">Admin</a>
       {% endif %}
     </div>
   </div>
@@ -77,38 +77,34 @@
   <div class="feature-grid">
     <div class="feature-item" style="--item-index: 0">
       <div class="feature-icon">🎓</div>
-      <h3 class="feature-title">Student Portal (Institutions)</h3>
-      <p class="feature-description" style="margin-bottom:1rem;">
-        View borrowed books, due dates, teacher classroom notes &amp; study materials, and pre-book books with instant alerts.
+      <h3 class="feature-title">Student Workspace (Institutions)</h3>
+      <p class="feature-description">
+        View borrowed books, due dates, teacher classroom notes &amp; study materials, and pre-book books with instant alerts — accessed directly via Sign In using your Student User ID.
       </p>
-      <a href="{% url 'portal:student_login' %}" class="btn btn-primary btn-sm">Student Sign In →</a>
     </div>
 
     <div class="feature-item" style="--item-index: 1">
       <div class="feature-icon">👩‍🏫</div>
-      <h3 class="feature-title">Teacher &amp; Classroom Portal</h3>
-      <p class="feature-description" style="margin-bottom:1rem;">
-        Create classrooms, enroll institution students, and upload lecture notes &amp; study materials in your own workspace.
+      <h3 class="feature-title">Teacher &amp; Classroom Workspace</h3>
+      <p class="feature-description">
+        Create classrooms, enroll institution students, and upload lecture notes &amp; study materials from a single Sign In portal.
       </p>
-      <a href="{% url 'portal:teacher_login' %}" class="btn btn-primary btn-sm">Teacher Sign In →</a>
     </div>
 
     <div class="feature-item" style="--item-index: 2">
       <div class="feature-icon">🏛️</div>
-      <h3 class="feature-title">Library Member Portal (Rural/Urban)</h3>
-      <p class="feature-description" style="margin-bottom:1rem;">
-        Check which library has which book, view stock vs on-rent copies, track loan period, and pre-book books.
+      <h3 class="feature-title">Library Member Workspace (Rural/Urban)</h3>
+      <p class="feature-description">
+        Check which library has which book, view stock vs on-rent copies, track loan period, and pre-book books via Sign In.
       </p>
-      <a href="{% url 'portal:member_login' %}" class="btn btn-primary btn-sm">Member Sign In →</a>
     </div>
 
     <div class="feature-item" style="--item-index: 3">
       <div class="feature-icon">⚙️</div>
-      <h3 class="feature-title">Library Admin Portal</h3>
-      <p class="feature-description" style="margin-bottom:1rem;">
-        Register students, teachers &amp; members (credentials emailed automatically), manage stock, issues, returns &amp; finance.
+      <h3 class="feature-title">Library Admin Workspace</h3>
+      <p class="feature-description">
+        Register libraries, onboard students, teachers &amp; members, and manage stock, issues, returns &amp; finance.
       </p>
-      <a href="{% url 'accounts:signin' %}" class="btn btn-outline-blue btn-sm">Admin Sign In →</a>
     </div>
   </div>
 </section>
@@ -118,7 +114,10 @@
   <h2>{{ site_cfg.cta_title }}</h2>
   <p>{{ site_cfg.cta_subtitle }}</p>
   {% if not user.is_authenticated %}
-    <a href="{% url 'accounts:signup' %}" class="btn btn-primary btn-lg">{{ site_cfg.cta_button_text }}</a>
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <a href="{% url 'accounts:signin' %}" class="btn btn-primary btn-lg">Sign In</a>
+      <a href="{% url 'accounts:admin_signin' %}" class="btn btn-outline-blue btn-lg">Admin</a>
+    </div>
   {% endif %}
 </section>
 {% endblock %}

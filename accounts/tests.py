@@ -32,7 +32,22 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.client = Client()
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
-    def test_library_otp_registration_and_login_by_email_and_institutional_id(self, _mock_mail):
+    def test_library_otp_registration_and_admin_user_id_login(self, _mock_mail):
+        # Home page exposes ONLY Sign In and Admin buttons (no Sign Up or separate portal login links)
+        home_html = self.client.get(reverse("home")).content.decode("utf-8")
+        self.assertIn(reverse("accounts:signin"), home_html)
+        self.assertIn(reverse("accounts:admin_signin"), home_html)
+        self.assertNotIn(reverse("accounts:signup"), home_html)
+        self.assertNotIn(reverse("portal:student_login"), home_html)
+        self.assertNotIn(reverse("portal:teacher_login"), home_html)
+        self.assertNotIn(reverse("portal:member_login"), home_html)
+
+        # Unified Sign In does NOT link to Sign Up; Admin page DOES link to Sign Up
+        signin_html = self.client.get(reverse("accounts:signin")).content.decode("utf-8")
+        self.assertNotIn(reverse("accounts:signup"), signin_html)
+        admin_signin_html = self.client.get(reverse("accounts:admin_signin")).content.decode("utf-8")
+        self.assertIn(reverse("accounts:signup"), admin_signin_html)
+
         # Step 1: Submit library registration without any password
         resp = self.client.post(reverse("accounts:signup"), {
             "action": "send_otp",
@@ -58,7 +73,7 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "action": "verify_otp",
             "otp_code": reg_otp,
         })
-        self.assertRedirects(verify_resp, "/authentication/sign_in/", fetch_redirect_response=False)
+        self.assertRedirects(verify_resp, reverse("accounts:admin_signin"), fetch_redirect_response=False)
         lib = Library.objects.get(institute_email="libadmin@example.com")
         self.assertTrue(lib.library_code.startswith("DG-"))
         self.assertFalse(lib.user.has_usable_password())
@@ -67,29 +82,29 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn(lib.user.username, mail.outbox[-1].body)
         self.assertIn(lib.library_code, mail.outbox[-1].body)
 
-        # Library Code is rejected on Library Sign-In, while Email ID & User ID MUST work
+        # Library Code & Email ID are BOTH rejected for Admin on Admin Sign-In and unified Sign-In
         before_count = len(mail.outbox)
-        self.client.post(reverse("accounts:signin"), {
-            "action": "send_otp",
-            "username": lib.library_code,
-        })
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": lib.library_code})
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": "libadmin@example.com"})
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": lib.library_code})
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "libadmin@example.com"})
         self.assertEqual(len(mail.outbox), before_count)
 
-        # Login using Email ID + OTP succeeds
-        self.client.post(reverse("accounts:signin"), {
+        # Login via dedicated Admin button using User ID + OTP succeeds
+        self.client.post(reverse("accounts:admin_signin"), {
             "action": "send_otp",
-            "username": "libadmin@example.com",
+            "username": lib.user.username,
         })
         self.assertEqual(len(mail.outbox), before_count + 1)
-        otp_email = _extract_otp(mail.outbox[-1])
-        login_email = self.client.post(reverse("accounts:signin"), {
+        otp_adm = _extract_otp(mail.outbox[-1])
+        login_adm = self.client.post(reverse("accounts:admin_signin"), {
             "action": "verify_otp",
-            "otp_code": otp_email,
+            "otp_code": otp_adm,
         })
-        self.assertRedirects(login_email, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.assertRedirects(login_adm, "/authentication/admin_dashboard/", fetch_redirect_response=False)
         self.client.post(reverse("accounts:signout"))
 
-        # Login using Provided User ID (username) + OTP succeeds
+        # Login via unified Sign In using Admin User ID + OTP also succeeds
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": lib.user.username,
@@ -161,24 +176,22 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertTrue(portal_user.username.startswith("USR"))
         self.assertNotEqual(portal_user.username, student.member_id)
 
-        # Student login page label shows Student User ID only
-        stu_login_html = self.client.get(reverse("portal:student_login")).content.decode("utf-8")
-        self.assertIn("Student User ID", stu_login_html)
+        # Old separate portal login URLs redirect cleanly to unified Sign In
+        self.assertRedirects(self.client.get(reverse("portal:portal_home")), reverse("accounts:signin"), fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(reverse("portal:student_login")), reverse("accounts:signin"), fetch_redirect_response=False)
 
-        # Both Student ID and Email ID MUST be rejected on Student Portal login
-        self.client.post(reverse("portal:student_login"), {
+        # Student User ID is rejected on Admin Sign-In button
+        self.client.post(reverse("accounts:admin_signin"), {
+            "action": "send_otp",
+            "username": portal_user.username,
+        })
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Both Student ID and Student Email ID MUST be rejected on unified Sign In
+        self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": "INST-STU-007",
         })
-        self.assertEqual(len(mail.outbox), 0)
-
-        self.client.post(reverse("portal:student_login"), {
-            "action": "send_otp",
-            "username": "ananya@example.com",
-        })
-        self.assertEqual(len(mail.outbox), 0)
-
-        # Email ID MUST also NOT sign in as student via main library sign-in
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": "ananya@example.com",
@@ -188,15 +201,15 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         # Unauthenticated request to portal library_logo must redirect
         self.assertEqual(self.client.get(reverse("portal:library_logo")).status_code, 302)
 
-        # Login using Student User ID + Email OTP succeeds
-        self.client.post(reverse("portal:student_login"), {
+        # Login using Student User ID + Email OTP on unified Sign In routes straight to Student Dashboard
+        self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": portal_user.username,
         })
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         otp1 = _extract_otp(mail.outbox[-1])
-        resp1 = self.client.post(reverse("portal:student_login"), {
+        resp1 = self.client.post(reverse("accounts:signin"), {
             "action": "verify_otp",
             "otp_code": otp1,
         })
@@ -391,20 +404,20 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             phone="9876500002", date_of_birth=date(1993, 6, 1), gender="M",
         )
         from portal.services import provision_portal_account
-        provision_portal_account(teacher, library=inst_lib, send_email=False)
-        provision_portal_account(gen, library=pub_lib, send_email=False)
+        t_user, _, _ = provision_portal_account(teacher, library=inst_lib, send_email=False)
+        m_user, _, _ = provision_portal_account(gen, library=pub_lib, send_email=False)
 
-        # Teacher login with Email ID
-        self.client.post(reverse("portal:teacher_login"), {"action": "send_otp", "username": "teacher.e1@example.com"})
+        # Teacher login through unified Sign In (User ID -> teacher_dashboard)
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": t_user.username})
         t_otp = _extract_otp(mail.outbox[-1])
-        t_resp = self.client.post(reverse("portal:teacher_login"), {"action": "verify_otp", "otp_code": t_otp})
+        t_resp = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": t_otp})
         self.assertRedirects(t_resp, reverse("portal:teacher_dashboard"))
         self.client.post(reverse("portal:portal_logout"))
 
-        # General member login with Email ID
-        self.client.post(reverse("portal:member_login"), {"action": "send_otp", "username": "member.e1@example.com"})
+        # General member login through unified Sign In (User ID / Email -> member_dashboard)
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": m_user.username})
         m_otp = _extract_otp(mail.outbox[-1])
-        m_resp = self.client.post(reverse("portal:member_login"), {"action": "verify_otp", "otp_code": m_otp})
+        m_resp = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": m_otp})
         self.assertRedirects(m_resp, reverse("portal:member_dashboard"))
 
     def test_security_regression_clearance_xss_webhook_and_uploads(self):

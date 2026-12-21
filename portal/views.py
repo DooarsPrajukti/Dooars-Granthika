@@ -140,7 +140,7 @@ def _portal_required(expected_role: str):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def portal_home(request):
-    """Route logged-in users to their portal, or render portal chooser."""
+    """Route logged-in users to their dashboard, or redirect guests to the unified Sign In page."""
     if request.user.is_authenticated:
         member, _ = _resolve_member_and_library(request.user)
         if member:
@@ -149,7 +149,7 @@ def portal_home(request):
             return redirect("superuser:dashboard")
         if hasattr(request.user, "library"):
             return redirect("accounts:admin_dashboard")
-    return render(request, "portal/portal_select.html")
+    return redirect("accounts:signin")
 
 
 @never_cache
@@ -400,24 +400,28 @@ def _handle_role_login(request, expected_role: str):
 
 
 def student_login(request):
-    return _handle_role_login(request, "student")
+    if request.user.is_authenticated:
+        return portal_home(request)
+    return redirect("accounts:signin")
 
 
 def teacher_login(request):
-    return _handle_role_login(request, "teacher")
+    if request.user.is_authenticated:
+        return portal_home(request)
+    return redirect("accounts:signin")
 
 
 def member_login(request):
-    return _handle_role_login(request, "general")
+    if request.user.is_authenticated:
+        return portal_home(request)
+    return redirect("accounts:signin")
 
 
 @require_POST
 def portal_logout(request):
-    member, _ = _resolve_member_and_library(request.user) if request.user.is_authenticated else (None, None)
-    target = get_portal_login_path(member.role) if member else reverse("portal:portal_home")
     logout(request)
     messages.success(request, "Signed out of portal.")
-    return redirect(target)
+    return redirect("accounts:signin")
 
 
 @login_required
