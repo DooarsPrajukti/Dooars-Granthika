@@ -237,6 +237,11 @@
                     value="{{ prefill_member_id|default:'' }}"
                   >
                   <span class="id-field-status" id="memberIdStatus"></span>
+                  <button type="button" id="scanMemberQrBtn" class="btn btn--ghost"
+                          style="padding:6px 10px;font-size:.78rem;white-space:nowrap;border-left:1px solid #e2e8f0;"
+                          title="Scan Member QR / Barcode">
+                    <i class="fas fa-qrcode"></i> Scan
+                  </button>
                 </div>
                 {% if form.member.errors %}
                 <p class="form-error" id="memberIdError">
@@ -318,6 +323,11 @@
                     value="{{ prefill_book_copy_id|default:'' }}"
                   >
                   <span class="id-field-status" id="bookCopyIdStatus"></span>
+                  <button type="button" id="scanBookQrBtn" class="btn btn--ghost"
+                          style="padding:6px 10px;font-size:.78rem;white-space:nowrap;border-left:1px solid #e2e8f0;"
+                          title="Scan Book Copy QR / Barcode">
+                    <i class="fas fa-barcode"></i> Scan
+                  </button>
                 </div>
                 {% if form.book_copy.errors %}
                 <p class="form-error" id="bookCopyIdError">
@@ -610,5 +620,25 @@
   window.MEMBER_SUGGESTIONS_URL = "{% url 'transactions:member_suggestions_api' %}";
   window.BOOK_SEARCH_URL        = "{% url 'transactions:book_search_api' %}";
 </script>
+<script src="{% static 'js/core/qr_scanner.js' %}"></script>
 <script src="{% static 'js/transactions/issue_book.js' %}"></script>
+<script>
+  document.getElementById('scanMemberQrBtn')?.addEventListener('click', () => {
+    window.openBarcodeCameraScanner?.({
+      title: 'Scan Member ID (QR / Barcode)',
+      onDetected: code => {
+        window.triggerMemberLookup?.(code);
+        document.getElementById('bookCopyIdInput')?.focus();
+      }
+    });
+  });
+  document.getElementById('scanBookQrBtn')?.addEventListener('click', () => {
+    window.openBarcodeCameraScanner?.({
+      title: 'Scan Book Copy ID (QR / Barcode)',
+      onDetected: code => {
+        window.triggerBookLookup?.(code);
+      }
+    });
+  });
+</script>
 {% endblock %}

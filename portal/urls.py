@@ -18,6 +18,11 @@ urlpatterns = [
     path("change-password/", views.portal_change_password, name="change_password"),
     path("notifications/read-all/", views.mark_all_notifications_read, name="notifications_read_all"),
     path("notifications/<int:pk>/read/", views.mark_notification_read, name="notification_read"),
+    path("id-card/", views.portal_id_card, name="id_card"),
+    path("clearance/", views.portal_clearance, name="clearance_request"),
+    path("clearance/certificate/", views.portal_clearance_certificate, name="clearance_certificate"),
+    path("books/<int:book_id>/reviews/", views.portal_book_reviews, name="book_reviews"),
+    path("book-requests/", views.portal_book_requests, name="book_requests"),
 
     # Role-specific Login URLs
     path("student/login/", views.student_login, name="student_login"),

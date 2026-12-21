@@ -2665,3 +2665,63 @@ def export_transactions_excel(request):
     workbook.save(response)
 
     return response
+
+
+@login_required
+def scan_lookup_api(request):
+    """
+    Resolve a scanned Book Copy ID or Transaction ID for quick return / inspection.
+    GET ?code=<copy_id or transaction_id>
+    """
+    library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard:
+        return JsonResponse({"found": False, "error": "Subscription required."}, status=403)
+
+    code = (request.GET.get("code") or "").strip()
+    if not code:
+        return JsonResponse({"found": False, "error": "Empty scan code."}, status=400)
+
+    active_statuses = [
+        Transaction.STATUS_ISSUED,
+        Transaction.STATUS_OVERDUE,
+        Transaction.STATUS_OVERDUE_SETTLED,
+    ]
+    base_qs = Transaction.objects.for_library(library).select_related("book", "book_copy", "member")
+
+    txn = (
+        base_qs.filter(
+            Q(book_copy__copy_id__iexact=code) | Q(transaction_id__iexact=code),
+            status__in=active_statuses,
+        ).order_by("-created_at").first()
+    )
+    if txn:
+        return JsonResponse({
+            "found": True,
+            "active_loan": True,
+            "transaction_id": txn.transaction_id,
+            "book_title": txn.book.title,
+            "member_name": txn.member.full_name,
+            "return_url": reverse("transactions:return_book", args=[txn.pk]),
+            "detail_url": reverse("transactions:transaction_detail", args=[txn.pk]),
+        })
+
+    any_txn = (
+        base_qs.filter(
+            Q(book_copy__copy_id__iexact=code) | Q(transaction_id__iexact=code)
+        ).order_by("-created_at").first()
+    )
+    if any_txn:
+        return JsonResponse({
+            "found": True,
+            "active_loan": False,
+            "transaction_id": any_txn.transaction_id,
+            "book_title": any_txn.book.title,
+            "member_name": any_txn.member.full_name,
+            "detail_url": reverse("transactions:transaction_detail", args=[any_txn.pk]),
+        })
+
+    return JsonResponse({
+        "found": False,
+        "error": f"No transaction found for code '{code}'.",
+    })

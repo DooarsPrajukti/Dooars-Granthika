@@ -212,3 +212,133 @@ class TeacherRetirementClearanceTests(TestCase):
         self.assertRedirects(resp, reverse("members:member_detail", args=[self.teacher.pk]))
         self.teacher.refresh_from_db()
         self.assertEqual(self.teacher.status, "retired")
+
+
+class Module1MemberIdCardImportPromoteTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="m1_admin", password="secret")
+        self.library = Library.objects.create(
+            user=self.owner,
+            library_name="Dooars Central",
+            institute_name="Dooars Inst",
+            institute_type="Institution",
+            institute_email="m1@example.com",
+            address="Main Road",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.library.rules.is_setup_complete = True
+        self.library.rules.save()
+        self.client.force_login(self.owner)
+
+    def test_member_and_portal_id_card_pdf(self):
+        from portal.services import provision_portal_account
+
+        stu = Member.objects.create(
+            owner=self.owner,
+            role="student",
+            member_id="DGDOOST12261111",
+            first_name="Suman",
+            last_name="Roy",
+            email="suman.id@example.com",
+            phone="9876543215",
+            date_of_birth=date(2004, 3, 10),
+            gender="M",
+        )
+        resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertTrue(resp.content.startswith(b"%PDF"))
+
+        portal_user, _, _ = provision_portal_account(stu, library=self.library, send_email=False)
+        self.client.force_login(portal_user)
+        p_resp = self.client.get(reverse("portal:id_card"))
+        self.assertEqual(p_resp.status_code, 200)
+        self.assertTrue(p_resp.content.startswith(b"%PDF"))
+
+    def test_bulk_member_import_csv_and_template(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        tpl_resp = self.client.get(reverse("members:download_member_import_template"))
+        self.assertEqual(tpl_resp.status_code, 200)
+        self.assertIn("spreadsheetml", tpl_resp["Content-Type"])
+
+        csv_body = (
+            "First Name,Last Name,Email,Phone,Date of Birth,Gender,Role,Department,Course,Academic Year,Semester,Roll Number,Admission Year\n"
+            "Ankit,Das,ankit.bulk@example.com,9876501122,2005-01-15,M,student,CSE,B.Tech,1st Year,Semester 1,CS01,2025\n"
+            "Bad,Row,bad-email,123,2005-01-15,M,student,,,,,,\n"
+        ).encode("utf-8")
+        upload = SimpleUploadedFile("members.csv", csv_body, content_type="text/csv")
+
+        prev_resp = self.client.post(
+            reverse("members:member_import_bulk"),
+            {"step": "upload", "import_file": upload},
+        )
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertEqual(prev_resp.context["new_count"], 1)
+        self.assertEqual(prev_resp.context["err_count"], 1)
+
+        rows = prev_resp.context["rows"]
+        valid_row = str(rows[0]["row"])
+        conf_resp = self.client.post(
+            reverse("members:member_import_bulk"),
+            {"step": "confirm", "selected_rows": [valid_row]},
+        )
+        self.assertRedirects(conf_resp, reverse("members:members_list"))
+        self.assertTrue(Member.objects.filter(owner=self.owner, email="ankit.bulk@example.com").exists())
+
+    def test_batch_promote_and_passout_skips_dues(self):
+        from members.models import AcademicYear, Semester
+
+        y1 = AcademicYear.objects.create(owner=self.owner, name="1st Year")
+        y2 = AcademicYear.objects.create(owner=self.owner, name="2nd Year")
+        s1 = Semester.objects.create(owner=self.owner, name="Semester 1")
+        s2 = Semester.objects.create(owner=self.owner, name="Semester 2")
+
+        s_clean = Member.objects.create(
+            owner=self.owner, role="student", member_id="DGDOOST12262001",
+            first_name="Clean", last_name="Stu", email="clean@example.com",
+            phone="9876543201", date_of_birth=date(2005, 1, 1), gender="M",
+            year=y1, semester=s1,
+        )
+        s_due = Member.objects.create(
+            owner=self.owner, role="student", member_id="DGDOOST12262002",
+            first_name="Due", last_name="Stu", email="due.stu@example.com",
+            phone="9876543202", date_of_birth=date(2005, 1, 2), gender="F",
+            year=y1, semester=s1,
+        )
+
+        self.client.post(
+            reverse("members:member_batch_promote"),
+            {
+                "batch_action": "promote",
+                "target_year": str(y2.pk),
+                "target_semester": str(s2.pk),
+                "member_ids": [str(s_clean.pk), str(s_due.pk)],
+            },
+        )
+        s_clean.refresh_from_db()
+        s_due.refresh_from_db()
+        self.assertEqual(s_clean.year, y2)
+        self.assertEqual(s_due.semester, s2)
+
+        book = Book.objects.create(owner=self.owner, isbn="9780000000011", title="Batch Book", author="Auth")
+        Transaction.objects.create(
+            library=self.library, member=s_due, book=book,
+            issue_date=date.today(), due_date=date.today() + timedelta(days=7),
+            status=Transaction.STATUS_ISSUED,
+        )
+        self.client.post(
+            reverse("members:member_batch_promote"),
+            {
+                "batch_action": "passout",
+                "only_no_dues": "1",
+                "member_ids": [str(s_clean.pk), str(s_due.pk)],
+            },
+        )
+        s_clean.refresh_from_db()
+        s_due.refresh_from_db()
+        self.assertEqual(s_clean.status, "passout")
+        self.assertEqual(s_clean.clearance_status, "cleared")
+        self.assertEqual(s_due.status, "active")

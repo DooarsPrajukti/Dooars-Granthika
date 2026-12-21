@@ -1,0 +1,96 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Book Acquisition Requests — Dooars Granthika{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}Member Book Requests{% endblock %}
+{% block page_subheading %}Review new book suggestions submitted by students, teachers, and members.{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/books/books.css' %}" />
+{% endblock %}
+
+{% block content %}
+  <nav class="breadcrumb">
+    <a href="{% url 'accounts:admin_dashboard' %}"><i class="fas fa-home"></i> Dashboard</a>
+    <span class="breadcrumb-sep">›</span>
+    <a href="{% url 'books:book_list' %}">Books</a>
+    <span class="breadcrumb-sep">›</span>
+    <span>Member Book Requests</span>
+  </nav>
+
+  <div class="books-page-header animate-in">
+    <div class="header-text">
+      <h1><i class="fas fa-book-medical"></i> Member Book Requests</h1>
+      <p>Approve, mark as ordered/added, or reject book purchase suggestions from the portal.</p>
+    </div>
+    <div class="header-actions">
+      <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-arrow-left"></i> Back to Catalogue
+      </a>
+    </div>
+  </div>
+
+  <div class="card animate-in">
+    <div class="card-header">
+      <span class="card-title"><i class="fas fa-list"></i> Requests ({{ book_requests|length }})</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <a href="{% url 'books:acquisition_requests' %}" class="btn btn-sm {% if not status_filter %}btn-primary{% else %}btn-ghost{% endif %}">All</a>
+        {% for code, label in status_choices %}
+          <a href="?status={{ code }}" class="btn btn-sm {% if status_filter == code %}btn-primary{% else %}btn-ghost{% endif %}">{{ label }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="books-table-wrap">
+        <table class="books-table">
+          <thead>
+            <tr>
+              <th>Book</th>
+              <th>Requested By</th>
+              <th>Reason</th>
+              <th>Status</th>
+              <th>Update</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in book_requests %}
+            <tr>
+              <td>
+                <strong>{{ r.title }}</strong>
+                <div class="text-sm text-muted">{{ r.author|default:"—" }}{% if r.isbn %} · ISBN {{ r.isbn }}{% endif %}</div>
+              </td>
+              <td>
+                {{ r.member.full_name }}
+                <div class="text-sm text-muted">{{ r.member.member_id }}</div>
+              </td>
+              <td class="text-sm">{{ r.reason|default:"—" }}</td>
+              <td>
+                {% if r.status == 'ordered' %}<span class="badge badge-available">Ordered / Added</span>
+                {% elif r.status == 'approved' %}<span class="badge badge-available">Approved</span>
+                {% elif r.status == 'rejected' %}<span class="badge badge-out-stock">Rejected</span>
+                {% else %}<span class="badge badge-low-stock">Pending Review</span>{% endif %}
+              </td>
+              <td>
+                <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  {% csrf_token %}
+                  <input type="hidden" name="request_id" value="{{ r.pk }}" />
+                  <select name="status" class="form-control" style="width:140px;padding:4px 8px;font-size:.8rem;">
+                    {% for code, label in status_choices %}
+                      <option value="{{ code }}" {% if r.status == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                  <input type="text" name="admin_note" value="{{ r.admin_note }}" placeholder="Note…" class="form-control" style="width:140px;padding:4px 8px;font-size:.8rem;" />
+                  <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                </form>
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">No book acquisition requests yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endblock %}

@@ -110,6 +110,15 @@
       </a>
       <nav class="portal-nav">
         {% block portal_nav %}{% endblock %}
+        <a href="{% url 'portal:id_card' %}">
+          <i class="fas fa-id-card"></i> Library ID Card
+        </a>
+        <a href="{% url 'portal:clearance_request' %}">
+          <i class="fas fa-clipboard-check"></i> Clearance Certificate
+        </a>
+        <a href="{% url 'portal:book_requests' %}">
+          <i class="fas fa-book-medical"></i> Request a Book
+        </a>
         {% if user.has_usable_password %}
         <a href="{% url 'portal:change_password' %}" class="{% block nav_pw %}{% endblock %}">
           <i class="fas fa-key"></i> Change Password

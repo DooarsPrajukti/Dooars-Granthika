@@ -1280,3 +1280,200 @@ class GeneralMemberForm(_BaseMemberForm):
             self.instance.academic_notes = notes or None
 
         return super().save_with_create(commit=commit)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 4. Bulk Member Import (Excel / CSV)
+# ══════════════════════════════════════════════════════════════════════════════
+
+class MemberImportForm(forms.Form):
+    """Upload form for bulk importing members from .xlsx or .csv."""
+
+    import_file = forms.FileField(
+        label="Excel or CSV File (.xlsx / .csv)",
+        help_text="Upload a .xlsx or .csv file matching the Member Import Template.",
+    )
+
+    def clean_import_file(self):
+        upload = self.cleaned_data["import_file"]
+        name = (upload.name or "").lower()
+        if not (name.endswith(".xlsx") or name.endswith(".csv")):
+            raise ValidationError("Only .xlsx or .csv files are supported.")
+        if upload.size > 5 * 1024 * 1024:
+            raise ValidationError("File size must be under 5 MB.")
+        upload.seek(0)
+        return upload
+
+
+def parse_member_import_rows(file_obj, user, *, default_role: str = "student"):
+    """
+    Parse an uploaded .xlsx or .csv file into preview row dicts:
+        {
+          "row": int,
+          "data": dict,
+          "status": "new" | "duplicate" | "error",
+          "errors": [str, ...],
+        }
+    """
+    import csv
+    import io
+    import re
+    from datetime import datetime as _dt
+
+    _COL_MAP = {
+        "first name": "first_name",
+        "first_name": "first_name",
+        "last name": "last_name",
+        "last_name": "last_name",
+        "email": "email",
+        "phone": "phone",
+        "mobile": "phone",
+        "date of birth": "date_of_birth",
+        "dob": "date_of_birth",
+        "date_of_birth": "date_of_birth",
+        "gender": "gender",
+        "role": "role",
+        "department": "department",
+        "course": "course",
+        "academic year": "year",
+        "year": "year",
+        "semester": "semester",
+        "roll number": "roll_number",
+        "roll / employee id": "roll_number",
+        "roll_number": "roll_number",
+        "admission year": "admission_year",
+        "admission_year": "admission_year",
+        "address": "address",
+    }
+
+    raw = file_obj.read()
+    fname = (getattr(file_obj, "name", "") or "").lower()
+    all_rows = []
+
+    if fname.endswith(".csv"):
+        text = raw.decode("utf-8-sig", errors="replace")
+        all_rows = list(csv.reader(io.StringIO(text)))
+    else:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        ws = wb["Members"] if "Members" in wb.sheetnames else wb.active
+        all_rows = list(ws.iter_rows(values_only=True))
+        wb.close()
+
+    if not all_rows:
+        return []
+
+    header_idx = None
+    for i, row in enumerate(all_rows):
+        norm = [str(c).strip().lower() if c is not None else "" for c in row]
+        if "email" in norm or "first name" in norm or "first_name" in norm:
+            header_idx = i
+            break
+    if header_idx is None:
+        return []
+
+    col_map = {}
+    for ci, h in enumerate(all_rows[header_idx]):
+        key = _COL_MAP.get(str(h).strip().lower() if h is not None else "")
+        if key:
+            col_map[ci] = key
+
+    existing_emails = set(
+        e.lower() for e in Member.objects.filter(owner=user).values_list("email", flat=True)
+    )
+    seen_emails = set()
+    results = []
+
+    for row_num, raw_row in enumerate(all_rows[header_idx + 1: header_idx + 2001], start=header_idx + 2):
+        if all(v is None or str(v).strip() == "" for v in raw_row):
+            continue
+
+        row_dict = {k: (raw_row[ci] if ci < len(raw_row) else None) for ci, k in col_map.items()}
+        fn_check = str(row_dict.get("first_name") or "").strip().lower()
+        if fn_check.startswith("required"):
+            continue
+
+        errors = []
+        first_name = str(row_dict.get("first_name") or "").strip()
+        last_name = str(row_dict.get("last_name") or "").strip()
+        email = str(row_dict.get("email") or "").strip().lower()
+
+        raw_phone = row_dict.get("phone")
+        if isinstance(raw_phone, float) and raw_phone.is_integer():
+            phone = str(int(raw_phone))
+        else:
+            phone = re.sub(r"\D", "", str(raw_phone or ""))
+
+        if not first_name:
+            errors.append("First Name is required.")
+        if not last_name:
+            errors.append("Last Name is required.")
+        if not email or "@" not in email:
+            errors.append("Valid Email is required.")
+        if not re.match(r"^[6-9]\d{9}$", phone):
+            errors.append("Phone must be a valid 10-digit Indian mobile number.")
+
+        raw_dob = row_dict.get("date_of_birth")
+        dob_str = ""
+        if hasattr(raw_dob, "strftime"):
+            dob_str = raw_dob.strftime("%Y-%m-%d")
+        else:
+            dob_raw_s = str(raw_dob or "").strip()
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+                try:
+                    dob_str = _dt.strptime(dob_raw_s, fmt).strftime("%Y-%m-%d")
+                    break
+                except ValueError:
+                    continue
+        if not dob_str:
+            errors.append("Date of Birth is required (YYYY-MM-DD).")
+
+        g_raw = str(row_dict.get("gender") or "M").strip().upper()
+        gender = "M" if g_raw in ("M", "MALE") else ("F" if g_raw in ("F", "FEMALE") else ("O" if g_raw in ("O", "OTHER") else ""))
+        if not gender:
+            errors.append("Gender must be M, F, or O.")
+
+        r_raw = str(row_dict.get("role") or default_role).strip().lower()
+        role = r_raw if r_raw in ("student", "teacher", "general") else default_role
+
+        adm_raw = row_dict.get("admission_year")
+        adm_year = None
+        if adm_raw not in (None, ""):
+            try:
+                adm_year = int(float(adm_raw))
+            except (TypeError, ValueError):
+                errors.append("Admission Year must be numeric.")
+
+        is_dup = False
+        if email:
+            if email in existing_emails:
+                is_dup = True
+            elif email in seen_emails:
+                errors.append("Duplicate email inside uploaded file.")
+            else:
+                seen_emails.add(email)
+
+        status = "error" if errors else ("duplicate" if is_dup else "new")
+        results.append({
+            "row": row_num,
+            "status": status,
+            "errors": errors,
+            "data": {
+                "first_name": first_name,
+                "last_name": last_name,
+                "email": email,
+                "phone": phone,
+                "date_of_birth": dob_str,
+                "gender": gender,
+                "role": role,
+                "department": str(row_dict.get("department") or "").strip(),
+                "course": str(row_dict.get("course") or "").strip(),
+                "year": str(row_dict.get("year") or "").strip(),
+                "semester": str(row_dict.get("semester") or "").strip(),
+                "roll_number": str(row_dict.get("roll_number") or "").strip(),
+                "admission_year": adm_year,
+                "address": str(row_dict.get("address") or "").strip(),
+            },
+        })
+
+    return results

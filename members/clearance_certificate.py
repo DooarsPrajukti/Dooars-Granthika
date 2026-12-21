@@ -161,7 +161,28 @@ def _teacher_body(
 # Public API
 # ──────────────────────────────────────────────────────────────────────────────
 
-def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
+def compute_clearance_signature(member) -> str:
+    """Compute a deterministic HMAC-SHA256 verification signature for a cleared member."""
+    import hashlib
+    import hmac
+    from django.conf import settings
+
+    cdate = member.clearance_date.date().isoformat() if getattr(member, "clearance_date", None) else ""
+    payload = f"{member.pk}:{member.member_id}:{cdate}".encode("utf-8")
+    return hmac.new(settings.SECRET_KEY.encode("utf-8"), payload, hashlib.sha256).hexdigest()[:16]
+
+
+def verify_clearance_signature(member, sig: str) -> bool:
+    """Constant-time check that *sig* matches *member*'s cleared certificate."""
+    import hmac
+
+    if getattr(member, "clearance_status", "") != "cleared" or not sig:
+        return False
+    expected = compute_clearance_signature(member)
+    return hmac.compare_digest(expected, str(sig).strip())
+
+
+def build_clearance_pdf(member, library=None, verify_url: str | None = None) -> tuple[bytes, str]:
     """
     Generate a library clearance certificate PDF for *member* and return
     ``(pdf_bytes, suggested_filename)``.
@@ -311,8 +332,8 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
     elements.append(Paragraph(body_html.strip(), justify))
     elements.append(Spacer(1, 1.3 * inch))
 
-    # Librarian signature block (right-aligned, mirrors original)
-    elements += [
+    # Librarian signature block + optional QR verification block
+    sig_paragraphs = [
         Paragraph("Librarian<br/>(Signature &amp; Seal)", right_style),
         Spacer(1, 0.2 * inch),
         Paragraph("Name: ____________________", right_style),
@@ -321,6 +342,26 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
         Spacer(1, 0.06 * inch),
         Paragraph(f"Date: {date_today}", right_style),
     ]
+
+    if verify_url:
+        from reportlab.platypus import Image as RLImage
+        from core.code_images import make_qr_png_bytes
+
+        qr_png = make_qr_png_bytes(verify_url, box_size=4, border=1)
+        qr_img = RLImage(io.BytesIO(qr_png), width=1.1 * inch, height=1.1 * inch)
+        qr_caption = ParagraphStyle(
+            "QrCap", parent=base_styles["Normal"], fontSize=7.5, leading=9.5, textColor=colors.HexColor("#4b5563"),
+        )
+        qr_stack = [qr_img, Spacer(1, 0.04 * inch), Paragraph("Scan QR to verify<br/>certificate authenticity", qr_caption)]
+        sig_table = Table([[qr_stack, sig_paragraphs]], colWidths=[3.0 * inch, 4.0 * inch])
+        sig_table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+            ("ALIGN", (0, 0), (0, 0), "LEFT"),
+            ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+        ]))
+        elements.append(sig_table)
+    else:
+        elements += sig_paragraphs
 
     # Optional: cleared-by note at bottom
     if member.cleared_by:

@@ -1,0 +1,44 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clearance Certificate Verification — Dooars Granthika</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f1f5f9;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1.5rem;}
+    .vcard{background:#fff;border-radius:16px;max-width:540px;width:100%;padding:2rem;box-shadow:0 12px 35px rgba(15,23,42,.12);border-top:6px solid {% if is_valid %}#10b981{% else %}#ef4444{% endif %};}
+    .vstatus{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-weight:700;font-size:.85rem;margin-bottom:1rem;background:{% if is_valid %}#d1fae5;color:#065f46{% else %}#fee2e2;color:#991b1b{% endif %};}
+    .vgrid{display:grid;grid-template-columns:140px 1fr;gap:.65rem 1rem;margin-top:1.25rem;font-size:.92rem;}
+    .vlabel{color:#64748b;font-weight:600;}
+  </style>
+</head>
+<body>
+  <div class="vcard">
+    <div class="vstatus">
+      <i class="fas {% if is_valid %}fa-check-circle{% else %}fa-times-circle{% endif %}"></i>
+      {% if is_valid %}VERIFIED AUTHENTIC CERTIFICATE{% else %}INVALID OR UNCLEARED CERTIFICATE{% endif %}
+    </div>
+    <h1 style="margin:0 0 .35rem;font-size:1.35rem;">Library Clearance Verification</h1>
+    {% if is_valid %}
+      <p style="margin:0;color:#475569;font-size:.92rem;">This library clearance certificate is valid and officially recorded.</p>
+      <div class="vgrid">
+        <div class="vlabel">Certificate No.</div><div><strong>{{ cert_no }}</strong></div>
+        <div class="vlabel">Institution</div><div>{{ institution_name }}</div>
+        <div class="vlabel">Member Name</div><div>{{ member.full_name }}</div>
+        <div class="vlabel">Member ID</div><div><code>{{ member.member_id }}</code></div>
+        <div class="vlabel">Role</div><div>{{ member.get_role_display }}</div>
+        <div class="vlabel">Department</div><div>{{ member.department.name|default:"N/A" }}</div>
+        <div class="vlabel">Status</div><div>{{ member.get_status_display }}</div>
+        <div class="vlabel">Cleared On</div><div>{{ member.clearance_date|date:"d F Y"|default:"N/A" }}</div>
+        <div class="vlabel">Cleared By</div><div>{{ cleared_by_name }}</div>
+      </div>
+    {% else %}
+      <p style="margin:.5rem 0 0;color:#64748b;">
+        The QR verification link is invalid, altered, or the member's library clearance is currently pending/revoked.
+      </p>
+    {% endif %}
+  </div>
+</body>
+</html>

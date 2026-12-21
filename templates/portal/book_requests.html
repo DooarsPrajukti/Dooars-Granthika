@@ -1,0 +1,68 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}Request a New Book — {{ library.library_name }}{% endblock %}
+{% block page_heading %}Request a New Book{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title"><i class="fas fa-book-medical" style="color:#2563eb;"></i> Suggest a Book for Library Purchase</div>
+  <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end;">
+    {% csrf_token %}
+    <div>
+      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Book Title *</label>
+      <input type="text" name="title" class="form-control" required placeholder="e.g. Clean Architecture" />
+    </div>
+    <div>
+      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Author</label>
+      <input type="text" name="author" class="form-control" placeholder="e.g. Robert C. Martin" />
+    </div>
+    <div>
+      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">ISBN (Optional)</label>
+      <input type="text" name="isbn" class="form-control" placeholder="e.g. 9780134494166" />
+    </div>
+    <div style="grid-column:1 / -1;">
+      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Reason / Subject</label>
+      <input type="text" name="reason" class="form-control" placeholder="Why is this book useful?" />
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-paper-plane"></i> Submit Book Request
+      </button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-title">Your Submitted Requests ({{ book_requests|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Author</th>
+          <th>Status</th>
+          <th>Librarian Note</th>
+          <th>Requested On</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in book_requests %}
+        <tr>
+          <td><strong>{{ r.title }}</strong>{% if r.isbn %}<br><small style="color:#64748b;">ISBN: {{ r.isbn }}</small>{% endif %}</td>
+          <td>{{ r.author|default:"—" }}</td>
+          <td>
+            {% if r.status == 'ordered' %}<span class="badge badge-green">Ordered / Added</span>
+            {% elif r.status == 'approved' %}<span class="badge badge-blue">Approved</span>
+            {% elif r.status == 'rejected' %}<span class="badge badge-red">Rejected</span>
+            {% else %}<span class="badge badge-amber">Pending Review</span>{% endif %}
+          </td>
+          <td>{{ r.admin_note|default:"—" }}</td>
+          <td>{{ r.created_at|date:"d M Y" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No book requests submitted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

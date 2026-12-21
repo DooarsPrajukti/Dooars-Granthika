@@ -1,0 +1,101 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Bulk Import Members - Dooars Granthika{% endblock %}
+{% block nav_members %}active{% endblock %}
+
+{% block content %}
+<div class="members-list-page" style="max-width:1050px;margin:0 auto;">
+  <div class="page-header" style="margin-bottom:1.5rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+    <div>
+      <h1 style="font-size:1.75rem;font-weight:700;color:#1f2937;margin:0;">
+        <i class="fas fa-file-import" style="color:#2563eb;"></i> Bulk Import Members
+      </h1>
+      <p style="color:#6b7280;margin:.35rem 0 0;">Upload an Excel (.xlsx) or CSV (.csv) sheet to add multiple members at once.</p>
+    </div>
+    <div style="display:flex;gap:.75rem;">
+      <a href="{% url 'members:download_member_import_template' %}" class="btn btn-secondary">
+        <i class="fas fa-download"></i> Download Template
+      </a>
+      <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> Back
+      </a>
+    </div>
+  </div>
+
+  {% if step == "preview" %}
+  <div style="background:#fff;border-radius:12px;padding:1.5rem;box-shadow:0 2px 8px rgba(0,0,0,.07);">
+    <div style="display:flex;gap:1rem;margin-bottom:1rem;flex-wrap:wrap;">
+      <span class="status-badge active">New: {{ new_count }}</span>
+      <span class="status-badge inactive">Duplicate Email: {{ dup_count }}</span>
+      <span class="status-badge blocked">Errors: {{ err_count }}</span>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="confirm" />
+      <div class="members-table-wrapper">
+        <table class="members-table">
+          <thead>
+            <tr>
+              <th>Import</th>
+              <th>Row</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Role</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr>
+              <td>
+                {% if r.status == "new" %}
+                <input type="checkbox" name="selected_rows" value="{{ r.row }}" checked />
+                {% else %}—{% endif %}
+              </td>
+              <td>{{ r.row }}</td>
+              <td>{{ r.data.first_name }} {{ r.data.last_name }}</td>
+              <td>{{ r.data.email }}</td>
+              <td>{{ r.data.phone }}</td>
+              <td>{{ r.data.role }}</td>
+              <td>
+                {% if r.status == "new" %}
+                  <span class="status-badge active">Ready</span>
+                {% elif r.status == "duplicate" %}
+                  <span class="status-badge inactive">Exists</span>
+                {% else %}
+                  <span class="status-badge blocked">{{ r.errors|join:", " }}</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:1.25rem;display:flex;gap:.75rem;justify-content:flex-end;">
+        <a href="{% url 'members:member_import_bulk' %}" class="btn btn-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary">
+          <i class="fas fa-check"></i> Confirm &amp; Import Selected
+        </button>
+      </div>
+    </form>
+  </div>
+  {% else %}
+  <div style="background:#fff;border-radius:12px;padding:2rem;box-shadow:0 2px 8px rgba(0,0,0,.07);">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="upload" />
+      <div style="margin-bottom:1.25rem;">
+        <label style="display:block;font-weight:600;margin-bottom:.5rem;">{{ form.import_file.label }}</label>
+        {{ form.import_file }}
+        {% if form.import_file.errors %}<div class="error-message">{{ form.import_file.errors.0 }}</div>{% endif %}
+      </div>
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-upload"></i> Preview Import Rows
+      </button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

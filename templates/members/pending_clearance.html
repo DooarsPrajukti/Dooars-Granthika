@@ -87,6 +87,42 @@
   -->
   <div style="display:none;">{% csrf_token %}</div>
 
+  {% if clearance_requests %}
+  <div class="members-table-container" style="margin-bottom: 1.75rem; border-left: 4px solid #3b82f6;">
+    <div class="table-header">
+      <h2><i class="fas fa-inbox" style="color:#3b82f6;"></i> Portal Clearance Requests ({{ clearance_requests|length }})</h2>
+    </div>
+    <div class="members-table-wrapper">
+      <table class="members-table">
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Member ID</th>
+            <th>Reason</th>
+            <th>Requested On</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in clearance_requests %}
+          <tr>
+            <td><strong>{{ req.member.full_name }}</strong> <small style="color:#64748b;">({{ req.member.get_role_display }})</small></td>
+            <td><code>{{ req.member.member_id }}</code></td>
+            <td>{{ req.get_reason_display }}{% if req.notes %} — <small style="color:#64748b;">{{ req.notes|truncatechars:60 }}</small>{% endif %}</td>
+            <td>{{ req.created_at|date:"M d, Y" }}</td>
+            <td>
+              <a href="{% url 'members:clearance_check' %}?member_id={{ req.member.member_id|urlencode }}" class="btn btn-primary btn-sm">
+                <i class="fas fa-clipboard-check"></i> Review &amp; Issue
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Filters Section -->
   <div class="filters-section">
     <form id="filterForm" method="get">

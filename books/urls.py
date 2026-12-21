@@ -24,7 +24,19 @@ urlpatterns = [
     path("import/",           views.import_books_excel,       name="import_books_excel"),
     path("import/template/",  views.download_import_template, name="download_import_template"),
 
-    # ── Physical copy borrow / return ─────────────────────────
-    path("copies/borrow/",    views.borrow_copy,  name="borrow_copy"),
-    path("copies/return/",    views.return_copy,  name="return_copy"),
+    # ── Physical copy borrow / return & labels ────────────────
+    path("copies/borrow/",    views.borrow_copy,           name="borrow_copy"),
+    path("copies/return/",    views.return_copy,           name="return_copy"),
+    path("<int:pk>/labels/",  views.book_labels_pdf,       name="book_labels_pdf"),
+    path("labels/",           views.catalogue_labels_pdf,  name="catalogue_labels_pdf"),
+
+    # ── Annual Stock Verification / Shelf Audit ───────────────
+    path("audits/",                       views.stock_audit_list,     name="stock_audit_list"),
+    path("audits/<int:pk>/",              views.stock_audit_detail,   name="stock_audit_detail"),
+    path("audits/<int:pk>/scan/",         views.stock_audit_scan,     name="stock_audit_scan"),
+    path("audits/<int:pk>/complete/",     views.stock_audit_complete, name="stock_audit_complete"),
+    path("audits/<int:pk>/export/",       views.stock_audit_export,   name="stock_audit_export"),
+
+    # ── Member Book Acquisition Requests ──────────────────────
+    path("requests/",                     views.acquisition_requests, name="acquisition_requests"),
 ]

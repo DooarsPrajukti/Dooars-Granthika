@@ -1,0 +1,68 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}Reviews — {{ book.title }}{% endblock %}
+{% block page_heading %}Book Ratings &amp; Reviews{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+    <div>
+      <h2 style="margin:0 0 4px;font-size:1.25rem;">{{ book.title }}</h2>
+      <div style="color:#64748b;font-size:.9rem;">by {{ book.author }}{% if book.isbn %} · ISBN {{ book.isbn }}{% endif %}</div>
+      <div style="margin-top:8px;font-size:.9rem;">
+        {% if avg_rating %}
+          <strong>★ {{ avg_rating|floatformat:1 }} / 5.0</strong> ({{ reviews|length }} review{{ reviews|length|pluralize }})
+        {% else %}
+          <span style="color:#94a3b8;">No reviews yet — be the first to review!</span>
+        {% endif %}
+      </div>
+    </div>
+    <a href="{{ books_back_url }}" class="btn btn-secondary btn-sm">
+      <i class="fas fa-arrow-left"></i> Back to Books
+    </a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">{% if my_review %}Update Your Review{% else %}Write a Review{% endif %}</div>
+  <form method="post" style="display:grid;gap:12px;max-width:600px;">
+    {% csrf_token %}
+    <div>
+      <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Rating</label>
+      <select name="rating" class="form-control" style="max-width:200px;">
+        <option value="5" {% if my_review.rating == 5 or not my_review %}selected{% endif %}>★★★★★ (5 - Excellent)</option>
+        <option value="4" {% if my_review.rating == 4 %}selected{% endif %}>★★★★☆ (4 - Good)</option>
+        <option value="3" {% if my_review.rating == 3 %}selected{% endif %}>★★★☆☆ (3 - Average)</option>
+        <option value="2" {% if my_review.rating == 2 %}selected{% endif %}>★★☆☆☆ (2 - Fair)</option>
+        <option value="1" {% if my_review.rating == 1 %}selected{% endif %}>★☆☆☆☆ (1 - Poor)</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Review</label>
+      <textarea name="review_text" rows="3" class="form-control" placeholder="Share your thoughts about this book…">{{ my_review.review_text|default:"" }}</textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-star"></i> Save Review
+      </button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-title">Member Reviews ({{ reviews|length }})</div>
+  {% for rev in reviews %}
+    <div style="padding:12px 0;border-bottom:1px solid #e2e8f0;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>{{ rev.member.full_name }}</strong>
+        <span style="color:#f59e0b;font-weight:700;">★ {{ rev.rating }}/5</span>
+      </div>
+      <small style="color:#94a3b8;">{{ rev.updated_at|date:"d M Y" }}</small>
+      {% if rev.review_text %}
+        <p style="margin:6px 0 0;color:#334155;font-size:.92rem;">{{ rev.review_text }}</p>
+      {% endif %}
+    </div>
+  {% empty %}
+    <p style="color:#64748b;margin:0;">No reviews submitted yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

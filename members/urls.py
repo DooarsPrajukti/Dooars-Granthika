@@ -19,12 +19,16 @@ urlpatterns = [
     path("teachers/active/", views.teachers_active, name="teachers_active"),
     path("teachers/inactive-retired/", views.teachers_inactive_retired, name="teachers_inactive_retired"),
 
-    # ── Member CRUD ────────────────────────────────────────────────────────────
+    # ── Member CRUD & Bulk ─────────────────────────────────────────────────────
     path("add/", views.member_add, name="member_add"),
+    path("import/", views.member_import_bulk, name="member_import_bulk"),
+    path("import/template/", views.download_member_import_template, name="download_member_import_template"),
+    path("batch-promote/", views.member_batch_promote, name="member_batch_promote"),
     path("<int:pk>/", views.member_detail, name="member_detail"),
     path("<int:pk>/edit/", views.member_edit, name="member_edit"),
     path("<int:pk>/delete/", views.member_delete, name="member_delete"),
     path("<int:pk>/photo/", views.member_photo, name="member_photo"),
+    path("<int:pk>/id-card/", views.member_id_card, name="member_id_card"),
 
     # ── Member actions ─────────────────────────────────────────────────────────
     path("<int:pk>/reactivate/", views.member_reactivate, name="member_reactivate"),
@@ -38,6 +42,7 @@ urlpatterns = [
     path("clearance/cleared/", views.cleared_members, name="cleared_members"),
     path("clearance/pending/", views.pending_clearance, name="pending_clearance"),
     path("<int:pk>/clearance-certificate/", views.clearance_certificate, name="clearance_certificate"),
+    path("verify-clearance/<int:pk>/<str:sig>/", views.verify_clearance, name="verify_clearance"),
     path("<int:pk>/issue-clearance/", views.issue_clearance, name="issue_clearance"),
 
     # ── Lookup management (settings / admin-like pages) ────────────────────────

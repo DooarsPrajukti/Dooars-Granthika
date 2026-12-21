@@ -1,0 +1,140 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Batch Promote &amp; Pass Out - Dooars Granthika{% endblock %}
+{% block nav_members %}active{% endblock %}
+
+{% block content %}
+<div class="members-list-page" style="max-width:1100px;margin:0 auto;">
+  <div class="page-header" style="margin-bottom:1.5rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+    <div>
+      <h1 style="font-size:1.75rem;font-weight:700;color:#1f2937;margin:0;">
+        <i class="fas fa-user-graduate" style="color:#6366f1;"></i> Batch Student Promotion &amp; Pass Out
+      </h1>
+      <p style="color:#6b7280;margin:.35rem 0 0;">Promote active students to the next year/semester or mark graduating batches as Pass Out.</p>
+    </div>
+    <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
+      <i class="fas fa-arrow-left"></i> Back to Members
+    </a>
+  </div>
+
+  <div class="filters-section" style="margin-bottom:1.25rem;">
+    <form method="get" class="filters-grid">
+      <div class="filter-group">
+        <label>Department</label>
+        <select name="department" class="filter-select">
+          <option value="">All Departments</option>
+          {% for d in departments %}
+            <option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Course</label>
+        <select name="course" class="filter-select">
+          <option value="">All Courses</option>
+          {% for c in courses %}
+            <option value="{{ c.pk }}" {% if request.GET.course == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Academic Year</label>
+        <select name="year" class="filter-select">
+          <option value="">All Years</option>
+          {% for y in academic_years %}
+            <option value="{{ y.pk }}" {% if request.GET.year == y.pk|stringformat:"s" %}selected{% endif %}>{{ y.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Semester</label>
+        <select name="semester" class="filter-select">
+          <option value="">All Semesters</option>
+          {% for s in semesters %}
+            <option value="{{ s.pk }}" {% if request.GET.semester == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="filter-actions">
+        <button type="submit" class="btn-filter"><i class="fas fa-filter"></i> Filter</button>
+      </div>
+    </form>
+  </div>
+
+  <form method="post">
+    {% csrf_token %}
+    <div style="background:#fff;border-radius:12px;padding:1.25rem;box-shadow:0 2px 8px rgba(0,0,0,.07);margin-bottom:1.25rem;display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
+      <div>
+        <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">Action</label>
+        <select name="batch_action" id="batchActionSel" class="filter-select">
+          <option value="promote">Promote Year / Semester</option>
+          <option value="passout">Mark Batch Pass Out</option>
+        </select>
+      </div>
+      <div id="promoteTargets" style="display:flex;gap:.75rem;flex-wrap:wrap;">
+        <div>
+          <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">New Academic Year</label>
+          <select name="target_year" class="filter-select">
+            <option value="">— Unchanged —</option>
+            {% for y in academic_years %}<option value="{{ y.pk }}">{{ y.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">New Semester</label>
+          <select name="target_semester" class="filter-select">
+            <option value="">— Unchanged —</option>
+            {% for s in semesters %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <label id="passoutNoDuesWrap" style="display:none;align-items:center;gap:6px;font-size:.88rem;">
+        <input type="checkbox" name="only_no_dues" value="1" checked /> Skip students with pending books/fines
+      </label>
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-check-double"></i> Apply to Selected
+      </button>
+    </div>
+
+    <div class="members-table-container">
+      <div class="members-table-wrapper">
+        <table class="members-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="selectAllStudents" checked /></th>
+              <th>Member ID</th>
+              <th>Name</th>
+              <th>Department / Course</th>
+              <th>Current Year / Sem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in students %}
+            <tr>
+              <td><input type="checkbox" class="stu-chk" name="member_ids" value="{{ s.pk }}" checked /></td>
+              <td><strong>{{ s.member_id }}</strong></td>
+              <td>{{ s.full_name }}</td>
+              <td>{{ s.department.name|default:"—" }} / {{ s.course.name|default:"—" }}</td>
+              <td>{{ s.year.name|default:"—" }} · {{ s.semester.name|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">No active students found for this filter.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+document.getElementById('selectAllStudents')?.addEventListener('change', function () {
+  document.querySelectorAll('.stu-chk').forEach(c => { c.checked = this.checked; });
+});
+document.getElementById('batchActionSel')?.addEventListener('change', function () {
+  const isPassout = this.value === 'passout';
+  document.getElementById('promoteTargets').style.display = isPassout ? 'none' : 'flex';
+  document.getElementById('passoutNoDuesWrap').style.display = isPassout ? 'flex' : 'none';
+});
+</script>
+{% endblock %}

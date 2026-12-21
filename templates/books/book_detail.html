@@ -29,6 +29,9 @@
       <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
         <i class="fas fa-arrow-left"></i> Back to List
       </a>
+      <a href="{% url 'books:book_labels_pdf' book.pk %}" class="btn btn-outline btn-sm">
+        <i class="fas fa-qrcode"></i> Print Labels (QR/Barcode)
+      </a>
       <a href="{% url 'books:book_update' book.pk %}" class="btn btn-primary btn-sm">
         <i class="fas fa-pen"></i> Edit Book
       </a>
@@ -157,6 +160,7 @@
               <th>Copy ID</th>
               <th>Status</th>
               <th>Added On</th>
+              <th>Label</th>
             </tr>
           </thead>
           <tbody>
@@ -176,6 +180,12 @@
                 {% endif %}
               </td>
               <td class="text-muted text-sm">{{ copy.created_at|date:"d M Y" }}</td>
+              <td>
+                <a href="{% url 'books:book_labels_pdf' book.pk %}?copy_id={{ copy.copy_id|urlencode }}"
+                   class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:.75rem;">
+                  <i class="fas fa-barcode"></i> Label
+                </a>
+              </td>
             </tr>
             {% empty %}
             <tr>

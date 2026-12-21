@@ -15,7 +15,7 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Q, Count
+from django.db.models import Avg, Q, Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -47,9 +47,12 @@ from subscriptions.features import (
 from transactions.models import Transaction
 from .forms import ClassroomForm, StudyMaterialForm
 from .models import (
+    BookAcquisitionRequest,
     BookPreBooking,
+    BookReview,
     Classroom,
     ClassroomEnrollment,
+    ClearanceRequest,
     PortalNotification,
     StudyMaterial,
 )
@@ -521,6 +524,8 @@ def _annotate_books_for_portal(library: Library, member: Member, query: str = ""
             dyn_total=Count("copies", distinct=True),
             dyn_available=Count("copies", filter=Q(copies__status=BookCopy.Status.AVAILABLE), distinct=True),
             dyn_borrowed=Count("copies", filter=Q(copies__status=BookCopy.Status.BORROWED), distinct=True),
+            avg_rating=Avg("reviews__rating"),
+            review_count=Count("reviews", distinct=True),
         )
         .order_by("title")
     )
@@ -1261,6 +1266,8 @@ def member_library_catalog(request):
             dyn_total=Count("copies", distinct=True),
             dyn_available=Count("copies", filter=Q(copies__status=BookCopy.Status.AVAILABLE), distinct=True),
             dyn_borrowed=Count("copies", filter=Q(copies__status=BookCopy.Status.BORROWED), distinct=True),
+            avg_rating=Avg("reviews__rating"),
+            review_count=Count("reviews", distinct=True),
         )
         .order_by("title")
     )
@@ -1342,4 +1349,205 @@ def member_prebook_book(request, book_id):
 def member_cancel_prebooking(request, pk):
     return _cancel_prebooking_action(
         request, request.portal_member, request.portal_library, pk, "portal:member_prebookings"
+    )
+
+
+@login_required
+def portal_id_card(request):
+    """Allow logged-in portal Student/Teacher/Member to download their Digital Library ID Card PDF."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return redirect("portal:portal_home")
+    if member.status != "active":
+        messages.error(request, "Your portal account is currently inactive.")
+        return redirect(get_portal_home_url_name(member.role))
+
+    from members.id_card import build_member_id_card_pdf
+
+    pdf_bytes, filename = build_member_id_card_pdf(member, library=library)
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+def portal_clearance(request):
+    """Self-service library clearance status, request submission, and certificate download."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return redirect("portal:portal_home")
+    if member.status != "active":
+        messages.error(request, "Your portal account is currently inactive.")
+        return redirect(get_portal_home_url_name(member.role))
+
+    from members.views import _build_blocking_reasons
+    blocking = _build_blocking_reasons(member, member.owner)
+
+    if request.method == "POST":
+        if ClearanceRequest.objects.filter(
+            library=library, member=member, status=ClearanceRequest.STATUS_PENDING
+        ).exists():
+            messages.info(request, "You already have a pending clearance request.")
+            return redirect("portal:clearance_request")
+
+        reason = (request.POST.get("reason") or ClearanceRequest.REASON_OTHER).strip()
+        valid_reasons = {c[0] for c in ClearanceRequest.REASON_CHOICES}
+        if reason not in valid_reasons:
+            reason = ClearanceRequest.REASON_OTHER
+        notes = (request.POST.get("notes") or "").strip()[:500]
+
+        ClearanceRequest.objects.create(
+            library=library,
+            member=member,
+            reason=reason,
+            notes=notes,
+        )
+        try:
+            from dashboards.models import LibraryNotification
+            from dashboards.services import create_library_notification
+
+            create_library_notification(
+                library=library,
+                title=f"Clearance Request: {member.full_name}",
+                message=f"{member.full_name} ({member.member_id}) requested a Library Clearance Certificate.",
+                notif_type=LibraryNotification.TYPE_GENERAL,
+                member=member,
+                link_url=reverse("members:clearance_check") + f"?member_id={member.member_id}",
+            )
+        except Exception:
+            pass
+        messages.success(request, "Your clearance certificate request has been submitted to the library.")
+        return redirect("portal:clearance_request")
+
+    requests_list = ClearanceRequest.objects.filter(library=library, member=member)
+    has_pending_req = requests_list.filter(status=ClearanceRequest.STATUS_PENDING).exists()
+
+    return render(
+        request,
+        "portal/clearance.html",
+        {
+            **_portal_base_ctx(member, library),
+            "blocking": blocking,
+            "clearance_requests": requests_list,
+            "has_pending_req": has_pending_req,
+            "reason_choices": ClearanceRequest.REASON_CHOICES,
+        },
+    )
+
+
+@login_required
+def portal_clearance_certificate(request):
+    """Download QR-verified Library Clearance Certificate PDF directly from the portal."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return redirect("portal:portal_home")
+    if member.clearance_status != "cleared":
+        messages.warning(request, "Your library clearance has not been approved yet.")
+        return redirect("portal:clearance_request")
+
+    from members.clearance_certificate import build_clearance_pdf, compute_clearance_signature
+
+    sig = compute_clearance_signature(member)
+    verify_url = request.build_absolute_uri(
+        reverse("members:verify_clearance", args=[member.pk, sig])
+    )
+    pdf_bytes, filename = build_clearance_pdf(member, library=library, verify_url=verify_url)
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+def portal_book_reviews(request, book_id):
+    """View and submit ratings/reviews for a book inside the member's library."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return redirect("portal:portal_home")
+    if member.status != "active":
+        messages.error(request, "Your portal account is currently inactive.")
+        return redirect(get_portal_home_url_name(member.role))
+
+    book = get_object_or_404(Book, pk=book_id, owner=library.user)
+
+    if request.method == "POST":
+        try:
+            rating = int(request.POST.get("rating", 5))
+        except (TypeError, ValueError):
+            rating = 5
+        rating = max(1, min(5, rating))
+        review_text = (request.POST.get("review_text") or "").strip()[:1000]
+
+        BookReview.objects.update_or_create(
+            book=book,
+            member=member,
+            defaults={
+                "library": library,
+                "rating": rating,
+                "review_text": review_text,
+            },
+        )
+        messages.success(request, "Your rating and review have been saved.")
+        return redirect("portal:book_reviews", book_id=book.pk)
+
+    reviews = BookReview.objects.filter(library=library, book=book).select_related("member")
+    my_review = reviews.filter(member=member).first()
+    avg_rating = reviews.aggregate(avg=Avg("rating"))["avg"]
+
+    books_back_url = (
+        reverse("portal:student_books")
+        if member.role == "student"
+        else (reverse("portal:teacher_books") if member.role == "teacher" else reverse("portal:member_books"))
+    )
+
+    return render(
+        request,
+        "portal/book_reviews.html",
+        {
+            **_portal_base_ctx(member, library),
+            "book": book,
+            "reviews": reviews,
+            "my_review": my_review,
+            "avg_rating": avg_rating,
+            "books_back_url": books_back_url,
+        },
+    )
+
+
+@login_required
+def portal_book_requests(request):
+    """Submit and track New Book Purchase / Acquisition Requests from the portal."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return redirect("portal:portal_home")
+    if member.status != "active":
+        messages.error(request, "Your portal account is currently inactive.")
+        return redirect(get_portal_home_url_name(member.role))
+
+    if request.method == "POST":
+        title = (request.POST.get("title") or "").strip()
+        author = (request.POST.get("author") or "").strip()
+        isbn = (request.POST.get("isbn") or "").strip()[:20]
+        reason = (request.POST.get("reason") or "").strip()[:500]
+        if not title:
+            messages.error(request, "Book title is required.")
+        else:
+            BookAcquisitionRequest.objects.create(
+                library=library,
+                member=member,
+                title=title[:255],
+                author=author[:255],
+                isbn=isbn,
+                reason=reason,
+            )
+            messages.success(request, f'Requested "{title}" for the library collection.')
+        return redirect("portal:book_requests")
+
+    req_list = BookAcquisitionRequest.objects.filter(library=library, member=member)
+    return render(
+        request,
+        "portal/book_requests.html",
+        {
+            **_portal_base_ctx(member, library),
+            "book_requests": req_list,
+        },
     )

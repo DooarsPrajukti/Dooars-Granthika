@@ -258,5 +258,128 @@ class PortalNotification(models.Model):
         verbose_name = "Portal Notification"
         verbose_name_plural = "Portal Notifications"
 
+
+class ClearanceRequest(models.Model):
+    """Self-service library clearance request submitted by a member from the Portal."""
+
+    REASON_GRADUATION  = "graduation"
+    REASON_RETIREMENT  = "retirement"
+    REASON_TRANSFER    = "transfer"
+    REASON_RESIGNATION = "resignation"
+    REASON_OTHER       = "other"
+
+    REASON_CHOICES = [
+        (REASON_GRADUATION,  "Course Completion / Graduation"),
+        (REASON_RETIREMENT,  "Retirement"),
+        (REASON_TRANSFER,    "Transfer"),
+        (REASON_RESIGNATION, "Resignation"),
+        (REASON_OTHER,       "Other"),
+    ]
+
+    STATUS_PENDING  = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING,  "Pending Review"),
+        (STATUS_APPROVED, "Approved / Cleared"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    library = models.ForeignKey(
+        Library,
+        on_delete=models.CASCADE,
+        related_name="clearance_requests",
+    )
+    member = models.ForeignKey(
+        "members.Member",
+        on_delete=models.CASCADE,
+        related_name="clearance_requests",
+    )
+    reason      = models.CharField(max_length=24, choices=REASON_CHOICES, default=REASON_OTHER)
+    notes       = models.TextField(blank=True)
+    status      = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    admin_note  = models.TextField(blank=True)
+    created_at  = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"ClearanceRequest: {self.member.full_name} ({self.get_status_display()})"
+
+
+class BookReview(models.Model):
+    """Member rating (1-5) and review for a library book."""
+
+    library = models.ForeignKey(
+        Library,
+        on_delete=models.CASCADE,
+        related_name="book_reviews",
+    )
+    book = models.ForeignKey(
+        "books.Book",
+        on_delete=models.CASCADE,
+        related_name="reviews",
+    )
+    member = models.ForeignKey(
+        "members.Member",
+        on_delete=models.CASCADE,
+        related_name="book_reviews",
+    )
+    rating      = models.PositiveSmallIntegerField(default=5)
+    review_text = models.TextField(blank=True)
+    created_at  = models.DateTimeField(auto_now_add=True)
+    updated_at  = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("book", "member")]
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.book.title} — {self.rating}★ by {self.member.full_name}"
+
+
+class BookAcquisitionRequest(models.Model):
+    """New book purchase / suggestion request submitted from Member Portal."""
+
+    STATUS_PENDING  = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_ORDERED  = "ordered"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING,  "Pending Review"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_ORDERED,  "Ordered / Added"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    library = models.ForeignKey(
+        Library,
+        on_delete=models.CASCADE,
+        related_name="acquisition_requests",
+    )
+    member = models.ForeignKey(
+        "members.Member",
+        on_delete=models.CASCADE,
+        related_name="acquisition_requests",
+    )
+    title      = models.CharField(max_length=255)
+    author     = models.CharField(max_length=255, blank=True)
+    isbn       = models.CharField(max_length=20, blank=True)
+    reason     = models.TextField(blank=True)
+    status     = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    admin_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.title} ({self.get_status_display()})"
+
     def __str__(self):
         return f"{self.member.member_id}: {self.title}"

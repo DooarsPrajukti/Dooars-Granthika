@@ -1,0 +1,185 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}{{ audit.title }} — Stock Audit{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}{{ audit.title }}{% endblock %}
+{% block page_subheading %}Scan book copy barcodes/QR codes to verify physical stock.{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/books/books.css' %}" />
+{% endblock %}
+
+{% block content %}
+  <nav class="breadcrumb">
+    <a href="{% url 'accounts:admin_dashboard' %}"><i class="fas fa-home"></i> Dashboard</a>
+    <span class="breadcrumb-sep">›</span>
+    <a href="{% url 'books:stock_audit_list' %}">Stock Audits</a>
+    <span class="breadcrumb-sep">›</span>
+    <span>{{ audit.title }}</span>
+  </nav>
+
+  <div class="books-page-header animate-in">
+    <div class="header-text">
+      <h1><i class="fas fa-barcode"></i> {{ audit.title }}</h1>
+      <p>
+        Verified <strong id="auditVerifiedCount">{{ verified_count }}</strong> of <strong id="auditTotalCount">{{ total_items }}</strong> copies
+        (<span id="auditPct">{{ progress_pct }}%</span>) ·
+        Pending: <strong id="auditPendingCount">{{ pending_count }}</strong> ·
+        Out on Loan: <strong>{{ borrowed_count }}</strong> ·
+        Missing: <strong>{{ missing_count }}</strong>
+      </p>
+    </div>
+    <div class="header-actions">
+      <a href="{% url 'books:stock_audit_export' audit.pk %}" class="btn btn-outline btn-sm">
+        <i class="fas fa-file-csv"></i> Export CSV
+      </a>
+      {% if audit.status != 'completed' %}
+      <form method="post" action="{% url 'books:stock_audit_complete' audit.pk %}" style="display:inline;"
+            onsubmit="return confirm('Complete audit? Unscanned pending copies will be marked Missing.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="fas fa-check-double"></i> Complete Audit
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if audit.status != 'completed' %}
+  <div class="card animate-in" style="margin-bottom:20px;">
+    <div class="card-body">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <input type="text" id="auditScanInput" class="form-control" autofocus
+               placeholder="Scan or enter Book Copy ID (e.g. DGDOOBK0326001) and press Enter…"
+               style="flex:1;min-width:240px;">
+        <select id="auditFindingSelect" class="form-control" style="width:180px;">
+          <option value="present">Present on Shelf</option>
+          <option value="damaged">Damaged</option>
+          <option value="missing">Missing</option>
+        </select>
+        <button type="button" id="auditCamBtn" class="btn btn-outline">
+          <i class="fas fa-qrcode"></i> Camera Scan
+        </button>
+        <button type="button" id="auditVerifyBtn" class="btn btn-primary">
+          <i class="fas fa-check"></i> Verify
+        </button>
+      </div>
+      <div id="auditScanFeedback" style="margin-top:8px;font-size:.875rem;min-height:1.25rem;"></div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card animate-in">
+    <div class="card-header">
+      <span class="card-title"><i class="fas fa-list"></i> Copies in Audit</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="{% url 'books:stock_audit_detail' audit.pk %}" class="btn btn-sm {% if not finding_filter %}btn-primary{% else %}btn-ghost{% endif %}">All</a>
+        <a href="?finding=pending" class="btn btn-sm {% if finding_filter == 'pending' %}btn-primary{% else %}btn-ghost{% endif %}">Pending</a>
+        <a href="?finding=present" class="btn btn-sm {% if finding_filter == 'present' %}btn-primary{% else %}btn-ghost{% endif %}">Present</a>
+        <a href="?finding=borrowed_expected" class="btn btn-sm {% if finding_filter == 'borrowed_expected' %}btn-primary{% else %}btn-ghost{% endif %}">On Loan</a>
+        <a href="?finding=missing" class="btn btn-sm {% if finding_filter == 'missing' %}btn-primary{% else %}btn-ghost{% endif %}">Missing</a>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="books-table-wrap">
+        <table class="books-table">
+          <thead>
+            <tr>
+              <th>Copy ID</th>
+              <th>Book Title</th>
+              <th>Shelf</th>
+              <th>Expected</th>
+              <th>Audit Finding</th>
+              <th>Verified At</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for it in items %}
+            <tr data-copy-id="{{ it.book_copy.copy_id }}">
+              <td style="font-family:monospace;font-size:.82rem;"><strong>{{ it.book_copy.copy_id }}</strong></td>
+              <td>{{ it.book_copy.book.title }}</td>
+              <td class="text-sm text-muted">{{ it.book_copy.book.shelf_location|default:"—" }}</td>
+              <td class="text-sm">{{ it.expected_status }}</td>
+              <td class="finding-cell">
+                {% if it.finding == 'present' %}
+                  <span class="badge badge-available">Present on Shelf</span>
+                {% elif it.finding == 'borrowed_expected' %}
+                  <span class="badge badge-low-stock">Out on Loan</span>
+                {% elif it.finding == 'missing' or it.finding == 'damaged' %}
+                  <span class="badge badge-out-stock">{{ it.get_finding_display }}</span>
+                {% else %}
+                  <span class="badge" style="background:#e2e8f0;color:#334155;">Pending</span>
+                {% endif %}
+              </td>
+              <td class="text-sm text-muted verified-at-cell">{{ it.verified_at|date:"d M Y, H:i"|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No copies match this filter.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/core/qr_scanner.js' %}"></script>
+<script>
+(function () {
+  const input = document.getElementById('auditScanInput');
+  const findingSel = document.getElementById('auditFindingSelect');
+  const verifyBtn = document.getElementById('auditVerifyBtn');
+  const camBtn = document.getElementById('auditCamBtn');
+  const fb = document.getElementById('auditScanFeedback');
+  const scanUrl = "{% url 'books:stock_audit_scan' audit.pk %}";
+  const csrf = "{{ csrf_token }}";
+
+  async function scanCopy(code) {
+    const c = (code || '').trim();
+    if (!c) return;
+    if (fb) { fb.style.color = '#475569'; fb.textContent = `Checking ${c}…`; }
+    try {
+      const r = await fetch(scanUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({ copy_id: c, finding: findingSel ? findingSel.value : 'present' }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data.success) {
+        if (fb) { fb.style.color = '#dc2626'; fb.textContent = data.message || 'Verification failed.'; }
+        return;
+      }
+      if (fb) { fb.style.color = '#059669'; fb.textContent = data.message; }
+      const vc = document.getElementById('auditVerifiedCount');
+      const pc = document.getElementById('auditPendingCount');
+      const pct = document.getElementById('auditPct');
+      if (vc) vc.textContent = data.verified;
+      if (pc) pc.textContent = data.pending;
+      if (pct) pct.textContent = `${data.progress_pct}%`;
+
+      const row = document.querySelector(`tr[data-copy-id="${CSS.escape(data.copy_id)}"]`);
+      if (row) {
+        const fc = row.querySelector('.finding-cell');
+        if (fc) fc.innerHTML = `<span class="badge badge-available">${data.finding}</span>`;
+      }
+      if (input) { input.value = ''; input.focus(); }
+    } catch (_e) {
+      if (fb) { fb.style.color = '#dc2626'; fb.textContent = 'Network error.'; }
+    }
+  }
+
+  verifyBtn?.addEventListener('click', () => scanCopy(input?.value));
+  input?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); scanCopy(input.value); } });
+  camBtn?.addEventListener('click', () => {
+    window.openBarcodeCameraScanner?.({
+      title: 'Scan Book Copy for Audit',
+      onDetected: code => scanCopy(code),
+    });
+  });
+})();
+</script>
+{% endblock %}

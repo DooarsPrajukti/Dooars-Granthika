@@ -821,6 +821,35 @@ def teacher_add_leave(request, pk):
     return redirect(next_url)
 
 
+def _resolve_clearance_requests(member, owner) -> None:
+    """Mark any pending portal ClearanceRequests for *member* approved & notify."""
+    try:
+        from portal.models import ClearanceRequest, PortalNotification
+        from portal.services import create_portal_notification
+
+        library = getattr(owner, "library", None)
+        if library is None:
+            return
+        pending_qs = ClearanceRequest.objects.filter(
+            library=library, member=member, status=ClearanceRequest.STATUS_PENDING
+        )
+        if pending_qs.exists():
+            pending_qs.update(
+                status=ClearanceRequest.STATUS_APPROVED,
+                resolved_at=timezone.now(),
+            )
+        create_portal_notification(
+            library=library,
+            member=member,
+            title="Library Clearance Certificate Issued",
+            message="All library obligations are cleared. Your Library Clearance Certificate is ready for download.",
+            notif_type=PortalNotification.TYPE_GENERAL,
+            link_url="/portal/clearance/",
+        )
+    except Exception:
+        pass
+
+
 @login_required
 def member_mark_cleared(request, pk):
     """
@@ -841,6 +870,7 @@ def member_mark_cleared(request, pk):
         member.clearance_date   = timezone.now()
         member.cleared_by       = request.user
         member.save()
+        _resolve_clearance_requests(member, request.user)
         msg = f"{member.full_name} has been marked as cleared."
         if json_resp:
             return JsonResponse({"success": True, "message": msg})
@@ -1090,13 +1120,27 @@ def pending_clearance(request):
     total_count = len(pending_members)
     page_obj    = _paginate(pending_members, request)
 
+    clearance_requests = []
+    try:
+        from portal.models import ClearanceRequest
+        lib = getattr(request.user, "library", None)
+        if lib is not None:
+            clearance_requests = list(
+                ClearanceRequest.objects.filter(
+                    library=lib, status=ClearanceRequest.STATUS_PENDING
+                ).select_related("member", "member__department")[:25]
+            )
+    except Exception:
+        pass
+
     context = {
         **_owner_ctx(request),
-        "members":      page_obj,
-        "page_obj":     page_obj,
-        "is_paginated": page_obj.has_other_pages(),
-        "total_count":  total_count,
-        "stats":        stats,
+        "members":            page_obj,
+        "page_obj":           page_obj,
+        "is_paginated":       page_obj.has_other_pages(),
+        "total_count":        total_count,
+        "stats":              stats,
+        "clearance_requests": clearance_requests,
     }
     return render(request, "members/pending_clearance.html", context)
 
@@ -1120,8 +1164,13 @@ def clearance_certificate(request, pk):
         pass
 
     try:
-        from .clearance_certificate import build_clearance_pdf
-        pdf_bytes, filename = build_clearance_pdf(member, library)
+        from django.urls import reverse as _reverse
+        from .clearance_certificate import build_clearance_pdf, compute_clearance_signature
+        sig = compute_clearance_signature(member)
+        verify_url = request.build_absolute_uri(
+            _reverse("members:verify_clearance", args=[member.pk, sig])
+        )
+        pdf_bytes, filename = build_clearance_pdf(member, library, verify_url=verify_url)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
@@ -1152,6 +1201,29 @@ def clearance_certificate(request, pk):
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect("members:member_detail", pk=pk)
+
+
+def verify_clearance(request, pk, sig):
+    """Public QR verification endpoint for Library Clearance Certificates."""
+    from .clearance_certificate import _cert_number, verify_clearance_signature
+
+    member = Member.objects.select_related("department", "cleared_by", "owner__library").filter(pk=pk).first()
+    is_valid = bool(member and verify_clearance_signature(member, sig))
+    library = getattr(member.owner, "library", None) if member else None
+    inst_name = getattr(library, "library_name", None) or "Library"
+    cert_no = _cert_number(member.member_id, inst_name, member.role) if is_valid else ""
+    cleared_by_name = (
+        (member.cleared_by.get_full_name() or member.cleared_by.username)
+        if (is_valid and member.cleared_by)
+        else "System"
+    )
+    return render(request, "members/verify_clearance.html", {
+        "is_valid": is_valid,
+        "member": member,
+        "institution_name": inst_name,
+        "cert_no": cert_no,
+        "cleared_by_name": cleared_by_name,
+    })
 
 
 @login_required
@@ -1257,6 +1329,7 @@ def issue_clearance(request, pk):
         action_note = "moved to Passout"
 
     member.save()
+    _resolve_clearance_requests(member, request.user)
     try:
         from portal.services import sync_member_portal_status
         sync_member_portal_status(member)
@@ -1352,6 +1425,257 @@ def _build_blocking_reasons(member, owner):
         "unpaid_fine":   unpaid_fine,
         "source":        "legacy",
     }
+
+
+@login_required
+def member_id_card(request, pk):
+    """Download printable Digital Library ID Card PDF (with QR + Barcode) for a member."""
+    from .id_card import build_member_id_card_pdf
+
+    member = get_object_or_404(
+        Member.objects.select_related("department", "course"),
+        pk=pk,
+        owner=request.user,
+    )
+    library = getattr(request.user, "library", None)
+    pdf_bytes, filename = build_member_id_card_pdf(member, library=library)
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@login_required
+def member_import_bulk(request):
+    """Bulk import members from Excel/CSV with 2-step preview & quota enforcement."""
+    import io
+    from datetime import datetime as _dt
+    from .forms import MemberImportForm, parse_member_import_rows
+
+    institute_type = _get_institute_type(request.user)
+    default_role = "student" if institute_type == "Institution" else "general"
+
+    if request.method == "POST":
+        step = request.POST.get("step", "upload")
+        if step == "upload":
+            form = MemberImportForm(request.POST, request.FILES)
+            if form.is_valid():
+                rows = parse_member_import_rows(
+                    form.cleaned_data["import_file"],
+                    request.user,
+                    default_role=default_role,
+                )
+                if not rows:
+                    messages.error(request, "No member rows found in the uploaded file.")
+                else:
+                    request.session["member_import_preview"] = rows
+                    return render(request, "members/member_import.html", {
+                        "step": "preview",
+                        "rows": rows,
+                        "new_count": sum(1 for r in rows if r["status"] == "new"),
+                        "dup_count": sum(1 for r in rows if r["status"] == "duplicate"),
+                        "err_count": sum(1 for r in rows if r["status"] == "error"),
+                        "form": MemberImportForm(),
+                    })
+            return render(request, "members/member_import.html", {"step": "upload", "form": form})
+
+        if step == "confirm":
+            rows = request.session.pop("member_import_preview", [])
+            if not rows:
+                messages.error(request, "Import session expired. Please upload the file again.")
+                return redirect("members:member_import_bulk")
+
+            selected = set(request.POST.getlist("selected_rows"))
+            library = getattr(request.user, "library", None)
+            from subscriptions.features import check_library_quota
+
+            created = skipped = 0
+            for r in rows:
+                if str(r["row"]) not in selected or r["status"] != "new":
+                    skipped += 1
+                    continue
+                ok_quota, err_quota = check_library_quota(library, "members", 1)
+                if not ok_quota:
+                    messages.warning(request, err_quota)
+                    break
+
+                d = r["data"]
+                role = d["role"] if institute_type == "Institution" else "general"
+                dept = Department.objects.get_or_create(owner=request.user, name=d["department"])[0] if d["department"] else None
+                course = Course.objects.get_or_create(owner=request.user, name=d["course"])[0] if d["course"] else None
+                yr = AcademicYear.objects.get_or_create(owner=request.user, name=d["year"])[0] if d["year"] else None
+                sem = Semester.objects.get_or_create(owner=request.user, name=d["semester"])[0] if d["semester"] else None
+
+                member = Member.objects.create(
+                    owner=request.user,
+                    role=role,
+                    first_name=d["first_name"],
+                    last_name=d["last_name"],
+                    email=d["email"],
+                    phone=d["phone"],
+                    date_of_birth=_dt.strptime(d["date_of_birth"], "%Y-%m-%d").date(),
+                    gender=d["gender"],
+                    department=dept,
+                    course=course,
+                    year=yr,
+                    semester=sem,
+                    roll_number=d["roll_number"] or None,
+                    admission_year=d["admission_year"],
+                    address=d["address"] or None,
+                    status="active",
+                )
+                try:
+                    from portal.services import provision_portal_account
+                    provision_portal_account(member, library=library, send_email=False, request=request)
+                except Exception:
+                    pass
+                created += 1
+
+            messages.success(request, f"Bulk import complete: {created} member(s) added, {skipped} skipped.")
+            return redirect("members:members_list")
+
+    return render(request, "members/member_import.html", {"step": "upload", "form": MemberImportForm()})
+
+
+@login_required
+def download_member_import_template(request):
+    """Download sample Excel (.xlsx) template for bulk member import."""
+    import io
+    try:
+        import openpyxl
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        messages.error(request, "openpyxl is not installed.")
+        return redirect("members:member_import_bulk")
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Members"
+    headers = [
+        "First Name", "Last Name", "Email", "Phone", "Date of Birth",
+        "Gender", "Role", "Department", "Course", "Academic Year",
+        "Semester", "Roll Number", "Admission Year", "Address",
+    ]
+    ws.append(headers)
+    fill = PatternFill("solid", fgColor="1E3A5F")
+    font = Font(color="FFFFFF", bold=True, size=10)
+    for ci, h in enumerate(headers, 1):
+        c = ws.cell(row=1, column=ci)
+        c.fill = fill
+        c.font = font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        ws.column_dimensions[get_column_letter(ci)].width = max(16, len(h) + 4)
+
+    ws.append([
+        "Required", "Required", "Required (unique)", "10-digit mobile",
+        "YYYY-MM-DD", "M / F / O", "student / teacher / general",
+        "e.g. Computer Science", "e.g. B.Tech", "e.g. 1st Year",
+        "e.g. Semester 1", "Optional", "e.g. 2025", "Optional",
+    ])
+    ws.append([
+        "Aarav", "Roy", "aarav.roy@example.com", "9876543210",
+        "2005-04-12", "M", "student", "Computer Science", "B.Tech",
+        "1st Year", "Semester 1", "CS2025001", 2025, "Alipurduar, WB",
+    ])
+    ws.freeze_panes = "A3"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    resp = HttpResponse(
+        buf.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="member_import_template.xlsx"'
+    return resp
+
+
+@login_required
+def member_batch_promote(request):
+    """Batch promote students to next Academic Year/Semester or mark batch Pass Out."""
+    qs = Member.objects.filter(
+        owner=request.user,
+        role="student",
+        status="active",
+    ).select_related("department", "course", "year", "semester").order_by("first_name", "last_name")
+
+    dept_id = _safe_int(request.GET.get("department"))
+    course_id = _safe_int(request.GET.get("course"))
+    year_id = _safe_int(request.GET.get("year"))
+    sem_id = _safe_int(request.GET.get("semester"))
+    adm_yr = _safe_int(request.GET.get("admission_year"))
+
+    if dept_id:
+        qs = qs.filter(department_id=dept_id)
+    if course_id:
+        qs = qs.filter(course_id=course_id)
+    if year_id:
+        qs = qs.filter(year_id=year_id)
+    if sem_id:
+        qs = qs.filter(semester_id=sem_id)
+    if adm_yr:
+        qs = qs.filter(admission_year=adm_yr)
+
+    if request.method == "POST":
+        action = (request.POST.get("batch_action") or "").strip()
+        member_pks = [_safe_int(p) for p in request.POST.getlist("member_ids")]
+        member_pks = [p for p in member_pks if p]
+        targets = Member.objects.filter(owner=request.user, role="student", pk__in=member_pks)
+
+        if not targets.exists():
+            messages.error(request, "Please select at least one student.")
+            return redirect("members:member_batch_promote")
+
+        if action == "promote":
+            to_year_id = _safe_int(request.POST.get("target_year"))
+            to_sem_id = _safe_int(request.POST.get("target_semester"))
+            to_year = AcademicYear.objects.filter(pk=to_year_id, owner=request.user).first() if to_year_id else None
+            to_sem = Semester.objects.filter(pk=to_sem_id, owner=request.user).first() if to_sem_id else None
+            if not to_year and not to_sem:
+                messages.error(request, "Select a target Academic Year or Semester to promote to.")
+                return redirect("members:member_batch_promote")
+
+            updated = 0
+            for m in targets:
+                if to_year:
+                    m.year = to_year
+                if to_sem:
+                    m.semester = to_sem
+                m.save()
+                updated += 1
+            messages.success(request, f"Promoted {updated} student(s) successfully.")
+            return redirect("members:member_batch_promote")
+
+        if action == "passout":
+            require_cleared = request.POST.get("only_no_dues") == "1"
+            moved = blocked = 0
+            now = timezone.now()
+            for m in targets:
+                if require_cleared and _build_blocking_reasons(m, request.user)["has_blocking"]:
+                    blocked += 1
+                    continue
+                m.status = "passout"
+                if m.clearance_status != "cleared" and not _build_blocking_reasons(m, request.user)["has_blocking"]:
+                    m.clearance_status = "cleared"
+                    m.clearance_date = now
+                    m.cleared_by = request.user
+                m.save()
+                try:
+                    from portal.services import sync_member_portal_status
+                    sync_member_portal_status(m)
+                except Exception:
+                    pass
+                moved += 1
+            msg = f"Marked {moved} student(s) as Pass Out."
+            if blocked:
+                msg += f" {blocked} skipped due to pending books or fines."
+            messages.success(request, msg)
+            return redirect("members:members_passout")
+
+    return render(request, "members/member_batch_promote.html", {
+        **_owner_ctx(request),
+        "students": qs[:200],
+    })
 
 
 # ──────────────────────────────────────────────────────────────────────────────

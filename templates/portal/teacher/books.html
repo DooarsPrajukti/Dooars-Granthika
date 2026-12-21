@@ -49,7 +49,12 @@
         <tr>
           <td>
             <strong>{{ b.title }}</strong>
-            <br><small style="color:#64748b;">{{ b.author }}{% if b.isbn %} · ISBN {{ b.isbn }}{% endif %}</small>
+            <br><small style="color:#64748b;">
+              {{ b.author }}{% if b.isbn %} · ISBN {{ b.isbn }}{% endif %}
+              · <a href="{% url 'portal:book_reviews' b.pk %}" style="color:#2563eb;text-decoration:none;font-weight:600;">
+                ★ {% if b.avg_rating %}{{ b.avg_rating|floatformat:1 }} ({{ b.review_count }}){% else %}Review{% endif %}
+              </a>
+            </small>
           </td>
           <td>{{ b.category.name|default:"—" }}</td>
           <td>

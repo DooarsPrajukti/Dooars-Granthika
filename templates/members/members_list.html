@@ -32,6 +32,14 @@
     <a href="{% url 'members:member_add' %}" class="action-btn secondary">
       <i class="fas fa-user-plus"></i> Add New Member
     </a>
+    <a href="{% url 'members:member_import_bulk' %}" class="action-btn secondary">
+      <i class="fas fa-file-import"></i> Bulk Import
+    </a>
+    {% if institute_type == "Institution" %}
+    <a href="{% url 'members:member_batch_promote' %}" class="action-btn secondary">
+      <i class="fas fa-level-up-alt"></i> Batch Promote / Pass Out
+    </a>
+    {% endif %}
     <a href="{% url 'members:members_active' %}" class="action-btn secondary">
       <i class="fas fa-user-check"></i> Active Members
     </a>

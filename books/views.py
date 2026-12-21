@@ -932,3 +932,599 @@ def download_import_template(request):
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp["Content-Disposition"] = 'attachment; filename="book_import_template.xlsx"'
     return resp
+
+
+# ─────────────────────────────────────────────────────────────
+# Barcode & QR Code Labels PDF
+# ─────────────────────────────────────────────────────────────
+
+@_library_admin_required
+def book_labels_pdf(request, pk):
+    """Download printable A4 Barcode + QR sticker labels for a book's physical copies."""
+    from .label_generator import build_book_labels_pdf
+
+    book = get_object_or_404(_user_books(request.user), pk=pk)
+    copies = book.copies.select_related("book").order_by("copy_number", "copy_id")
+    copy_id = (request.GET.get("copy_id") or "").strip()
+    if copy_id:
+        copies = copies.filter(copy_id=copy_id)
+
+    library = getattr(request.user, "library", None)
+    lib_name = getattr(library, "library_name", None) or "Dooars Granthika"
+
+    try:
+        pdf_bytes, filename = build_book_labels_pdf(
+            copies,
+            library_name=lib_name,
+            filename_hint=f"book_{book.pk}_{copy_id}" if copy_id else f"book_{book.pk}",
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("books:book_detail", pk=pk)
+
+    resp = HttpResponse(pdf_bytes, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+# ─────────────────────────────────────────────────────────────
+# Annual Stock Verification / Shelf Audit
+# ─────────────────────────────────────────────────────────────
+
+@_library_admin_required
+def stock_audit_list(request):
+    from .models import StockAudit, StockAuditItem
+
+    if request.method == "POST":
+        title = (request.POST.get("title") or "").strip() or f"Stock Audit — {date.today():%d %b %Y}"
+        shelf = (request.POST.get("shelf_filter") or "").strip()
+        cat_id = (request.POST.get("category_id") or "").strip()
+        notes = (request.POST.get("notes") or "").strip()
+
+        cat = Category.objects.filter(pk=cat_id, owner=request.user).first() if cat_id.isdigit() else None
+
+        copies_qs = BookCopy.objects.filter(book__owner=request.user).select_related("book")
+        if shelf:
+            copies_qs = copies_qs.filter(book__shelf_location__icontains=shelf)
+        if cat:
+            copies_qs = copies_qs.filter(book__category=cat)
+
+        copies = list(copies_qs)
+        if not copies:
+            messages.error(request, "No physical book copies match the selected audit scope.")
+            return redirect("books:stock_audit_list")
+
+        with transaction.atomic():
+            audit = StockAudit.objects.create(
+                owner=request.user,
+                title=title,
+                shelf_filter=shelf,
+                category=cat,
+                notes=notes,
+            )
+            items = []
+            for cp in copies:
+                is_borrowed = cp.status == BookCopy.Status.BORROWED
+                items.append(StockAuditItem(
+                    audit=audit,
+                    book_copy=cp,
+                    expected_status=cp.status,
+                    verified=is_borrowed,
+                    finding=(
+                        StockAuditItem.FINDING_BORROWED_OK
+                        if is_borrowed else StockAuditItem.FINDING_PENDING
+                    ),
+                ))
+            StockAuditItem.objects.bulk_create(items)
+
+        messages.success(request, f'Started "{audit.title}" with {len(items)} book copies.')
+        return redirect("books:stock_audit_detail", pk=audit.pk)
+
+    audits = StockAudit.objects.filter(owner=request.user).select_related("category")
+    return render(request, "books/stock_audit_list.html", {
+        "audits": audits,
+        "categories": _user_categories(request.user),
+    })
+
+
+@_library_admin_required
+def stock_audit_detail(request, pk):
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit.objects.select_related("category"), pk=pk, owner=request.user)
+    items_qs = audit.items.select_related("book_copy", "book_copy__book", "book_copy__book__category")
+
+    finding_filter = (request.GET.get("finding") or "").strip()
+    if finding_filter:
+        items_qs = items_qs.filter(finding=finding_filter)
+
+    total = audit.items.count()
+    verified = audit.items.filter(verified=True).count()
+    pending = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).count()
+    missing = audit.items.filter(finding=StockAuditItem.FINDING_MISSING).count()
+    borrowed = audit.items.filter(finding=StockAuditItem.FINDING_BORROWED_OK).count()
+    pct = round((verified / total) * 100) if total else 0
+
+    paginator = Paginator(items_qs, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
+    return render(request, "books/stock_audit_detail.html", {
+        "audit": audit,
+        "items": page_obj,
+        "page_obj": page_obj,
+        "total_items": total,
+        "verified_count": verified,
+        "pending_count": pending,
+        "missing_count": missing,
+        "borrowed_count": borrowed,
+        "progress_pct": pct,
+        "finding_filter": finding_filter,
+    })
+
+
+@_library_admin_required
+@require_POST
+def stock_audit_scan(request, pk):
+    import json
+    from django.http import JsonResponse
+    from django.utils import timezone
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    if audit.status == StockAudit.STATUS_COMPLETED:
+        return JsonResponse({"success": False, "message": "This audit is already completed."}, status=400)
+
+    copy_id = ""
+    finding = StockAuditItem.FINDING_PRESENT
+    remarks = ""
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+        copy_id = (body.get("copy_id") or "").strip()
+        finding = (body.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
+        remarks = (body.get("remarks") or "").strip()
+    except (ValueError, UnicodeDecodeError):
+        copy_id = (request.POST.get("copy_id") or "").strip()
+        finding = (request.POST.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
+        remarks = (request.POST.get("remarks") or "").strip()
+
+    if not copy_id:
+        return JsonResponse({"success": False, "message": "Enter or scan a Copy ID."}, status=400)
+
+    if finding not in (StockAuditItem.FINDING_PRESENT, StockAuditItem.FINDING_DAMAGED, StockAuditItem.FINDING_MISSING):
+        finding = StockAuditItem.FINDING_PRESENT
+
+    item = (
+        audit.items
+        .select_related("book_copy", "book_copy__book")
+        .filter(book_copy__copy_id__iexact=copy_id)
+        .first()
+    )
+    if not item:
+        return JsonResponse({
+            "success": False,
+            "message": f"Copy '{copy_id}' is not part of this audit scope.",
+        }, status=404)
+
+    item.verified = finding != StockAuditItem.FINDING_MISSING
+    item.verified_at = timezone.now()
+    item.finding = finding
+    if remarks:
+        item.remarks = remarks[:255]
+    item.save(update_fields=["verified", "verified_at", "finding", "remarks"])
+
+    total = audit.items.count()
+    verified = audit.items.filter(verified=True).count()
+    pending = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).count()
+
+    return JsonResponse({
+        "success": True,
+        "message": f"Verified {item.book_copy.copy_id} — {item.book_copy.book.title}",
+        "copy_id": item.book_copy.copy_id,
+        "finding": item.get_finding_display(),
+        "total": total,
+        "verified": verified,
+        "pending": pending,
+        "progress_pct": round((verified / total) * 100) if total else 0,
+    })
+
+
+@_library_admin_required
+@require_POST
+def stock_audit_complete(request, pk):
+    from django.utils import timezone
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    if audit.status == StockAudit.STATUS_COMPLETED:
+        messages.info(request, "This stock audit is already completed.")
+        return redirect("books:stock_audit_detail", pk=pk)
+
+    with transaction.atomic():
+        unscanned = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).update(
+            finding=StockAuditItem.FINDING_MISSING,
+            verified=False,
+        )
+        audit.status = StockAudit.STATUS_COMPLETED
+        audit.completed_at = timezone.now()
+        audit.save(update_fields=["status", "completed_at"])
+
+    messages.success(
+        request,
+        f'Audit "{audit.title}" completed. {unscanned} unverified cop{"y" if unscanned == 1 else "ies"} marked Missing.',
+    )
+    return redirect("books:stock_audit_detail", pk=pk)
+
+
+@_library_admin_required
+def stock_audit_export(request, pk):
+    import csv
+    from core.security import safe_spreadsheet_cell, sanitize_filename
+    from .models import StockAudit
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    items = audit.items.select_related("book_copy", "book_copy__book")
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Copy ID", "Book Title", "Author", "ISBN", "Shelf Location", "Expected Status", "Finding", "Verified", "Verified At", "Remarks"])
+    for it in items:
+        b = it.book_copy.book
+        writer.writerow([
+            safe_spreadsheet_cell(it.book_copy.copy_id),
+            safe_spreadsheet_cell(b.title),
+            safe_spreadsheet_cell(b.author),
+            safe_spreadsheet_cell(b.isbn),
+            safe_spreadsheet_cell(b.shelf_location),
+            safe_spreadsheet_cell(it.expected_status),
+            safe_spreadsheet_cell(it.get_finding_display()),
+            "Yes" if it.verified else "No",
+            it.verified_at.strftime("%Y-%m-%d %H:%M") if it.verified_at else "",
+            safe_spreadsheet_cell(it.remarks),
+        ])
+
+    filename = sanitize_filename(f"stock_audit_{audit.pk}.csv", default="stock_audit.csv")
+    resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+@_library_admin_required
+def acquisition_requests(request):
+    """Admin view to manage BookAcquisitionRequests submitted via member portals."""
+    from portal.models import BookAcquisitionRequest, PortalNotification
+    from portal.services import create_portal_notification
+
+    library = request.user.library
+    if request.method == "POST":
+        req_id = request.POST.get("request_id")
+        new_status = (request.POST.get("status") or "").strip()
+        admin_note = (request.POST.get("admin_note") or "").strip()[:500]
+        valid_statuses = {c[0] for c in BookAcquisitionRequest.STATUS_CHOICES}
+
+        req_obj = get_object_or_404(BookAcquisitionRequest, pk=req_id, library=library)
+        if new_status in valid_statuses:
+            req_obj.status = new_status
+            req_obj.admin_note = admin_note
+            req_obj.save(update_fields=["status", "admin_note", "updated_at"])
+            try:
+                create_portal_notification(
+                    library=library,
+                    member=req_obj.member,
+                    title=f"Book Request Updated: {req_obj.title}",
+                    message=f'Your request for "{req_obj.title}" is now: {req_obj.get_status_display()}.'
+                            + (f" Note: {admin_note}" if admin_note else ""),
+                    notif_type=PortalNotification.TYPE_GENERAL,
+                    link_url="/portal/book-requests/",
+                )
+            except Exception:
+                pass
+            messages.success(request, f'Updated request for "{req_obj.title}".')
+        return redirect("books:acquisition_requests")
+
+    req_qs = BookAcquisitionRequest.objects.filter(library=library).select_related("member")
+    status_filter = (request.GET.get("status") or "").strip()
+    if status_filter:
+        req_qs = req_qs.filter(status=status_filter)
+
+    return render(request, "books/acquisition_requests.html", {
+        "book_requests": req_qs,
+        "status_filter": status_filter,
+        "status_choices": BookAcquisitionRequest.STATUS_CHOICES,
+    })
+
+
+@_library_admin_required
+def catalogue_labels_pdf(request):
+    """Download printable A4 Barcode + QR sticker labels for filtered books."""
+    from .label_generator import build_book_labels_pdf
+
+    qs = _filter_books(_user_books(request.user), request)
+    copies = (
+        BookCopy.objects
+        .filter(book__in=qs)
+        .select_related("book")
+        .order_by("book__title", "copy_number", "copy_id")[:210]
+    )
+
+    library = getattr(request.user, "library", None)
+    lib_name = getattr(library, "library_name", None) or "Dooars Granthika"
+
+    try:
+        pdf_bytes, filename = build_book_labels_pdf(
+            copies,
+            library_name=lib_name,
+            filename_hint="catalogue",
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("books:book_list")
+
+    resp = HttpResponse(pdf_bytes, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+# ─────────────────────────────────────────────────────────────
+# Annual Stock Verification / Shelf Audit
+# ─────────────────────────────────────────────────────────────
+
+@_library_admin_required
+def stock_audit_list(request):
+    from .models import StockAudit, StockAuditItem
+
+    if request.method == "POST":
+        title = (request.POST.get("title") or "").strip() or f"Stock Audit — {date.today():%d %b %Y}"
+        shelf = (request.POST.get("shelf_filter") or "").strip()
+        cat_id = (request.POST.get("category_id") or "").strip()
+        notes = (request.POST.get("notes") or "").strip()
+
+        cat = Category.objects.filter(pk=cat_id, owner=request.user).first() if cat_id.isdigit() else None
+
+        copies_qs = BookCopy.objects.filter(book__owner=request.user).select_related("book")
+        if shelf:
+            copies_qs = copies_qs.filter(book__shelf_location__icontains=shelf)
+        if cat:
+            copies_qs = copies_qs.filter(book__category=cat)
+
+        copies = list(copies_qs)
+        if not copies:
+            messages.error(request, "No physical book copies match the selected audit scope.")
+            return redirect("books:stock_audit_list")
+
+        with transaction.atomic():
+            audit = StockAudit.objects.create(
+                owner=request.user,
+                title=title,
+                shelf_filter=shelf,
+                category=cat,
+                notes=notes,
+            )
+            items = []
+            for cp in copies:
+                is_borrowed = cp.status == BookCopy.Status.BORROWED
+                items.append(StockAuditItem(
+                    audit=audit,
+                    book_copy=cp,
+                    expected_status=cp.status,
+                    verified=is_borrowed,
+                    finding=(
+                        StockAuditItem.FINDING_BORROWED_OK
+                        if is_borrowed else StockAuditItem.FINDING_PENDING
+                    ),
+                ))
+            StockAuditItem.objects.bulk_create(items)
+
+        messages.success(request, f'Started "{audit.title}" with {len(items)} book copies.')
+        return redirect("books:stock_audit_detail", pk=audit.pk)
+
+    audits = StockAudit.objects.filter(owner=request.user).select_related("category")
+    return render(request, "books/stock_audit_list.html", {
+        "audits": audits,
+        "categories": _user_categories(request.user),
+    })
+
+
+@_library_admin_required
+def stock_audit_detail(request, pk):
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit.objects.select_related("category"), pk=pk, owner=request.user)
+    items_qs = audit.items.select_related("book_copy", "book_copy__book", "book_copy__book__category")
+
+    finding_filter = (request.GET.get("finding") or "").strip()
+    if finding_filter:
+        items_qs = items_qs.filter(finding=finding_filter)
+
+    total = audit.items.count()
+    verified = audit.items.filter(verified=True).count()
+    pending = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).count()
+    missing = audit.items.filter(finding=StockAuditItem.FINDING_MISSING).count()
+    borrowed = audit.items.filter(finding=StockAuditItem.FINDING_BORROWED_OK).count()
+    pct = round((verified / total) * 100) if total else 0
+
+    paginator = Paginator(items_qs, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
+    return render(request, "books/stock_audit_detail.html", {
+        "audit": audit,
+        "items": page_obj,
+        "page_obj": page_obj,
+        "total_items": total,
+        "verified_count": verified,
+        "pending_count": pending,
+        "missing_count": missing,
+        "borrowed_count": borrowed,
+        "progress_pct": pct,
+        "finding_filter": finding_filter,
+    })
+
+
+@_library_admin_required
+@require_POST
+def stock_audit_scan(request, pk):
+    import json
+    from django.http import JsonResponse
+    from django.utils import timezone
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    if audit.status == StockAudit.STATUS_COMPLETED:
+        return JsonResponse({"success": False, "message": "This audit is already completed."}, status=400)
+
+    copy_id = ""
+    finding = StockAuditItem.FINDING_PRESENT
+    remarks = ""
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+        copy_id = (body.get("copy_id") or "").strip()
+        finding = (body.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
+        remarks = (body.get("remarks") or "").strip()
+    except (ValueError, UnicodeDecodeError):
+        copy_id = (request.POST.get("copy_id") or "").strip()
+        finding = (request.POST.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
+        remarks = (request.POST.get("remarks") or "").strip()
+
+    if not copy_id:
+        return JsonResponse({"success": False, "message": "Enter or scan a Copy ID."}, status=400)
+
+    if finding not in (StockAuditItem.FINDING_PRESENT, StockAuditItem.FINDING_DAMAGED, StockAuditItem.FINDING_MISSING):
+        finding = StockAuditItem.FINDING_PRESENT
+
+    item = (
+        audit.items
+        .select_related("book_copy", "book_copy__book")
+        .filter(book_copy__copy_id__iexact=copy_id)
+        .first()
+    )
+    if not item:
+        return JsonResponse({
+            "success": False,
+            "message": f"Copy '{copy_id}' is not part of this audit scope.",
+        }, status=404)
+
+    item.verified = finding != StockAuditItem.FINDING_MISSING
+    item.verified_at = timezone.now()
+    item.finding = finding
+    if remarks:
+        item.remarks = remarks[:255]
+    item.save(update_fields=["verified", "verified_at", "finding", "remarks"])
+
+    total = audit.items.count()
+    verified = audit.items.filter(verified=True).count()
+    pending = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).count()
+
+    return JsonResponse({
+        "success": True,
+        "message": f"Verified {item.book_copy.copy_id} — {item.book_copy.book.title}",
+        "copy_id": item.book_copy.copy_id,
+        "finding": item.get_finding_display(),
+        "total": total,
+        "verified": verified,
+        "pending": pending,
+        "progress_pct": round((verified / total) * 100) if total else 0,
+    })
+
+
+@_library_admin_required
+@require_POST
+def stock_audit_complete(request, pk):
+    from django.utils import timezone
+    from .models import StockAudit, StockAuditItem
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    if audit.status == StockAudit.STATUS_COMPLETED:
+        messages.info(request, "This stock audit is already completed.")
+        return redirect("books:stock_audit_detail", pk=pk)
+
+    with transaction.atomic():
+        unscanned = audit.items.filter(finding=StockAuditItem.FINDING_PENDING).update(
+            finding=StockAuditItem.FINDING_MISSING,
+            verified=False,
+        )
+        audit.status = StockAudit.STATUS_COMPLETED
+        audit.completed_at = timezone.now()
+        audit.save(update_fields=["status", "completed_at"])
+
+    messages.success(
+        request,
+        f'Audit "{audit.title}" completed. {unscanned} unverified cop{"y" if unscanned == 1 else "ies"} marked Missing.',
+    )
+    return redirect("books:stock_audit_detail", pk=pk)
+
+
+@_library_admin_required
+def stock_audit_export(request, pk):
+    import csv
+    from core.security import safe_spreadsheet_cell, sanitize_filename
+    from .models import StockAudit
+
+    audit = get_object_or_404(StockAudit, pk=pk, owner=request.user)
+    items = audit.items.select_related("book_copy", "book_copy__book")
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Copy ID", "Book Title", "Author", "ISBN", "Shelf Location", "Expected Status", "Finding", "Verified", "Verified At", "Remarks"])
+    for it in items:
+        b = it.book_copy.book
+        writer.writerow([
+            safe_spreadsheet_cell(it.book_copy.copy_id),
+            safe_spreadsheet_cell(b.title),
+            safe_spreadsheet_cell(b.author),
+            safe_spreadsheet_cell(b.isbn),
+            safe_spreadsheet_cell(b.shelf_location),
+            safe_spreadsheet_cell(it.expected_status),
+            safe_spreadsheet_cell(it.get_finding_display()),
+            "Yes" if it.verified else "No",
+            it.verified_at.strftime("%Y-%m-%d %H:%M") if it.verified_at else "",
+            safe_spreadsheet_cell(it.remarks),
+        ])
+
+    filename = sanitize_filename(f"stock_audit_{audit.pk}.csv", default="stock_audit.csv")
+    resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+@_library_admin_required
+def acquisition_requests(request):
+    """Admin view to manage BookAcquisitionRequests submitted via member portals."""
+    from portal.models import BookAcquisitionRequest, PortalNotification
+    from portal.services import create_portal_notification
+
+    library = request.user.library
+    if request.method == "POST":
+        req_id = request.POST.get("request_id")
+        new_status = (request.POST.get("status") or "").strip()
+        admin_note = (request.POST.get("admin_note") or "").strip()[:500]
+        valid_statuses = {c[0] for c in BookAcquisitionRequest.STATUS_CHOICES}
+
+        req_obj = get_object_or_404(BookAcquisitionRequest, pk=req_id, library=library)
+        if new_status in valid_statuses:
+            req_obj.status = new_status
+            req_obj.admin_note = admin_note
+            req_obj.save(update_fields=["status", "admin_note", "updated_at"])
+            try:
+                create_portal_notification(
+                    library=library,
+                    member=req_obj.member,
+                    title=f"Book Request Updated: {req_obj.title}",
+                    message=f'Your request for "{req_obj.title}" is now: {req_obj.get_status_display()}.'
+                            + (f" Note: {admin_note}" if admin_note else ""),
+                    notif_type=PortalNotification.TYPE_GENERAL,
+                    link_url="/portal/book-requests/",
+                )
+            except Exception:
+                pass
+            messages.success(request, f'Updated request for "{req_obj.title}".')
+        return redirect("books:acquisition_requests")
+
+    req_qs = BookAcquisitionRequest.objects.filter(library=library).select_related("member")
+    status_filter = (request.GET.get("status") or "").strip()
+    if status_filter:
+        req_qs = req_qs.filter(status=status_filter)
+
+    return render(request, "books/acquisition_requests.html", {
+        "book_requests": req_qs,
+        "status_filter": status_filter,
+        "status_choices": BookAcquisitionRequest.STATUS_CHOICES,
+    })

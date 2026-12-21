@@ -20,6 +20,9 @@
       <p class="page-subtitle">Manage all book issue and return records</p>
     </div>
     <div class="page-header__actions">
+      <button type="button" class="btn btn--ghost" id="quickScanReturnBtn" title="Scan Book Copy or Transaction Barcode/QR for Return">
+        <i class="fas fa-barcode"></i> Scan Return
+      </button>
       <a href="{% url 'transactions:issue_book' %}" class="btn btn--primary">
         <svg viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Issue Book
@@ -312,8 +315,85 @@
   </div><!-- /.table-card -->
 
 </div><!-- /.page-wrapper -->
+
+<!-- Quick Scan Return Modal -->
+<div id="quickScanModal" style="display:none;position:fixed;inset:0;z-index:10040;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:#fff;border-radius:14px;max-width:440px;width:100%;padding:1.5rem;box-shadow:0 20px 50px rgba(0,0,0,.25);position:relative;">
+    <button type="button" id="quickScanClose" style="position:absolute;top:12px;right:14px;background:none;border:none;font-size:1.25rem;color:#64748b;cursor:pointer;">&times;</button>
+    <h3 style="margin:0 0 .35rem;font-size:1.1rem;font-weight:700;color:#0f172a;">
+      <i class="fas fa-barcode" style="color:#4f46e5;"></i> Scan Return / Lookup
+    </h3>
+    <p style="margin:0 0 1rem;font-size:.85rem;color:#64748b;">
+      Scan a Book Copy ID or Transaction ID with a USB scanner, camera, or type it below.
+    </p>
+    <div style="display:flex;gap:.5rem;margin-bottom:.75rem;">
+      <input type="text" id="quickScanInput" class="search-input" placeholder="e.g. DGDOOBK0326001 or DGDOOTR..." autocomplete="off" style="flex:1;padding:.55rem .75rem;border:1px solid #cbd5e1;border-radius:8px;">
+      <button type="button" id="quickScanCamBtn" class="btn btn--ghost" title="Use Camera"><i class="fas fa-qrcode"></i></button>
+      <button type="button" id="quickScanGoBtn" class="btn btn--primary">Go</button>
+    </div>
+    <div id="quickScanMsg" style="font-size:.85rem;color:#dc2626;min-height:1.25rem;"></div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/core/qr_scanner.js' %}"></script>
 <script src="{% static 'js/transactions/transaction_list.js' %}"></script>
+<script>
+(function () {
+  const modal = document.getElementById('quickScanModal');
+  const openBtn = document.getElementById('quickScanReturnBtn');
+  const closeBtn = document.getElementById('quickScanClose');
+  const input = document.getElementById('quickScanInput');
+  const goBtn = document.getElementById('quickScanGoBtn');
+  const camBtn = document.getElementById('quickScanCamBtn');
+  const msg = document.getElementById('quickScanMsg');
+  const lookupUrl = "{% url 'transactions:scan_lookup_api' %}";
+
+  function openModal() {
+    if (!modal) return;
+    modal.style.display = 'flex';
+    if (msg) msg.textContent = '';
+    setTimeout(() => input?.focus(), 60);
+  }
+  function closeModal() {
+    if (modal) modal.style.display = 'none';
+  }
+
+  async function resolveCode(code) {
+    const c = (code || '').trim();
+    if (!c) return;
+    if (msg) { msg.style.color = '#475569'; msg.textContent = 'Looking up…'; }
+    try {
+      const r = await fetch(`${lookupUrl}?code=${encodeURIComponent(c)}`);
+      const data = await r.json();
+      if (!data.found) {
+        msg.style.color = '#dc2626';
+        msg.textContent = data.error || 'No transaction found.';
+        return;
+      }
+      if (data.active_loan && data.return_url) {
+        window.location.href = data.return_url;
+      } else if (data.detail_url) {
+        window.location.href = data.detail_url;
+      }
+    } catch (_e) {
+      msg.style.color = '#dc2626';
+      msg.textContent = 'Lookup failed. Please try again.';
+    }
+  }
+
+  openBtn?.addEventListener('click', openModal);
+  closeBtn?.addEventListener('click', closeModal);
+  modal?.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+  goBtn?.addEventListener('click', () => resolveCode(input?.value));
+  input?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); resolveCode(input.value); } });
+  camBtn?.addEventListener('click', () => {
+    window.openBarcodeCameraScanner?.({
+      title: 'Scan Book Copy for Return',
+      onDetected: code => { if (input) input.value = code; resolveCode(code); }
+    });
+  });
+})();
+</script>
 {% endblock %}

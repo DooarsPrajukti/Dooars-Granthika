@@ -1,0 +1,121 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Stock Verification Audits — Dooars Granthika{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}Stock Verification Audits{% endblock %}
+{% block page_subheading %}Verify physical book copies shelf-by-shelf using barcode or QR scanning.{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/books/books.css' %}" />
+{% endblock %}
+
+{% block content %}
+  <nav class="breadcrumb">
+    <a href="{% url 'accounts:admin_dashboard' %}"><i class="fas fa-home"></i> Dashboard</a>
+    <span class="breadcrumb-sep">›</span>
+    <a href="{% url 'books:book_list' %}">Books</a>
+    <span class="breadcrumb-sep">›</span>
+    <span>Stock Audits</span>
+  </nav>
+
+  <div class="books-page-header animate-in">
+    <div class="header-text">
+      <h1><i class="fas fa-clipboard-check"></i> Annual Stock Verification</h1>
+      <p>Start a shelf or library-wide audit and scan book copies to detect missing or damaged books.</p>
+    </div>
+    <div class="header-actions">
+      <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-arrow-left"></i> Back to Catalogue
+      </a>
+    </div>
+  </div>
+
+  <div class="card animate-in" style="margin-bottom:20px;">
+    <div class="card-header">
+      <span class="card-title"><i class="fas fa-plus-circle" style="color:var(--ink-accent);"></i> Start New Stock Audit</span>
+    </div>
+    <div class="card-body">
+      <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;align-items:end;">
+        {% csrf_token %}
+        <div>
+          <label class="form-label">Audit Title</label>
+          <input type="text" name="title" class="form-control" placeholder="e.g. Annual Audit 2026" required>
+        </div>
+        <div>
+          <label class="form-label">Shelf Filter (Optional)</label>
+          <input type="text" name="shelf_filter" class="form-control" placeholder="e.g. A-1">
+        </div>
+        <div>
+          <label class="form-label">Category Filter (Optional)</label>
+          <select name="category_id" class="form-control">
+            <option value="">All Categories</option>
+            {% for cat in categories %}
+              <option value="{{ cat.pk }}">{{ cat.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">
+            <i class="fas fa-play"></i> Start Audit Session
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card animate-in">
+    <div class="card-header">
+      <span class="card-title"><i class="fas fa-history" style="color:var(--ink-accent);"></i> Audit Sessions</span>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="books-table-wrap">
+        <table class="books-table">
+          <thead>
+            <tr>
+              <th>Audit Title</th>
+              <th>Scope</th>
+              <th>Progress</th>
+              <th>Status</th>
+              <th>Started</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for a in audits %}
+            <tr>
+              <td><strong>{{ a.title }}</strong></td>
+              <td class="text-sm text-muted">
+                {% if a.shelf_filter %}Shelf: {{ a.shelf_filter }}{% endif %}
+                {% if a.category %} · {{ a.category.name }}{% endif %}
+                {% if not a.shelf_filter and not a.category %}Entire Library{% endif %}
+              </td>
+              <td>{{ a.verified_count }} / {{ a.total_items }} verified</td>
+              <td>
+                {% if a.status == 'completed' %}
+                  <span class="badge badge-available">Completed</span>
+                {% else %}
+                  <span class="badge badge-low-stock">In Progress</span>
+                {% endif %}
+              </td>
+              <td class="text-sm text-muted">{{ a.started_at|date:"d M Y, H:i" }}</td>
+              <td>
+                <a href="{% url 'books:stock_audit_detail' a.pk %}" class="btn btn-primary btn-sm">
+                  <i class="fas fa-barcode"></i> Open
+                </a>
+                <a href="{% url 'books:stock_audit_export' a.pk %}" class="btn btn-outline btn-sm">
+                  <i class="fas fa-file-csv"></i> CSV
+                </a>
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No stock audits created yet.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endblock %}

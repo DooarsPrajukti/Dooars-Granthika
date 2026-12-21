@@ -27,6 +27,15 @@
       <a href="{% url 'books:stock_dashboard' %}" class="btn btn-ghost btn-sm">
         <i class="fas fa-chart-bar"></i> Stock Dashboard
       </a>
+      <a href="{% url 'books:stock_audit_list' %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-clipboard-check"></i> Stock Audit
+      </a>
+      <a href="{% url 'books:acquisition_requests' %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-book-medical"></i> Book Requests
+      </a>
+      <a href="{% url 'books:catalogue_labels_pdf' %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-qrcode"></i> Print Labels
+      </a>
       <a href="{% url 'books:export_books' %}" class="btn btn-ghost btn-sm">
         <i class="fas fa-file-export"></i> Export
       </a>

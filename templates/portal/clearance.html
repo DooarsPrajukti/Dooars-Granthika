@@ -1,0 +1,100 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}Library Clearance Certificate — {{ library.library_name }}{% endblock %}
+{% block page_heading %}Library Clearance &amp; Certificate{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title"><i class="fas fa-clipboard-check" style="color:#2563eb;"></i> Your Clearance Status</div>
+
+  {% if member.clearance_status == 'cleared' %}
+    <div class="alert alert-success" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+      <div>
+        <strong>Cleared!</strong> All library obligations are settled
+        {% if member.clearance_date %} on {{ member.clearance_date|date:"d M Y" }}{% endif %}.
+      </div>
+      <a href="{% url 'portal:clearance_certificate' %}" class="btn btn-primary btn-sm">
+        <i class="fas fa-download"></i> Download Clearance Certificate (PDF)
+      </a>
+    </div>
+  {% else %}
+    {% if blocking.has_blocking %}
+      <div class="alert alert-warning">
+        <strong>Pending Obligations Found:</strong>
+        {% if blocking.active_loans %}{{ blocking.active_loans }} unreturned book(s){% endif %}
+        {% if blocking.lost_items %} · {{ blocking.lost_items }} lost item(s){% endif %}
+        {% if blocking.unpaid_fine > 0 %} · ₹{{ blocking.unpaid_fine|floatformat:2 }} unpaid fine(s){% endif %}.
+        Please settle these at the library before final clearance can be approved.
+      </div>
+    {% else %}
+      <div class="alert alert-info">
+        You currently have <strong>no pending books or unpaid fines</strong>. You may submit a clearance request below.
+      </div>
+    {% endif %}
+  {% endif %}
+</div>
+
+{% if member.clearance_status != 'cleared' %}
+<div class="card">
+  <div class="card-title"><i class="fas fa-paper-plane" style="color:#10b981;"></i> Request Clearance Certificate</div>
+  {% if has_pending_req %}
+    <p style="color:#475569;">Your clearance request is currently <strong>Pending Review</strong> by the librarian.</p>
+  {% else %}
+    <form method="post" style="display:grid;gap:12px;max-width:560px;">
+      {% csrf_token %}
+      <div>
+        <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Reason</label>
+        <select name="reason" class="form-control">
+          {% for code, label in reason_choices %}
+            <option value="{{ code }}"
+              {% if member.role == 'teacher' and code == 'retirement' %}selected{% elif member.role == 'student' and code == 'graduation' %}selected{% endif %}>
+              {{ label }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Additional Notes (Optional)</label>
+        <textarea name="notes" rows="2" class="form-control" placeholder="e.g. Retirement / Transfer / Final semester clearance date…"></textarea>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary">
+          <i class="fas fa-paper-plane"></i> Submit Clearance Request
+        </button>
+      </div>
+    </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if clearance_requests %}
+<div class="card">
+  <div class="card-title">Request History</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Reason</th>
+          <th>Status</th>
+          <th>Submitted</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in clearance_requests %}
+        <tr>
+          <td>{{ req.get_reason_display }}</td>
+          <td>
+            {% if req.status == 'approved' %}<span class="badge badge-green">Approved</span>
+            {% elif req.status == 'rejected' %}<span class="badge badge-red">Rejected</span>
+            {% else %}<span class="badge badge-amber">Pending Review</span>{% endif %}
+          </td>
+          <td>{{ req.created_at|date:"d M Y" }}</td>
+          <td>{{ req.notes|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -341,3 +341,88 @@ class BookCopy(models.Model):
         self.returned_at = timezone.now()
         self.save(update_fields=["status", "returned_at", "updated_at"])
         self._sync_book_copy_counts()
+
+
+# ─────────────────────────────────────────────────────────────
+# Annual Stock Verification / Shelf Audit
+# ─────────────────────────────────────────────────────────────
+
+class StockAudit(models.Model):
+    """Owner-scoped inventory verification session."""
+
+    STATUS_IN_PROGRESS = "in_progress"
+    STATUS_COMPLETED   = "completed"
+
+    STATUS_CHOICES = [
+        (STATUS_IN_PROGRESS, "In Progress"),
+        (STATUS_COMPLETED,   "Completed"),
+    ]
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="stock_audits",
+    )
+    title        = models.CharField(max_length=160)
+    shelf_filter = models.CharField(max_length=60, blank=True, default="")
+    category     = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="stock_audits",
+    )
+    status       = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_IN_PROGRESS)
+    notes        = models.TextField(blank=True, default="")
+    started_at   = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self):
+        return f"{self.title} ({self.get_status_display()})"
+
+    @property
+    def total_items(self) -> int:
+        return self.items.count()
+
+    @property
+    def verified_count(self) -> int:
+        return self.items.filter(verified=True).count()
+
+    @property
+    def missing_count(self) -> int:
+        return self.items.filter(finding=StockAuditItem.FINDING_MISSING).count()
+
+
+class StockAuditItem(models.Model):
+    """One physical BookCopy snapshot inside a StockAudit."""
+
+    FINDING_PENDING          = "pending"
+    FINDING_PRESENT          = "present"
+    FINDING_BORROWED_OK      = "borrowed_expected"
+    FINDING_MISSING          = "missing"
+    FINDING_DAMAGED          = "damaged"
+
+    FINDING_CHOICES = [
+        (FINDING_PENDING,     "Pending Verification"),
+        (FINDING_PRESENT,     "Present on Shelf"),
+        (FINDING_BORROWED_OK, "Out on Loan (Expected)"),
+        (FINDING_MISSING,     "Missing / Unaccounted"),
+        (FINDING_DAMAGED,     "Damaged"),
+    ]
+
+    audit           = models.ForeignKey(StockAudit, on_delete=models.CASCADE, related_name="items")
+    book_copy       = models.ForeignKey(BookCopy, on_delete=models.CASCADE, related_name="audit_items")
+    expected_status = models.CharField(max_length=20)
+    verified        = models.BooleanField(default=False)
+    verified_at     = models.DateTimeField(null=True, blank=True)
+    finding         = models.CharField(max_length=24, choices=FINDING_CHOICES, default=FINDING_PENDING)
+    remarks         = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        unique_together = [("audit", "book_copy")]
+        ordering = ["book_copy__book__shelf_location", "book_copy__copy_id"]
+
+    def __str__(self):
+        return f"{self.book_copy.copy_id} — {self.get_finding_display()}"

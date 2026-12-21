@@ -37,5 +37,6 @@ urlpatterns = [
     path("api/book-cover/<int:pk>/",  views.book_cover_image,       name="book_cover_image"),
     path("api/book-cover/copy/<str:copy_id>/", views.book_cover_by_copy_id, name="book_cover_by_copy_id"),
     path("api/member-photo/<int:pk>/", views.member_photo_image,    name="member_photo_image"),
+    path("api/scan-lookup/",           views.scan_lookup_api,       name="scan_lookup_api"),
     path("export-transactions/", views.export_transactions_excel, name="export_transactions"),
 ]
