@@ -107,7 +107,7 @@ def admin_dashboard(request):
             .annotate(cnt=Count("id"))
     }
     active_count   = count_map.get("active",   0)
-    passout_count  = count_map.get("passout",  0)
+    passout_count  = count_map.get("passout",  0) + count_map.get("retired", 0)
     inactive_count = count_map.get("inactive", 0) + count_map.get("blocked", 0)
     total_count    = active_count + passout_count + inactive_count
 

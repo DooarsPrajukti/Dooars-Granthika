@@ -1,0 +1,302 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Inactive &amp; Retired Teachers - Dooars Granthika{% endblock %}
+
+{% block nav_members %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/members_inactive.css' %}" />
+{% endblock %}
+
+{% block content %}
+<div class="members-list-page members-inactive-page">
+{% csrf_token %}
+
+  <!-- Page Header -->
+  <div class="page-header" style="margin-bottom: 2rem;">
+    <div>
+      <h1 style="font-size: 2rem; font-weight: 700; color: #1f2937; margin: 0;">
+        <i class="fas fa-user-clock" style="color: #6366f1;"></i> Inactive &amp; Retired Teachers
+      </h1>
+      <p style="color: #6b7280; margin: 0.5rem 0 0;">Teachers on leave, transferred, or retired (separate from active teachers)</p>
+    </div>
+  </div>
+
+  <!-- Stats Banner -->
+  <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); border-radius: 12px; padding: 2rem; margin-bottom: 2rem; color: white;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.5rem;">
+      <div style="display: flex; gap: 2rem; flex-wrap: wrap;">
+        <div>
+          <h2 style="margin: 0; font-size: 2.25rem;">{{ inactive_count }}</h2>
+          <p style="margin: 0.35rem 0 0; opacity: 0.9;">Inactive (On Leave: {{ on_leave_count }} · Transferred: {{ transferred_count }})</p>
+        </div>
+        <div style="border-left: 1px solid rgba(255,255,255,0.25); padding-left: 2rem;">
+          <h2 style="margin: 0; font-size: 2.25rem;">{{ retired_count }}</h2>
+          <p style="margin: 0.35rem 0 0; opacity: 0.9;">Retired</p>
+        </div>
+      </div>
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+        <a href="{% url 'members:teachers_active' %}" class="btn" style="background: white; color: #4f46e5;">
+          <i class="fas fa-chalkboard-teacher"></i> Active Teachers ({{ active_teachers_count }})
+        </a>
+        <a href="{% url 'members:members_list' %}" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 2px solid white;">
+          <i class="fas fa-list"></i> All Members
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filters Section -->
+  <div class="filters-section">
+    <form id="filterForm" method="get">
+      <div class="filters-grid">
+        <div class="filter-group">
+          <label for="status">Status</label>
+          <select id="status" name="status" class="filter-select">
+            <option value="">All (Inactive &amp; Retired)</option>
+            <option value="inactive" {% if request.GET.status == 'inactive' %}selected{% endif %}>Inactive</option>
+            <option value="retired" {% if request.GET.status == 'retired' %}selected{% endif %}>Retired</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="reason">Inactive Reason</label>
+          <select id="reason" name="reason" class="filter-select">
+            <option value="">All Reasons</option>
+            <option value="transferred" {% if request.GET.reason == 'transferred' %}selected{% endif %}>Transferred</option>
+            <option value="on_leave" {% if request.GET.reason == 'on_leave' %}selected{% endif %}>On Leave</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="department">Department</label>
+          <select id="department" name="department" class="filter-select">
+            <option value="">All Departments</option>
+            {% for dept in departments %}
+            <option value="{{ dept.id }}" {% if request.GET.department == dept.id|stringformat:"s" %}selected{% endif %}>
+              {{ dept.name }}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="filter-group" style="flex: 1; min-width: 180px;">
+          <label for="search">Search</label>
+          <input type="text" id="search" name="search" class="form-control" placeholder="Name, ID, Email..." value="{{ request.GET.search|default:'' }}" />
+        </div>
+
+        <div class="filter-actions">
+          <button type="submit" class="btn-filter">
+            <i class="fas fa-filter"></i> Apply
+          </button>
+          <a href="{% url 'members:teachers_inactive_retired' %}" class="btn-reset" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+            <i class="fas fa-redo"></i> Reset
+          </a>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Teachers Table -->
+  <div class="members-table-container">
+    <div class="table-header">
+      <h2>Inactive &amp; Retired Teachers ({{ total_count }})</h2>
+      <div class="table-controls">
+        <div class="search-box">
+          <i class="fas fa-search"></i>
+          <input type="text" id="memberSearch" placeholder="Quick filter table..." />
+        </div>
+      </div>
+    </div>
+
+    {% if members %}
+    <div class="members-table-wrapper">
+    <table class="members-table" id="membersTable">
+      <thead>
+        <tr>
+          <th data-sortable>Teacher Info</th>
+          <th data-sortable>Teacher ID</th>
+          <th data-sortable>Department</th>
+          <th data-sortable>Status</th>
+          <th>Reason</th>
+          <th>Leave Duration</th>
+          <th data-sortable>Since</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for member in members %}
+        <tr>
+          <td>
+            <div class="member-info">
+              {% if member.photo %}
+              <img src="{% url 'members:member_photo' member.id %}" alt="{{ member.full_name }}" class="member-avatar" style="border-radius: 50%; object-fit: cover; opacity: 0.75;" />
+              {% else %}
+              <div class="member-avatar" style="opacity: 0.75;">
+                {{ member.full_name|slice:":1"|upper }}
+              </div>
+              {% endif %}
+              <div class="member-details">
+                <span class="member-name">{{ member.full_name }}</span>
+                <span class="member-id">{{ member.email }}</span>
+              </div>
+            </div>
+          </td>
+          <td><strong>{{ member.member_id }}</strong></td>
+          <td>{{ member.department.name|default:"N/A" }}</td>
+          <td>
+            {% if member.status == 'retired' %}
+              <span class="status-badge retired"><i class="fas fa-circle"></i> Retired</span>
+            {% else %}
+              <span class="status-badge inactive"><i class="fas fa-circle"></i> Inactive</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if member.status == 'retired' %}
+              <span class="status-badge retired"><i class="fas fa-award"></i> Retired</span>
+            {% elif member.inactive_reason_type == 'transferred' %}
+              <span class="status-badge transferred"><i class="fas fa-exchange-alt"></i> Transferred</span>
+            {% elif member.inactive_reason_type == 'on_leave' %}
+              <span class="status-badge on_leave"><i class="fas fa-calendar-alt"></i> On Leave</span>
+            {% else %}
+              <span style="color:#64748b;">{{ member.inactive_reason|default:"Not specified" }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if member.status == 'inactive' and member.inactive_reason_type == 'on_leave' %}
+              <strong>{{ member.leave_days|default:0 }} day{{ member.leave_days|pluralize }}</strong>
+              {% if member.leave_start_date and member.leave_end_date %}
+                <div style="font-size:11.5px;color:#64748b;">
+                  {{ member.leave_start_date|date:"d M Y" }} – {{ member.leave_end_date|date:"d M Y" }}
+                </div>
+              {% endif %}
+            {% else %}
+              <span style="color:#94a3b8;">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if member.status == 'retired' %}
+              {{ member.retired_at|date:"M d, Y"|default:"N/A" }}
+            {% else %}
+              {{ member.inactive_since|date:"M d, Y"|default:"N/A" }}
+            {% endif %}
+          </td>
+          <td>
+            <div class="table-actions" style="gap:6px;">
+              <a href="{% url 'members:member_detail' member.id %}" class="action-icon view" title="View Details">
+                <i class="fas fa-eye"></i>
+              </a>
+              <a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit">
+                <i class="fas fa-edit"></i>
+              </a>
+              {% if member.status == 'inactive' and member.inactive_reason_type == 'on_leave' %}
+              <button type="button"
+                      class="btn btn-sm"
+                      style="background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe;padding:4px 9px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;"
+                      onclick="openAddLeaveModal({{ member.id }}, '{{ member.full_name|escapejs }}', {{ member.leave_days|default:0 }})"
+                      title="Add Leave Days">
+                <i class="fas fa-plus"></i> Add Leave
+              </button>
+              {% endif %}
+              <button type="button"
+                      class="action-icon reactivate"
+                      onclick="reactivateMember({{ member.id }})"
+                      title="Reactivate">
+                <i class="fas fa-redo"></i>
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    {% if is_paginated %}
+    <div class="pagination-container">
+      <div class="pagination-info">
+        Showing {{ page_obj.start_index }} to {{ page_obj.end_index }} of {{ page_obj.paginator.count }} teachers
+      </div>
+      <ul class="pagination">
+        {% if page_obj.has_previous %}
+        <li><a href="?page=1{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}"><i class="fas fa-angle-double-left"></i></a></li>
+        <li><a href="?page={{ page_obj.previous_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}"><i class="fas fa-angle-left"></i></a></li>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+          {% if page_obj.number == num %}
+          <li class="active"><span>{{ num }}</span></li>
+          {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+          <li><a href="?page={{ num }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">{{ num }}</a></li>
+          {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+        <li><a href="?page={{ page_obj.next_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}"><i class="fas fa-angle-right"></i></a></li>
+        <li><a href="?page={{ page_obj.paginator.num_pages }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}"><i class="fas fa-angle-double-right"></i></a></li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-state-icon">
+        <i class="fas fa-user-clock"></i>
+      </div>
+      <h3>No Inactive or Retired Teachers Found</h3>
+      <p>All teachers are currently active.</p>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- Add Leave Days Modal -->
+<div id="addLeaveModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.45);align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:14px;padding:1.75rem;max-width:420px;width:92%;box-shadow:0 20px 50px rgba(0,0,0,.25);position:relative;">
+    <button type="button" onclick="closeAddLeaveModal()" style="position:absolute;top:14px;right:14px;background:none;border:none;font-size:1.1rem;cursor:pointer;color:#64748b;">
+      <i class="fas fa-times"></i>
+    </button>
+    <h3 style="margin:0 0 .35rem;font-size:1.15rem;color:#0f172a;">
+      <i class="fas fa-calendar-plus" style="color:#2563eb;"></i> Add Leave Days
+    </h3>
+    <p id="addLeaveTeacherInfo" style="margin:0 0 1rem;font-size:.9rem;color:#475569;"></p>
+    <form id="addLeaveForm" method="post" action="">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+      <div style="margin-bottom:1rem;">
+        <label for="additionalLeaveInput" style="display:block;font-size:.85rem;font-weight:600;color:#334155;margin-bottom:6px;">
+          Additional Days to Add
+        </label>
+        <input type="number" id="additionalLeaveInput" name="additional_days" class="form-control" min="1" required placeholder="e.g. 5" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:.65rem;">
+        <button type="button" onclick="closeAddLeaveModal()" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">
+          <i class="fas fa-plus"></i> Add Leave
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/members/members.js' %}"></script>
+<script src="{% static 'js/members/members_inactive.js' %}"></script>
+<script>
+  function openAddLeaveModal(pk, name, currentDays) {
+    const modal = document.getElementById('addLeaveModal');
+    const form = document.getElementById('addLeaveForm');
+    const info = document.getElementById('addLeaveTeacherInfo');
+    const inp = document.getElementById('additionalLeaveInput');
+    if (form) form.action = `/members/${pk}/add-leave/`;
+    if (info) info.textContent = `${name} — Current leave: ${currentDays} day(s)`;
+    if (inp) inp.value = '';
+    if (modal) modal.style.display = 'flex';
+  }
+  function closeAddLeaveModal() {
+    const modal = document.getElementById('addLeaveModal');
+    if (modal) modal.style.display = 'none';
+  }
+</script>
+{% endblock %}

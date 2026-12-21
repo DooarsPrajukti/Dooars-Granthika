@@ -553,12 +553,67 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         lib.rules.save()
         self.client.force_login(admin_user)
 
-        # Add page shows ONLY Active in status dropdown (no inactive/passout options)
+        # Add page shows ONLY Active in status dropdown (no inactive/passout/retired options)
         add_html = self.client.get(reverse("members:member_add")).content.decode("utf-8")
         self.assertIn('<option value="active" selected>Active</option>', add_html)
         self.assertNotIn('<option value="inactive"', add_html)
         self.assertNotIn('<option value="passout"', add_html)
+        self.assertNotIn('<option value="retired"', add_html)
 
+        # ── Part A: Student status transitions (Active / Inactive / Pass Out) ──
+        stu_payload = {
+            "role": "student",
+            "first_name": "Rohan",
+            "last_name": "Roy",
+            "email": "rohan.stu@example.com",
+            "phone": "9876543219",
+            "date_of_birth": "2004-03-01",
+            "gender": "M",
+            "new_department": "Physics",
+            "new_course": "B.Sc",
+            "roll_number": "PHY01",
+            "admission_year": "2024",
+        }
+        bad_stu = self.client.post(reverse("members:member_add"), {**stu_payload, "status": "passout"})
+        self.assertEqual(bad_stu.status_code, 200)
+        self.assertFalse(Member.objects.filter(owner=admin_user, email="rohan.stu@example.com").exists())
+
+        ok_stu = self.client.post(reverse("members:member_add"), {**stu_payload, "status": "active"})
+        stu = Member.objects.get(owner=admin_user, email="rohan.stu@example.com")
+        self.assertRedirects(ok_stu, reverse("members:member_detail", args=[stu.pk]))
+
+        stu_edit_active = self.client.get(reverse("members:member_edit", args=[stu.pk])).content.decode("utf-8")
+        self.assertNotIn('<option value="active"', stu_edit_active)
+        self.assertIn('<option value="inactive"', stu_edit_active)
+        self.assertIn('<option value="passout"', stu_edit_active)
+        self.assertNotIn('<option value="retired"', stu_edit_active)
+
+        stu_keep = {
+            "role": "student",
+            "first_name": "Rohan",
+            "last_name": "Roy",
+            "email": "rohan.stu@example.com",
+            "phone": "9876543219",
+            "date_of_birth": "2004-03-01",
+            "gender": "M",
+            "department": stu.department_id,
+            "course": stu.course_id,
+            "roll_number": "PHY01",
+            "admission_year": "2024",
+        }
+        self.client.post(reverse("members:member_edit", args=[stu.pk]), {**stu_keep, "status": "inactive"})
+        stu.refresh_from_db()
+        self.assertEqual(stu.status, "inactive")
+
+        self.client.post(reverse("members:member_edit", args=[stu.pk]), {**stu_keep, "status": "passout"})
+        stu.refresh_from_db()
+        self.assertEqual(stu.status, "passout")
+
+        self.client.post(reverse("members:member_edit", args=[stu.pk]), {**stu_keep, "status": "active"})
+        stu.refresh_from_db()
+        self.assertEqual(stu.status, "active")
+
+        # ── Part B: Teacher status transitions (Active / Inactive / Retired), reasons, leave & clearance ──
         base_payload = {
             "role": "teacher",
             "first_name": "Ananya",
@@ -567,25 +622,19 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "phone": "9876543210",
             "date_of_birth": "1990-02-01",
             "gender": "F",
-            "new_department": "Physics",
+            "department": stu.department_id,
         }
-        # Attempting to add with passout or inactive is rejected
-        bad_add = self.client.post(reverse("members:member_add"), {**base_payload, "status": "passout"})
-        self.assertEqual(bad_add.status_code, 200)
-        self.assertFalse(Member.objects.filter(owner=admin_user, email="ananya@example.com").exists())
-
-        # Adding with active succeeds
         ok_add = self.client.post(reverse("members:member_add"), {**base_payload, "status": "active"})
         m = Member.objects.get(owner=admin_user, email="ananya@example.com")
         self.assertRedirects(ok_add, reverse("members:member_detail", args=[m.pk]))
         self.assertEqual(m.status, "active")
 
-        dept_id = m.department_id
-        # Active member edit shows ONLY Inactive and Pass Out options; blank status preserves Active
+        # Teacher edit shows ONLY Inactive and Retired options (never Pass Out)
         edit_active_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
         self.assertNotIn('<option value="active"', edit_active_html)
         self.assertIn('<option value="inactive"', edit_active_html)
-        self.assertIn('<option value="passout"', edit_active_html)
+        self.assertIn('<option value="retired"', edit_active_html)
+        self.assertNotIn('<option value="passout"', edit_active_html)
 
         keep_payload = {
             "role": "teacher",
@@ -595,7 +644,7 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "phone": "9876543211",
             "date_of_birth": "1990-02-01",
             "gender": "F",
-            "department": dept_id,
+            "department": stu.department_id,
             "status": "",
         }
         self.client.post(reverse("members:member_edit", args=[m.pk]), keep_payload)
@@ -603,28 +652,115 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertEqual(m.status, "active")
         self.assertEqual(m.phone, "9876543211")
 
-        # Active -> Inactive, then edit shows ONLY Active and Pass Out
-        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "inactive"})
+        # Marking teacher Inactive without reason fails
+        no_reason_resp = self.client.post(
+            reverse("members:member_edit", args=[m.pk]),
+            {**keep_payload, "status": "inactive"},
+        )
+        self.assertEqual(no_reason_resp.status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "active")
+
+        # Marking teacher Inactive (On Leave) without leave_days fails
+        no_days_resp = self.client.post(
+            reverse("members:member_edit", args=[m.pk]),
+            {**keep_payload, "status": "inactive", "inactive_reason_type": "on_leave"},
+        )
+        self.assertEqual(no_days_resp.status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "active")
+
+        # Marking teacher Inactive (On Leave) with 10 days succeeds
+        self.client.post(
+            reverse("members:member_edit", args=[m.pk]),
+            {**keep_payload, "status": "inactive", "inactive_reason_type": "on_leave", "leave_days": "10"},
+        )
         m.refresh_from_db()
         self.assertEqual(m.status, "inactive")
-        edit_inactive_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
-        self.assertIn('<option value="active"', edit_inactive_html)
-        self.assertNotIn('<option value="inactive"', edit_inactive_html)
-        self.assertIn('<option value="passout"', edit_inactive_html)
+        self.assertEqual(m.inactive_reason_type, "on_leave")
+        self.assertEqual(m.leave_days, 10)
 
-        # Inactive -> Pass Out, then admin edit shows ONLY Active and Inactive (Pass Out not shown)
-        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "passout"})
+        # Adding 5 extra leave days via teacher_add_leave updates leave_days to 15
+        self.client.post(reverse("members:teacher_add_leave", args=[m.pk]), {"additional_days": "5"})
         m.refresh_from_db()
-        self.assertEqual(m.status, "passout")
-        edit_passout_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
-        self.assertIn('<option value="active"', edit_passout_html)
-        self.assertIn('<option value="inactive"', edit_passout_html)
-        self.assertNotIn('<option value="passout"', edit_passout_html)
+        self.assertEqual(m.leave_days, 15)
 
-        # Pass Out -> Active by admin succeeds
+        # Active Teachers vs Inactive & Retired Teachers lists are strictly separated
+        active_teachers_resp = self.client.get(reverse("members:teachers_active"))
+        self.assertEqual(active_teachers_resp.context["total_count"], 0)
+        self.assertIn("No Active Teachers Found", active_teachers_resp.content.decode("utf-8"))
+        inact_ret_resp = self.client.get(reverse("members:teachers_inactive_retired"))
+        self.assertEqual(inact_ret_resp.context["total_count"], 1)
+        inact_ret_html = inact_ret_resp.content.decode("utf-8")
+        self.assertIn("Ananya Sen", inact_ret_html)
+        self.assertIn("On Leave", inact_ret_html)
+        self.assertIn("15 days", inact_ret_html)
+
+        # Marking teacher Transferred is BLOCKED without Library Clearance (especially with active loan)
+        from books.models import Book
+        from transactions.models import Transaction
+        tb = Book.objects.create(owner=admin_user, isbn="TCH-CLR-1", title="Faculty Reference", author="Author")
+        t_txn = Transaction.objects.create(
+            library=lib, member=m, book=tb,
+            issue_date=date.today() - timedelta(days=5),
+            due_date=date.today() + timedelta(days=5),
+            status=Transaction.STATUS_ISSUED,
+        )
+        blocked_transfer = self.client.post(
+            reverse("members:member_edit", args=[m.pk]),
+            {**keep_payload, "status": "inactive", "inactive_reason_type": "transferred"},
+        )
+        self.assertEqual(blocked_transfer.status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual(m.inactive_reason_type, "on_leave")
+
+        # Issue clearance preflight is also blocked while book is unreturned
+        clr_blocked = self.client.post(
+            reverse("members:issue_clearance", args=[m.pk]),
+            data='{"confirm": false}',
+            content_type="application/json",
+        )
+        self.assertEqual(clr_blocked.status_code, 400)
+
+        # Return book -> complete library clearance as Transferred -> teacher becomes Inactive (Transferred) & cleared
+        t_txn.status = Transaction.STATUS_RETURNED
+        t_txn.save(update_fields=["status"])
+        clr_ok = self.client.post(
+            reverse("members:issue_clearance", args=[m.pk]),
+            data='{"confirm": true, "target_status": "transferred"}',
+            content_type="application/json",
+        )
+        self.assertEqual(clr_ok.status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual(m.clearance_status, "cleared")
+        self.assertEqual(m.status, "inactive")
+        self.assertEqual(m.inactive_reason_type, "transferred")
+
+        # Inactive -> Retired works and appears on Inactive & Retired Teachers list (not Active Teachers)
+        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "retired"})
+        m.refresh_from_db()
+        self.assertEqual(m.status, "retired")
+        self.assertIsNotNone(m.retired_at)
+        edit_retired_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
+        self.assertIn('<option value="active"', edit_retired_html)
+        self.assertIn('<option value="inactive"', edit_retired_html)
+        self.assertNotIn('<option value="retired"', edit_retired_html)
+        self.assertNotIn('<option value="passout"', edit_retired_html)
+
+        inact_ret_html2 = self.client.get(reverse("members:teachers_inactive_retired")).content.decode("utf-8")
+        self.assertIn("Ananya Sen", inact_ret_html2)
+        self.assertIn("Retired", inact_ret_html2)
+
+        # Retired -> Active returns teacher to Active Teachers list
         self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "active"})
         m.refresh_from_db()
         self.assertEqual(m.status, "active")
+        act_after = self.client.get(reverse("members:teachers_active"))
+        self.assertEqual(act_after.context["total_count"], 1)
+        self.assertIn("Ananya Sen", act_after.content.decode("utf-8"))
+        inact_after = self.client.get(reverse("members:teachers_inactive_retired"))
+        self.assertEqual(inact_after.context["total_count"], 0)
+        self.assertIn("No Inactive or Retired Teachers Found", inact_after.content.decode("utf-8"))
 
     def test_settings_hides_change_password_for_otp_accounts(self):
         admin_user = User.objects.create_user(username="cfg_lib", password=None)

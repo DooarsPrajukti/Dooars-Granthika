@@ -41,6 +41,14 @@
     <a href="{% url 'members:members_inactive' %}" class="action-btn secondary">
       <i class="fas fa-user-slash"></i> Inactive
     </a>
+    {% if institute_type == "Institution" %}
+    <a href="{% url 'members:teachers_active' %}" class="action-btn secondary">
+      <i class="fas fa-chalkboard-teacher"></i> Active Teachers
+    </a>
+    <a href="{% url 'members:teachers_inactive_retired' %}" class="action-btn secondary">
+      <i class="fas fa-user-clock"></i> Inactive &amp; Retired Teachers
+    </a>
+    {% endif %}
     <a href="{% url 'members:clearance_check' %}" class="action-btn secondary">
       <i class="fas fa-clipboard-check"></i> Clearance Check
     </a>
@@ -58,6 +66,7 @@
             <option value="">All Status</option>
             <option value="active"   {% if request.GET.status == 'active'   %}selected{% endif %}>Active</option>
             <option value="passout"  {% if request.GET.status == 'passout'  %}selected{% endif %}>Pass Out</option>
+            <option value="retired"  {% if request.GET.status == 'retired'  %}selected{% endif %}>Retired</option>
             <option value="inactive" {% if request.GET.status == 'inactive' %}selected{% endif %}>Inactive</option>
           </select>
         </div>
@@ -211,8 +220,10 @@
               <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;animation:sdot-pulse 1.8s ease-in-out infinite;" title="Active"></i>
             {% elif member.status == 'passout' %}
               <i class="fas fa-circle" style="font-size:.65rem;color:#f59e0b;" title="Pass Out"></i>
+            {% elif member.status == 'retired' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#6366f1;" title="Retired"></i>
             {% elif member.status == 'inactive' %}
-              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="Inactive"></i>
+              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="{{ member.teacher_reason_display }}"></i>
             {% elif member.status == 'pending' %}
               <i class="fas fa-circle" style="font-size:.65rem;color:#3b82f6;" title="Pending"></i>
             {% elif member.status == 'cleared' %}

@@ -171,6 +171,11 @@ class MemberAdmin(OwnerScopedMixin, admin.ModelAdmin):
                     "status",
                     "inactive_since",
                     "inactive_reason",
+                    "inactive_reason_type",
+                    "leave_days",
+                    "leave_start_date",
+                    "leave_end_date",
+                    "retired_at",
                     "clearance_status",
                     "clearance_date",
                     "cleared_by",
@@ -225,6 +230,7 @@ class MemberAdmin(OwnerScopedMixin, admin.ModelAdmin):
             "active": "#10b981",
             "inactive": "#ef4444",
             "passout": "#f59e0b",
+            "retired": "#6366f1",
         }
         color = colors.get(obj.status, "#6b7280")
         return format_html(

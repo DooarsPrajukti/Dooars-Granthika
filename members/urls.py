@@ -16,6 +16,8 @@ urlpatterns = [
     path("active/", views.members_active, name="members_active"),
     path("inactive/", views.members_inactive, name="members_inactive"),
     path("passout/", views.members_passout, name="members_passout"),
+    path("teachers/active/", views.teachers_active, name="teachers_active"),
+    path("teachers/inactive-retired/", views.teachers_inactive_retired, name="teachers_inactive_retired"),
 
     # ── Member CRUD ────────────────────────────────────────────────────────────
     path("add/", views.member_add, name="member_add"),
@@ -26,6 +28,7 @@ urlpatterns = [
 
     # ── Member actions ─────────────────────────────────────────────────────────
     path("<int:pk>/reactivate/", views.member_reactivate, name="member_reactivate"),
+    path("<int:pk>/add-leave/", views.teacher_add_leave, name="teacher_add_leave"),
     path("<int:pk>/mark-cleared/", views.member_mark_cleared, name="member_mark_cleared"),
     path("<int:pk>/send-reminder/", views.send_reminder, name="send_reminder"),
     path("<int:pk>/send-portal-login/", views.member_send_portal_credentials, name="member_send_portal_credentials"),

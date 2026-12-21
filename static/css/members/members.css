@@ -341,11 +341,14 @@
   font-weight: 500;
 }
 
-.status-badge.active   { background: #d1fae5; color: #065f46; }
-.status-badge.passout  { background: #fef3c7; color: #92400e; }
-.status-badge.inactive { background: #fee2e2; color: #991b1b; }
-.status-badge.pending  { background: #dbeafe; color: #1e40af; }
-.status-badge.cleared  { background: #d1fae5; color: #065f46; }
+.status-badge.active      { background: #d1fae5; color: #065f46; }
+.status-badge.passout     { background: #fef3c7; color: #92400e; }
+.status-badge.retired     { background: #ede9fe; color: #5b21b6; }
+.status-badge.inactive    { background: #fee2e2; color: #991b1b; }
+.status-badge.transferred { background: #fef3c7; color: #92400e; }
+.status-badge.on_leave    { background: #dbeafe; color: #1e40af; }
+.status-badge.pending     { background: #dbeafe; color: #1e40af; }
+.status-badge.cleared     { background: #d1fae5; color: #065f46; }
 .status-badge i        { font-size: 0.625rem; }
 
 .table-actions { display: flex; gap: 0.5rem; }

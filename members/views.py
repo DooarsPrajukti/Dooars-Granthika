@@ -62,12 +62,13 @@ def _get_institute_type(user):
 # ──────────────────────────────────────────────────────────────────────────────
 
 def _owner_ctx(request):
-    """Return the four lookup querysets that every list page needs."""
+    """Return the four lookup querysets and institute type that list pages need."""
     return {
         "departments":    Department.objects.filter(owner=request.user),
         "courses":        Course.objects.filter(owner=request.user),
         "academic_years": AcademicYear.objects.filter(owner=request.user),
         "semesters":      Semester.objects.filter(owner=request.user),
+        "institute_type": _get_institute_type(request.user),
     }
 
 
@@ -155,7 +156,7 @@ def members_dashboard(request):
 
     total    = members.count()
     active   = members.filter(status="active").count()
-    passout  = members.filter(status="passout").count()
+    passout  = members.filter(status__in=["passout", "retired"]).count()
     inactive = members.filter(status="inactive").count()
 
     def pct(n):
@@ -245,6 +246,8 @@ def members_active(request):
         owner=request.user, status="active"
     ).select_related("department", "course", "year", "semester")
 
+    if request.GET.get("role"):
+        members = members.filter(role=request.GET["role"])
     if _safe_int(request.GET.get("department")) is not None:
         members = members.filter(department_id=_safe_int(request.GET["department"]))
     if _safe_int(request.GET.get("course")) is not None:
@@ -277,10 +280,15 @@ def members_inactive(request):
         owner=request.user, status="inactive"
     ).select_related("department", "course", "year", "semester")
 
+    if request.GET.get("role"):
+        members = members.filter(role=request.GET["role"])
     if _safe_int(request.GET.get("department")) is not None:
         members = members.filter(department_id=_safe_int(request.GET["department"]))
     if request.GET.get("reason"):
-        members = members.filter(inactive_reason__icontains=request.GET["reason"])
+        reason = request.GET["reason"].strip()
+        members = members.filter(
+            Q(inactive_reason_type=reason) | Q(inactive_reason__icontains=reason)
+        )
     if _safe_int(request.GET.get("year")) is not None:
         members = members.filter(year_id=_safe_int(request.GET["year"]))
 
@@ -294,6 +302,96 @@ def members_inactive(request):
         "total_count":  total_count,
     }
     return render(request, "members/members_inactive.html", context)
+
+
+@login_required
+def teachers_active(request):
+    """Dedicated Active Teachers list (separate from Inactive & Retired teachers)."""
+    members = Member.objects.filter(
+        owner=request.user, role="teacher", status="active"
+    ).select_related("department")
+
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
+
+    search = request.GET.get("search", "").strip()
+    if search:
+        members = members.filter(
+            Q(first_name__icontains=search) | Q(last_name__icontains=search)
+            | Q(email__icontains=search)    | Q(member_id__icontains=search)
+            | Q(roll_number__icontains=search)
+        )
+
+    total_count = members.count()
+    inactive_retired_count = Member.objects.filter(
+        owner=request.user, role="teacher", status__in=["inactive", "retired"]
+    ).count()
+    page_obj = _paginate(members, request)
+    context = {
+        **_owner_ctx(request),
+        "members":                page_obj,
+        "page_obj":               page_obj,
+        "is_paginated":           page_obj.has_other_pages(),
+        "total_count":            total_count,
+        "inactive_retired_count": inactive_retired_count,
+    }
+    return render(request, "members/teachers_active.html", context)
+
+
+@login_required
+def teachers_inactive_retired(request):
+    """Dedicated Inactive (Transferred / On Leave) & Retired Teachers list."""
+    base_qs = Member.objects.filter(
+        owner=request.user, role="teacher", status__in=["inactive", "retired"]
+    ).select_related("department")
+
+    inactive_count = base_qs.filter(status="inactive").count()
+    retired_count = base_qs.filter(status="retired").count()
+    transferred_count = base_qs.filter(
+        status="inactive", inactive_reason_type=Member.INACTIVE_REASON_TRANSFERRED
+    ).count()
+    on_leave_count = base_qs.filter(
+        status="inactive", inactive_reason_type=Member.INACTIVE_REASON_ON_LEAVE
+    ).count()
+    active_teachers_count = Member.objects.filter(
+        owner=request.user, role="teacher", status="active"
+    ).count()
+
+    members = base_qs
+    status_filter = (request.GET.get("status") or "").strip().lower()
+    if status_filter in ("inactive", "retired"):
+        members = members.filter(status=status_filter)
+
+    reason_filter = (request.GET.get("reason") or "").strip().lower()
+    if reason_filter in (Member.INACTIVE_REASON_TRANSFERRED, Member.INACTIVE_REASON_ON_LEAVE):
+        members = members.filter(status="inactive", inactive_reason_type=reason_filter)
+
+    if _safe_int(request.GET.get("department")) is not None:
+        members = members.filter(department_id=_safe_int(request.GET["department"]))
+
+    search = request.GET.get("search", "").strip()
+    if search:
+        members = members.filter(
+            Q(first_name__icontains=search) | Q(last_name__icontains=search)
+            | Q(email__icontains=search)    | Q(member_id__icontains=search)
+            | Q(roll_number__icontains=search)
+        )
+
+    total_count = members.count()
+    page_obj = _paginate(members, request)
+    context = {
+        **_owner_ctx(request),
+        "members":               page_obj,
+        "page_obj":              page_obj,
+        "is_paginated":          page_obj.has_other_pages(),
+        "total_count":           total_count,
+        "inactive_count":        inactive_count,
+        "retired_count":         retired_count,
+        "transferred_count":     transferred_count,
+        "on_leave_count":        on_leave_count,
+        "active_teachers_count": active_teachers_count,
+    }
+    return render(request, "members/teachers_inactive_retired.html", context)
 
 
 @login_required
@@ -379,10 +477,11 @@ def member_detail(request, pk):
         portal_eligible = False
 
     context = {
-        "member":          member,
-        "has_photo":       has_photo,
-        "transactions":    transactions,
-        "portal_eligible": portal_eligible,
+        "member":           member,
+        "has_photo":        has_photo,
+        "transactions":     transactions,
+        "portal_eligible":  portal_eligible,
+        "blocking_reasons": _build_blocking_reasons(member, request.user),
     }
     return render(request, "members/member_detail.html", context)
 
@@ -471,15 +570,18 @@ def member_edit(request, pk):
                 pass
             messages.success(request, f"Member {member.full_name} updated successfully!")
             return redirect("members:member_detail", pk=member.pk)
+        for err in form.non_field_errors():
+            messages.error(request, err)
         messages.error(request, "Please correct the errors below.")
     else:
         form = _get_role_form(member.role)(instance=member, user=request.user)
 
     context = {
         **_owner_ctx(request),
-        "form":           form,
-        "member":         member,
-        "institute_type": institute_type,
+        "form":             form,
+        "member":           member,
+        "institute_type":   institute_type,
+        "blocking_reasons": _build_blocking_reasons(member, request.user),
     }
     return render(request, "members/member_edit.html", context)
 
@@ -659,6 +761,67 @@ def member_reactivate(request, pk):
 
 
 @login_required
+def teacher_add_leave(request, pk):
+    """
+    Add/extend leave days for a Teacher currently marked Inactive (On Leave).
+    """
+    from django.urls import reverse as _reverse
+    from core.security import is_safe_redirect_url
+
+    if request.method != "POST":
+        if _wants_json(request):
+            return JsonResponse({"success": False, "message": "Method not allowed."}, status=405)
+        return redirect("members:teachers_inactive_retired")
+
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+    fallback = _reverse("members:teachers_inactive_retired")
+    candidate = request.POST.get("next") or request.META.get("HTTP_REFERER") or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
+
+    if member.role != "teacher" or member.status != "inactive" or member.inactive_reason_type != Member.INACTIVE_REASON_ON_LEAVE:
+        msg = "Leave days can only be added for an Inactive teacher currently on leave."
+        if _wants_json(request):
+            return JsonResponse({"success": False, "message": msg}, status=400)
+        messages.error(request, msg)
+        return redirect(next_url)
+
+    raw_days = request.POST.get("additional_days")
+    if raw_days is None and request.body:
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+            raw_days = body.get("additional_days")
+        except (ValueError, UnicodeDecodeError):
+            raw_days = None
+
+    try:
+        additional_days = int(raw_days)
+    except (TypeError, ValueError):
+        additional_days = 0
+
+    if additional_days < 1:
+        msg = "Please enter a valid number of additional leave days (minimum 1)."
+        if _wants_json(request):
+            return JsonResponse({"success": False, "message": msg}, status=400)
+        messages.error(request, msg)
+        return redirect(next_url)
+
+    member.leave_days = (member.leave_days or 0) + additional_days
+    member.save()
+
+    msg = f"Added {additional_days} day(s) of leave for {member.full_name}. Total leave: {member.leave_days} days."
+    if _wants_json(request):
+        return JsonResponse({
+            "success": True,
+            "message": msg,
+            "leave_days": member.leave_days,
+            "leave_end_date": member.leave_end_date.strftime("%d %b %Y") if member.leave_end_date else None,
+        })
+
+    messages.success(request, msg)
+    return redirect(next_url)
+
+
+@login_required
 def member_mark_cleared(request, pk):
     """
     Mark a member as cleared.
@@ -801,6 +964,7 @@ def clearance_check(request):
                 "phone":            member.phone or "",
                 "department":       member.department.name if member.department else None,
                 "role":             member.get_role_display(),
+                "role_code":        member.role,
                 "status":           member.status,
                 "clearance_status": member.clearance_status,
                 "pending_books":    pending_books,
@@ -1015,11 +1179,14 @@ def issue_clearance(request, pk):
 
     # Parse body — support JSON body and form POST
     confirm = False
+    target_status = ""
     try:
         body    = json.loads(request.body or "{}")
         confirm = bool(body.get("confirm", False))
+        target_status = (body.get("target_status") or "").strip().lower()
     except (json.JSONDecodeError, ValueError):
         confirm = request.POST.get("confirm") == "true"
+        target_status = (request.POST.get("target_status") or "").strip().lower()
 
     # ── Full blocking check using the transactions app ────────────────────────
     blocking = _build_blocking_reasons(member, request.user)
@@ -1049,14 +1216,22 @@ def issue_clearance(request, pk):
     # All clear
     if not confirm:
         # Step 1: preflight only — no DB write
+        if member.role == "teacher":
+            preflight_msg = (
+                f"{member.full_name} has no pending books, fines, or lost-item obligations. "
+                "Select the target status and confirm to issue the library clearance certificate."
+            )
+        else:
+            preflight_msg = (
+                f"{member.full_name} has no pending books, fines, or lost-item obligations. "
+                "Confirm to issue the certificate and move them to Passout."
+            )
         return JsonResponse({
             "success":        True,
             "ready":          True,
-            "message": (
-                f"{member.full_name} has no pending books, fines, or lost-item obligations. "
-                "Confirm to issue the certificate and move them to Passout."
-            ),
+            "message":        preflight_msg,
             "current_status": member.status,
+            "role_code":      member.role,
         })
 
     # Step 2: commit
@@ -1066,18 +1241,38 @@ def issue_clearance(request, pk):
         member.clearance_date   = now
         member.cleared_by       = request.user
 
-    member.status = "passout"
+    if member.role == "teacher":
+        if target_status == "transferred":
+            member.status = "inactive"
+            member.inactive_reason_type = Member.INACTIVE_REASON_TRANSFERRED
+            member.inactive_reason = "Transferred"
+            action_note = "marked Inactive (Transferred)"
+        elif target_status == "retired":
+            member.status = "retired"
+            action_note = "marked Retired"
+        else:
+            action_note = "granted Library Clearance"
+    else:
+        member.status = "passout"
+        action_note = "moved to Passout"
+
     member.save()
+    try:
+        from portal.services import sync_member_portal_status
+        sync_member_portal_status(member)
+    except Exception:
+        pass
 
     from django.urls import reverse as _reverse
     cert_url = _reverse("members:clearance_certificate", kwargs={"pk": member.pk})
 
     return JsonResponse({
         "success":         True,
-        "message":         f"Clearance issued. {member.full_name} has been moved to Passout.",
+        "message":         f"Clearance issued. {member.full_name} has been {action_note}.",
         "certificate_url": cert_url,
         "member_id":       member.member_id,
         "full_name":       member.full_name,
+        "new_status":      member.status,
     })
 
 

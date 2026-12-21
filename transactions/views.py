@@ -428,7 +428,7 @@ def _block_member_if_overdue(member, library) -> bool:
     returned. Called after sync. Returns True if the member was blocked.
     """
     if _member_has_overdue_loan(member, library):
-        if getattr(member, "status", "active") not in ("blocked", "inactive", "passout"):
+        if getattr(member, "status", "active") not in ("blocked", "inactive", "passout", "retired"):
             try:
                 member.status = "blocked"
                 member.save(update_fields=["status"])

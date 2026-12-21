@@ -132,6 +132,72 @@ document.addEventListener('DOMContentLoaded', () => {
   const checkedRadio = document.querySelector('input[name="role"]:checked');
   if (checkedRadio) applyRoleLabels(checkedRadio.value);
 
+  // ── Teacher Status & Inactive Reason (Transferred vs On Leave) ──────────
+  const statusSelect = $('status');
+  const inactivePanel = $('teacherInactivePanel');
+  const reasonSelect = $('inactiveReasonType');
+  const leaveDaysWrap = $('teacherLeaveDaysWrap');
+  const leaveStartWrap = $('teacherLeaveStartWrap');
+  const addLeaveWrap = $('teacherAddLeaveWrap');
+  const transferNotice = $('teacherTransferNotice');
+
+  function syncTeacherStatusOptions(role) {
+    if (!statusSelect) return;
+    const currentStatus = statusSelect.dataset.currentStatus || '';
+    const thirdOpt = statusSelect.querySelector('option[value="passout"], option[value="retired"]');
+    if (role === 'teacher') {
+      if (thirdOpt && thirdOpt.value === 'passout') {
+        thirdOpt.value = 'retired';
+        thirdOpt.textContent = 'Retired';
+      } else if (!thirdOpt && currentStatus !== 'retired') {
+        const opt = document.createElement('option');
+        opt.value = 'retired';
+        opt.textContent = 'Retired';
+        statusSelect.appendChild(opt);
+      }
+    } else {
+      if (thirdOpt && thirdOpt.value === 'retired') {
+        thirdOpt.value = 'passout';
+        thirdOpt.textContent = 'Pass Out';
+      } else if (!thirdOpt && currentStatus !== 'passout') {
+        const opt = document.createElement('option');
+        opt.value = 'passout';
+        opt.textContent = 'Pass Out';
+        statusSelect.appendChild(opt);
+      }
+    }
+  }
+
+  function updateTeacherInactiveUI() {
+    if (!inactivePanel || !statusSelect) return;
+    const activeRole = document.querySelector('input[name="role"]:checked')?.value || 'student';
+    const currentStatus = statusSelect.dataset.currentStatus || '';
+    const effectiveStatus = statusSelect.value || currentStatus;
+    const showPanel = activeRole === 'teacher' && effectiveStatus === 'inactive';
+
+    inactivePanel.style.display = showPanel ? '' : 'none';
+    if (!showPanel) return;
+
+    const reason = reasonSelect ? reasonSelect.value : '';
+    if (leaveDaysWrap) leaveDaysWrap.style.display = reason === 'on_leave' ? '' : 'none';
+    if (leaveStartWrap) leaveStartWrap.style.display = reason === 'on_leave' ? '' : 'none';
+    if (addLeaveWrap) addLeaveWrap.style.display = reason === 'on_leave' ? '' : 'none';
+    if (transferNotice) transferNotice.style.display = reason === 'transferred' ? '' : 'none';
+  }
+
+  document.querySelectorAll('.role-option').forEach(label => {
+    label.addEventListener('click', () => {
+      const role = document.querySelector('input[name="role"]:checked')?.value || 'student';
+      syncTeacherStatusOptions(role);
+      updateTeacherInactiveUI();
+    });
+  });
+
+  if (statusSelect) statusSelect.addEventListener('change', updateTeacherInactiveUI);
+  if (reasonSelect) reasonSelect.addEventListener('change', updateTeacherInactiveUI);
+  syncTeacherStatusOptions(checkedRadio ? checkedRadio.value : 'student');
+  updateTeacherInactiveUI();
+
 
   // ── Select-or-create ──────────────────────────────────────────────────────
 

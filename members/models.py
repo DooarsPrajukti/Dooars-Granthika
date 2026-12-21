@@ -20,6 +20,7 @@ Photo Storage Note:
 """
 
 import os
+from datetime import timedelta
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.validators import RegexValidator
@@ -207,6 +208,14 @@ class Member(models.Model):
         ("inactive", "Inactive"),
         ("blocked", "Blocked"),
         ("passout", "Pass Out"),
+        ("retired", "Retired"),
+    ]
+
+    INACTIVE_REASON_TRANSFERRED = "transferred"
+    INACTIVE_REASON_ON_LEAVE = "on_leave"
+    INACTIVE_REASON_CHOICES = [
+        (INACTIVE_REASON_TRANSFERRED, "Transferred"),
+        (INACTIVE_REASON_ON_LEAVE, "On Leave"),
     ]
 
     CLEARANCE_STATUS_CHOICES = [
@@ -356,6 +365,33 @@ class Member(models.Model):
         null=True,
         help_text="Reason for marking the member inactive.",
     )
+    inactive_reason_type = models.CharField(
+        max_length=20,
+        choices=INACTIVE_REASON_CHOICES,
+        blank=True,
+        default="",
+        help_text="Structured inactive reason for teachers (Transferred or On Leave).",
+    )
+    leave_days = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Total leave days when a teacher is inactive due to On Leave.",
+    )
+    leave_start_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Start date of teacher leave.",
+    )
+    leave_end_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Calculated end date of teacher leave.",
+    )
+    retired_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Automatically set when a teacher's status changes to 'retired'.",
+    )
 
     # ── Clearance ─────────────────────────────────────────────────────────────
     clearance_status = models.CharField(
@@ -411,6 +447,8 @@ class Member(models.Model):
         Returns a human-readable status label.
         For passout members the label is role-aware.
         """
+        if self.status == "retired":
+            return "Retired"
         if self.status != "passout":
             return self.get_status_display()
         return {
@@ -418,6 +456,22 @@ class Member(models.Model):
             "teacher": "Ex-Teacher",
             "general": "Former Member",
         }.get(self.role, "Passout")
+
+    @property
+    def teacher_reason_display(self) -> str:
+        """Readable status/reason summary for inactive or retired teachers."""
+        if self.status == "retired":
+            return "Retired"
+        if self.status == "inactive":
+            if self.inactive_reason_type == self.INACTIVE_REASON_TRANSFERRED:
+                return "Transferred"
+            if self.inactive_reason_type == self.INACTIVE_REASON_ON_LEAVE:
+                if self.leave_days:
+                    unit = "day" if self.leave_days == 1 else "days"
+                    return f"On Leave ({self.leave_days} {unit})"
+                return "On Leave"
+            return self.inactive_reason or "Inactive"
+        return self.get_status_display()
 
     @property
     def books_issued_count(self) -> int:
@@ -508,14 +562,46 @@ class Member(models.Model):
         if not self.member_id:
             self.member_id = self._generate_member_id(self.owner, self.role)
 
-        # Manage inactive_since timestamp automatically
+        # Manage inactive_since / leave / retired metadata automatically
         if self.status == "inactive":
             if not self.inactive_since:
                 self.inactive_since = timezone.now()
-        else:
-            # Clear inactive metadata when re-activating
+            self.retired_at = None
+            if self.inactive_reason_type == self.INACTIVE_REASON_ON_LEAVE:
+                if self.leave_days:
+                    if not self.leave_start_date:
+                        self.leave_start_date = timezone.now().date()
+                    self.leave_end_date = self.leave_start_date + timedelta(
+                        days=max(0, int(self.leave_days) - 1)
+                    )
+                    unit = "day" if int(self.leave_days) == 1 else "days"
+                    self.inactive_reason = f"On Leave ({int(self.leave_days)} {unit})"
+                elif not self.inactive_reason:
+                    self.inactive_reason = "On Leave"
+            elif self.inactive_reason_type == self.INACTIVE_REASON_TRANSFERRED:
+                self.leave_days = None
+                self.leave_start_date = None
+                self.leave_end_date = None
+                if not self.inactive_reason:
+                    self.inactive_reason = "Transferred"
+        elif self.status == "retired":
+            if not self.retired_at:
+                self.retired_at = timezone.now()
             self.inactive_since = None
             self.inactive_reason = None
+            self.inactive_reason_type = ""
+            self.leave_days = None
+            self.leave_start_date = None
+            self.leave_end_date = None
+        else:
+            # Clear inactive / retired metadata when active or other non-inactive state
+            self.inactive_since = None
+            self.inactive_reason = None
+            self.inactive_reason_type = ""
+            self.leave_days = None
+            self.leave_start_date = None
+            self.leave_end_date = None
+            self.retired_at = None
 
         super().save(*args, **kwargs)
 

@@ -105,10 +105,17 @@ _EDITABLE_MEMBER_STATUSES = [
     ("passout", "Pass Out"),
 ]
 
+_TEACHER_EDITABLE_STATUSES = [
+    ("active", "Active"),
+    ("inactive", "Inactive"),
+    ("retired", "Retired"),
+]
 
-def allowed_member_status_transitions(current_status: str) -> list[tuple[str, str]]:
+
+def allowed_member_status_transitions(current_status: str, *, role: str = "student") -> list[tuple[str, str]]:
     """Return allowed target status choices when editing an existing member."""
-    return [(val, label) for val, label in _EDITABLE_MEMBER_STATUSES if val != current_status]
+    pool = _TEACHER_EDITABLE_STATUSES if role == "teacher" else _EDITABLE_MEMBER_STATUSES
+    return [(val, label) for val, label in pool if val != current_status]
 
 
 class _MemberStatusPolicyMixin:
@@ -117,7 +124,16 @@ class _MemberStatusPolicyMixin:
       - Creating a member allows only 'active'.
       - Editing a member allows leaving status unchanged ('') or changing to
         another valid status (excluding the member's current status).
+      - Teachers use Active / Inactive / Retired (never Pass Out).
     """
+
+    def _effective_role(self) -> str:
+        role = getattr(self, "MEMBER_ROLE", "") or ""
+        if role:
+            return role
+        if self.instance and self.instance.pk:
+            return self.instance.role or "student"
+        return "student"
 
     def _configure_status_policy(self):
         if self.instance and self.instance.pk:
@@ -135,7 +151,9 @@ class _MemberStatusPolicyMixin:
             field.choices = [("active", "Active")]
             field.initial = "active"
         else:
-            transitions = allowed_member_status_transitions(self._original_status)
+            transitions = allowed_member_status_transitions(
+                self._original_status, role=self._effective_role()
+            )
             field.choices = [("", f"{self._original_status_label} (Current — leave unchanged)")] + transitions
             field.initial = ""
 
@@ -151,6 +169,11 @@ class _MemberStatusPolicyMixin:
             return "active"
         if not val:
             return self._original_status
+        role = self._effective_role()
+        if role == "teacher" and val == "passout":
+            raise ValidationError("Teachers cannot be marked Pass Out. Use Inactive or Retired.")
+        if role != "teacher" and val == "retired":
+            raise ValidationError("Only Teachers / Faculty can be marked Retired.")
         return val
 
 
@@ -999,6 +1022,12 @@ class TeacherMemberForm(_BaseMemberForm):
         label="Employee ID",
         help_text="Stored in the Roll Number field.",
     )
+    additional_leave_days = forms.IntegerField(
+        required=False,
+        min_value=1,
+        widget=_number("Add extra days…", min="1"),
+        label="Add Extra Leave Days",
+    )
 
     class Meta(_BaseMemberForm.Meta):
         fields = [
@@ -1011,7 +1040,16 @@ class TeacherMemberForm(_BaseMemberForm):
             "academic_notes",
             # Library
             "status",
+            "inactive_reason_type",
+            "leave_days",
+            "leave_start_date",
         ]
+        widgets = {
+            **_BaseMemberForm.Meta.widgets,
+            "inactive_reason_type": _select(),
+            "leave_days": _number("Number of leave days", min="1"),
+            "leave_start_date": _date(),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1021,11 +1059,75 @@ class TeacherMemberForm(_BaseMemberForm):
         self.fields["department"].help_text = (
             "Select an existing department or type a new one below."
         )
+        self.fields["inactive_reason_type"].required = False
+        self.fields["inactive_reason_type"].choices = [
+            ("", "— Select inactive reason —"),
+            *Member.INACTIVE_REASON_CHOICES,
+        ]
+        self.fields["leave_days"].required = False
+        self.fields["leave_start_date"].required = False
 
         # Populate designation / employee_id from instance on edit
         if self.instance and self.instance.pk:
             self.fields["designation"].initial = self.instance.specialization or ""
             self.fields["employee_id"].initial = self.instance.roll_number or ""
+
+    def clean(self):
+        cleaned = super().clean()
+        target_status = cleaned.get("status") or self._original_status or "active"
+
+        if target_status == "inactive":
+            reason_type = (cleaned.get("inactive_reason_type") or "").strip()
+            if reason_type not in (
+                Member.INACTIVE_REASON_TRANSFERRED,
+                Member.INACTIVE_REASON_ON_LEAVE,
+            ):
+                self.add_error(
+                    "inactive_reason_type",
+                    "Please select a reason for marking this teacher inactive (Transferred or On Leave).",
+                )
+            elif reason_type == Member.INACTIVE_REASON_ON_LEAVE:
+                base_days = cleaned.get("leave_days")
+                extra_days = cleaned.get("additional_leave_days") or 0
+                if base_days is None and self.instance and self.instance.pk:
+                    base_days = self.instance.leave_days
+                total_days = (base_days or 0) + extra_days
+                if total_days < 1:
+                    self.add_error(
+                        "leave_days",
+                        "Please specify how many days of leave the teacher is taking (at least 1 day).",
+                    )
+                else:
+                    cleaned["leave_days"] = total_days
+            elif reason_type == Member.INACTIVE_REASON_TRANSFERRED:
+                cleaned["leave_days"] = None
+                cleaned["leave_start_date"] = None
+                if self.instance and self.instance.pk and self.user:
+                    from .views import _build_blocking_reasons
+                    blocking = _build_blocking_reasons(self.instance, self.user)
+                    if blocking["has_blocking"]:
+                        details = []
+                        if blocking["active_loans"]:
+                            details.append(f"{blocking['active_loans']} unreturned book(s)")
+                        if blocking["lost_items"]:
+                            details.append(f"{blocking['lost_items']} unresolved lost item(s)")
+                        if blocking["unpaid_fine"] > 0:
+                            details.append(f"₹{blocking['unpaid_fine']:.2f} unpaid fine(s)")
+                        raise ValidationError(
+                            "Library clearance is required before transferring this teacher. "
+                            f"Pending obligations: {', '.join(details)}."
+                        )
+                    if self.instance.clearance_status != "cleared":
+                        raise ValidationError(
+                            "Library clearance is required before transferring this teacher. "
+                            "Please complete clearance in Clearance Check first."
+                        )
+        else:
+            cleaned["inactive_reason_type"] = ""
+            cleaned["leave_days"] = None
+            cleaned["leave_start_date"] = None
+
+        return cleaned
 
     def save_with_create(self, commit=True):
         # Map extra fields → model fields before the base save runs (accept template fallback names too)

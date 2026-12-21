@@ -241,6 +241,7 @@ def member_report(request):
             ("active",  "Active"),
             ("inactive","Inactive"),
             ("passout", "Passed Out"),
+            ("retired", "Retired"),
         ],
     })
 
