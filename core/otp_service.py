@@ -341,13 +341,14 @@ def resolve_library_account(identifier: str):
             email = (lib.institute_email if lib and lib.institute_email else lib_user.email) or clean_email
             return lib_user, lib, email
 
-        # 3. Check unique linked Member (Student / Teacher / General Library Member)
+        # 3. Check unique linked Member (Teacher / General Library Member; Students must sign in via User ID)
         member_matches = list(
             Member.objects.select_related("user", "owner", "owner__library")
             .filter(
                 Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
                 user__isnull=False,
             )
+            .exclude(role="student")
             .distinct()[:2]
         )
         if len(member_matches) == 1:
@@ -390,14 +391,31 @@ def resolve_library_account(identifier: str):
 
 def resolve_portal_member(identifier: str, expected_role: str):
     """
-    Find a portal Member (`student`, `teacher`, `general`) by User ID (`user.username`)
-    OR Email ID (`member.email` / `user.email`).
-    Student ID / Member ID / Roll Number are NOT accepted for portal sign-in.
+    Find a portal Member:
+      - `student`: strictly by Student User ID (`user.username`) + Email OTP
+        (Email ID and Student ID / Roll Number are not accepted).
+      - `teacher` / `general`: by User ID (`user.username`) OR Email ID.
     Returns (member, error_message).
     """
     from members.models import Member
 
     clean = (identifier or "").strip()
+    if expected_role == "student":
+        if not clean:
+            return None, "Please enter your Student User ID."
+        if "@" in clean:
+            return None, "Students must sign in using their Student User ID (not Email ID)."
+        member = (
+            Member.objects.select_related("user", "owner", "owner__library")
+            .filter(user__username__iexact=clean)
+            .first()
+        )
+        if member is None:
+            if Member.objects.filter(Q(member_id__iexact=clean) | Q(roll_number__iexact=clean)).exists():
+                return None, "Student ID / Roll Number cannot be used to sign in. Please enter your Student User ID."
+            return None, "No student portal account found for that User ID."
+        return member, ""
+
     if not clean:
         return None, "Please enter your User ID or Email ID."
 

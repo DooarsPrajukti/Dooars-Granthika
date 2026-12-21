@@ -1,5 +1,5 @@
 {% extends "portal/member/base_member.html" %}
-{% block title %}Member Dashboard — Dooars Granthika{% endblock %}
+{% block title %}Member Dashboard — {{ library.library_name|default:site_cfg.site_name }}{% endblock %}
 {% block nav_home %}active{% endblock %}
 {% block page_heading %}Library Member Dashboard{% endblock %}
 

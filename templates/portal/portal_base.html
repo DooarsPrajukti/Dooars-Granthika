@@ -4,8 +4,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}Portal — Dooars Granthika{% endblock %}</title>
-  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
+  <title>{% block title %}{{ library.library_name|default:"Portal" }} — {{ site_cfg.site_name }}{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% if library and library.library_logo %}{% url 'portal:library_logo' %}?v={{ library.updated_at.timestamp|floatformat:0 }}{% else %}{% url 'site_logo' %}{% endif %}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
@@ -92,11 +92,19 @@
 <div class="portal-shell">
   <aside class="portal-sidebar">
     <div>
-      <a href="{% url 'home' %}" class="portal-brand">
-        <img src="{% static 'assets/img/logo2.png' %}" alt="Logo" />
+      <a href="{% if member.role == 'student' %}{% url 'portal:student_dashboard' %}{% elif member.role == 'teacher' %}{% url 'portal:teacher_dashboard' %}{% else %}{% url 'portal:member_dashboard' %}{% endif %}" class="portal-brand">
+        <img src="{% if library and library.library_logo %}{% url 'portal:library_logo' %}?v={{ library.updated_at.timestamp|floatformat:0 }}{% else %}{% url 'site_logo' %}{% endif %}"
+             alt="{{ library.library_name|default:'Library' }} Logo"
+             style="object-fit:contain;" />
         <div>
-          <div class="portal-brand-name">Dooars Granthika</div>
-          <div class="portal-brand-sub">{{ library.library_name }}</div>
+          <div class="portal-brand-name">{{ library.library_name|default:site_cfg.site_name }}</div>
+          <div class="portal-brand-sub">
+            {% if library.institute_name and library.institute_name != library.library_name %}
+              {{ library.institute_name }}
+            {% else %}
+              {{ site_cfg.site_name }}
+            {% endif %}
+          </div>
         </div>
       </a>
       <nav class="portal-nav">
@@ -126,9 +134,14 @@
 
   <div class="portal-main">
     <header class="portal-topbar">
-      <div>
-        <h1>{% block page_heading %}Portal{% endblock %}</h1>
-        <small>{{ library.library_name }} ({{ library.library_code }})</small>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <img src="{% if library and library.library_logo %}{% url 'portal:library_logo' %}?v={{ library.updated_at.timestamp|floatformat:0 }}{% else %}{% url 'site_logo' %}{% endif %}"
+             alt="{{ library.library_name|default:'Library' }} Logo"
+             style="width:36px; height:36px; border-radius:8px; object-fit:contain; border:1px solid var(--border); background:#fff; padding:2px;" />
+        <div>
+          <h1>{% block page_heading %}Portal{% endblock %}</h1>
+          <small>{{ library.library_name }} ({{ library.library_code }}){% if library.institute_name and library.institute_name != library.library_name %} · {{ library.institute_name }}{% endif %}</small>
+        </div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
         {% if unread_notifications_count %}

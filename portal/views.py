@@ -154,22 +154,31 @@ def portal_home(request):
 
 @never_cache
 def _handle_role_login(request, expected_role: str):
-    """Shared passwordless Email-OTP login logic for Student, Teacher, and Member portals (User ID or Email ID)."""
+    """Shared passwordless Email-OTP login logic for Student (User ID + OTP), Teacher, and Member portals."""
     role_meta = {
         "student": {
             "title": "Student Portal",
-            "subtitle": "Institution Students — Sign in with your User ID or Email ID & Email OTP",
+            "subtitle": "Institution Students — Sign in with your Student User ID & Email OTP",
             "badge": "Institution Student",
+            "id_label": "Student User ID",
+            "id_placeholder": "Enter Student User ID (e.g. USR12345678)",
+            "change_label": "← Change User ID",
         },
         "teacher": {
             "title": "Teacher Portal",
             "subtitle": "Institution Faculty — Sign in with your User ID or Email ID & Email OTP",
             "badge": "Institution Teacher",
+            "id_label": "User ID or Email ID",
+            "id_placeholder": "Enter User ID (e.g. USR12345678) or Email ID",
+            "change_label": "← Change User ID / Email",
         },
         "general": {
             "title": "Member Portal",
             "subtitle": "Rural & Urban Libraries — Sign in with your User ID or Email ID & Email OTP",
             "badge": "Library Member",
+            "id_label": "User ID or Email ID",
+            "id_placeholder": "Enter User ID (e.g. USR12345678) or Email ID",
+            "change_label": "← Change User ID / Email",
         },
     }[expected_role]
 
@@ -232,7 +241,7 @@ def _handle_role_login(request, expected_role: str):
                 identifier=pending["otp_identifier"],
                 recipient_email=pending["email"],
                 user=member.user,
-                context_label=role_meta["title"],
+                context_label=pending.get("otp_context") or role_meta["title"],
             )
             if otp_rec is None:
                 messages.error(
@@ -282,6 +291,7 @@ def _handle_role_login(request, expected_role: str):
                 identifier=pending["otp_identifier"],
                 code=otp_code,
                 otp_id=pending.get("otp_id"),
+                expected_user=member.user,
             )
             if not ok:
                 messages.error(request, err)
@@ -347,14 +357,17 @@ def _handle_role_login(request, expected_role: str):
             if not recipient_email:
                 messages.error(request, "No email address is registered on your profile to receive OTP.")
             else:
-                otp_identifier = f"{expected_role}:{recipient_email.lower()}"
+                lib = getattr(member.owner, "library", None)
+                lib_name = lib.library_name if lib else ""
+                otp_context = f"{lib_name} ({role_meta['title']})" if lib_name else role_meta["title"]
+                otp_identifier = f"{expected_role}:{member.pk}:{recipient_email.lower()}"
                 otp_rec, _ = issue_otp(
                     scope=OTPVerification.SCOPE_PORTAL,
                     purpose=OTPVerification.PURPOSE_LOGIN,
                     identifier=otp_identifier,
                     recipient_email=recipient_email,
                     user=member.user,
-                    context_label=role_meta["title"],
+                    context_label=otp_context,
                 )
                 if otp_rec is None:
                     messages.error(
@@ -367,6 +380,8 @@ def _handle_role_login(request, expected_role: str):
                         "email": recipient_email.lower(),
                         "otp_identifier": otp_identifier,
                         "display_identifier": identifier,
+                        "library_name": lib_name,
+                        "otp_context": otp_context,
                         "masked_email": mask_email(recipient_email),
                         "otp_id": otp_rec.pk,
                     }
@@ -403,6 +418,24 @@ def portal_logout(request):
     logout(request)
     messages.success(request, "Signed out of portal.")
     return redirect(target)
+
+
+@login_required
+def portal_library_logo(request):
+    """Serve the authenticated portal member's specific library logo (or site logo fallback)."""
+    _, library = _resolve_member_and_library(request.user)
+    if library is not None and library.library_logo:
+        logo_bytes = bytes(library.library_logo)
+        if logo_bytes:
+            mime = (library.library_logo_mime or "image/png").strip() or "image/png"
+            if mime not in ("image/jpeg", "image/png", "image/webp"):
+                mime = "application/octet-stream"
+            resp = HttpResponse(logo_bytes, content_type=mime)
+            resp["Cache-Control"] = "private, max-age=300"
+            resp["X-Content-Type-Options"] = "nosniff"
+            return resp
+    from core.views import site_logo_view
+    return site_logo_view(request)
 
 
 @login_required

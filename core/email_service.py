@@ -2220,6 +2220,11 @@ def send_portal_credentials_email(member, username, password, library, portal_ur
     login_note = f"\nPortal URL : {portal_url}" if portal_url else ""
     subject = f"Your {portal_label} Access Details — {getattr(library, 'library_name', 'Dooars Granthika')}"
 
+    if member.role == "student":
+        signin_line = f"Sign in anytime using your Student User ID ({username}) with Email OTP verification."
+    else:
+        signin_line = f"Sign in anytime using your User ID ({username}) or registered Email ID with Email OTP verification."
+
     plain_message = f"""
 Hello {member.full_name},
 
@@ -2231,7 +2236,7 @@ Role             : {member.get_role_display()}
 User ID          : {username}  (use this User ID to sign in)
 Email            : {recipient}{login_note}
 
-Sign in anytime using your User ID ({username}) or registered Email ID with Email OTP verification.
+{signin_line}
 
 Dooars Granthika — {getattr(library, 'library_name', '')}
 """
@@ -2242,6 +2247,17 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         f'</div>'
         if portal_url else ""
     )
+
+    if member.role == "student":
+        signin_html = (
+            f'Sign in using your Student <strong>User ID ({escape(username)})</strong>'
+            f' — a 6-digit OTP will be sent to this email.'
+        )
+    else:
+        signin_html = (
+            f'Sign in using your <strong>User ID ({escape(username)})</strong>'
+            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
+        )
 
     body_content = f"""
         <p class="greeting">Welcome to {escape(portal_label)}! 🎓</p>
@@ -2257,7 +2273,7 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         {button_html}
 
         <div class="success-box">
-            🔐 Sign in using your <strong>User ID ({escape(username)})</strong> or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.
+            🔐 {signin_html}
         </div>
     """
 

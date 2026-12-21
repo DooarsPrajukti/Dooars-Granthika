@@ -8,7 +8,6 @@ from django.contrib.auth import (
     authenticate,
     login,
     logout,
-    update_session_auth_hash,
 )
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
@@ -1176,30 +1175,6 @@ def settings_view(request):
 
         # ── Security ──────────────────────────────────────────────
         elif section == "security":
-            user       = request.user
-            current_pw = request.POST.get("current_password", "")
-            new_pw     = request.POST.get("new_password", "")
-            confirm_pw = request.POST.get("confirm_password", "")
-
-            if current_pw or new_pw or confirm_pw:
-                if not (current_pw and new_pw and confirm_pw):
-                    messages.warning(request, "Please fill in all password fields to change your password.")
-                elif not user.check_password(current_pw):
-                    messages.error(request, "Current password is incorrect.")
-                elif new_pw != confirm_pw:
-                    messages.error(request, "New passwords do not match.")
-                else:
-                    try:
-                        validate_password(new_pw, user=user)
-                    except DjangoValidationError as exc:
-                        for err in exc.messages:
-                            messages.error(request, err)
-                    else:
-                        user.set_password(new_pw)
-                        user.save()
-                        update_session_auth_hash(request, user)
-                        messages.success(request, "Password updated successfully.")
-
             security.two_factor_auth             = request.POST.get("two_factor_auth")             == "on"
             security.lock_after_failed_attempts  = request.POST.get("lock_after_failed_attempts")  == "on"
             security.force_password_reset        = request.POST.get("force_password_reset")        == "on"

@@ -99,11 +99,66 @@ def _compress_photo(upload_file, max_size=(400, 400), quality=85):
         raise forms.ValidationError("Uploaded photo could not be processed safely.")
 
 
+_EDITABLE_MEMBER_STATUSES = [
+    ("active", "Active"),
+    ("inactive", "Inactive"),
+    ("passout", "Pass Out"),
+]
+
+
+def allowed_member_status_transitions(current_status: str) -> list[tuple[str, str]]:
+    """Return allowed target status choices when editing an existing member."""
+    return [(val, label) for val, label in _EDITABLE_MEMBER_STATUSES if val != current_status]
+
+
+class _MemberStatusPolicyMixin:
+    """
+    Enforce member lifecycle rules on forms:
+      - Creating a member allows only 'active'.
+      - Editing a member allows leaving status unchanged ('') or changing to
+        another valid status (excluding the member's current status).
+    """
+
+    def _configure_status_policy(self):
+        if self.instance and self.instance.pk:
+            self._original_status = self.instance.status or "active"
+            self._original_status_label = self.instance.get_status_display()
+        else:
+            self._original_status = None
+            self._original_status_label = "Active"
+
+        field = self.fields.get("status")
+        if field is None:
+            return
+        field.required = False
+        if self._original_status is None:
+            field.choices = [("active", "Active")]
+            field.initial = "active"
+        else:
+            transitions = allowed_member_status_transitions(self._original_status)
+            field.choices = [("", f"{self._original_status_label} (Current — leave unchanged)")] + transitions
+            field.initial = ""
+
+    def clean_status(self):
+        val = (self.cleaned_data.get("status") or "").strip()
+        if self._original_status is None:
+            if not val:
+                return "active"
+            if val != "active":
+                raise ValidationError(
+                    "New members can only be added with Active status. Edit the member later to change status."
+                )
+            return "active"
+        if not val:
+            return self._original_status
+        return val
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # MemberForm  (legacy / generic — kept for backward compatibility)
 # ══════════════════════════════════════════════════════════════════════════════
 
-class MemberForm(forms.ModelForm):
+class MemberForm(_MemberStatusPolicyMixin, forms.ModelForm):
     """
     Generic member create / edit form (non-role-specific).
 
@@ -215,6 +270,8 @@ class MemberForm(forms.ModelForm):
         # All FK fields optional
         for f in ("department", "course", "year", "semester"):
             self.fields[f].required = False
+
+        self._configure_status_policy()
 
     # ── Field-level validation ────────────────────────────────────────────────
 
@@ -525,7 +582,7 @@ class SemesterForm(forms.ModelForm):
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class _BaseMemberForm(forms.ModelForm):
+class _BaseMemberForm(_MemberStatusPolicyMixin, forms.ModelForm):
     """
     Common fields, validation, and save logic shared by all three role forms.
 
@@ -643,6 +700,8 @@ class _BaseMemberForm(forms.ModelForm):
                   "specialization", "academic_notes"):
             if f in self.fields:
                 self.fields[f].required = False
+
+        self._configure_status_policy()
 
     # ── Shared validation ─────────────────────────────────────────────────────
 

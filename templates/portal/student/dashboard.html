@@ -1,5 +1,5 @@
 {% extends "portal/student/base_student.html" %}
-{% block title %}Student Dashboard — Dooars Granthika{% endblock %}
+{% block title %}Student Dashboard — {{ library.library_name|default:site_cfg.site_name }}{% endblock %}
 {% block nav_home %}active{% endblock %}
 {% block page_heading %}Student Dashboard{% endblock %}
 

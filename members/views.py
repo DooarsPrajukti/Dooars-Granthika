@@ -416,10 +416,10 @@ def member_add(request):
                 )
             except Exception:
                 pass
-            if portal_created:
+            if portal_created and member.user:
                 messages.success(
                     request,
-                    f"Member {member.full_name} added and portal login credentials emailed to {member.email}!",
+                    f"Member {member.full_name} added! Login User ID: {member.user.username} (emailed to {member.email}).",
                 )
             else:
                 messages.success(request, f"Member {member.full_name} added successfully!")

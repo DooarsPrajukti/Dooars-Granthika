@@ -1,5 +1,5 @@
 {% extends "portal/teacher/base_teacher.html" %}
-{% block title %}Teacher Dashboard — Dooars Granthika{% endblock %}
+{% block title %}Teacher Dashboard — {{ library.library_name|default:site_cfg.site_name }}{% endblock %}
 {% block nav_home %}active{% endblock %}
 {% block page_heading %}Teacher Workspace{% endblock %}
 

@@ -105,7 +105,14 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn(lib.user.username, mail.outbox[-1].body)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
-    def test_portal_student_otp_login_by_email_and_institutional_id(self, _mock_mail):
+    def test_portal_student_otp_login_strict_user_id_and_library_branding(self, _mock_mail):
+        import io
+        from PIL import Image
+
+        logo_buf = io.BytesIO()
+        Image.new("RGB", (8, 8), color="teal").save(logo_buf, format="PNG")
+        logo_bytes = logo_buf.getvalue()
+
         plan = Plan.objects.create(
             name="Pro",
             slug="pro",
@@ -125,6 +132,8 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             district="Alipurduar",
             state="WB",
             country="India",
+            library_logo=logo_bytes,
+            library_logo_mime="image/png",
         )
         Subscription.objects.create(
             library=lib,
@@ -152,35 +161,39 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertTrue(portal_user.username.startswith("USR"))
         self.assertNotEqual(portal_user.username, student.member_id)
 
-        # Student ID is rejected on Student Portal login, while Email ID & User ID MUST work
+        # Student login page label shows Student User ID only
+        stu_login_html = self.client.get(reverse("portal:student_login")).content.decode("utf-8")
+        self.assertIn("Student User ID", stu_login_html)
+
+        # Both Student ID and Email ID MUST be rejected on Student Portal login
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": "INST-STU-007",
         })
         self.assertEqual(len(mail.outbox), 0)
 
-        # Login using Email ID -> OTP sent to student email
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": "ananya@example.com",
         })
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
-        otp_email = _extract_otp(mail.outbox[-1])
-        resp_email = self.client.post(reverse("portal:student_login"), {
-            "action": "verify_otp",
-            "otp_code": otp_email,
-        })
-        self.assertRedirects(resp_email, reverse("portal:student_dashboard"))
-        self.client.post(reverse("portal:portal_logout"))
+        self.assertEqual(len(mail.outbox), 0)
 
-        # Login using User ID -> OTP sent to student email
-        before = len(mail.outbox)
+        # Email ID MUST also NOT sign in as student via main library sign-in
+        self.client.post(reverse("accounts:signin"), {
+            "action": "send_otp",
+            "username": "ananya@example.com",
+        })
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Unauthenticated request to portal library_logo must redirect
+        self.assertEqual(self.client.get(reverse("portal:library_logo")).status_code, 302)
+
+        # Login using Student User ID + Email OTP succeeds
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": portal_user.username,
         })
-        self.assertEqual(len(mail.outbox), before + 1)
+        self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         otp1 = _extract_otp(mail.outbox[-1])
         resp1 = self.client.post(reverse("portal:student_login"), {
@@ -191,6 +204,20 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         self.assertIn("Login Confirmation", mail.outbox[-1].subject)
         self.assertIn(portal_user.username, mail.outbox[-1].body)
+
+        # After login, Student Dashboard displays that specific library's name & logo
+        dash = self.client.get(reverse("portal:student_dashboard"))
+        self.assertEqual(dash.status_code, 200)
+        dash_html = dash.content.decode("utf-8")
+        self.assertIn("Campus Library", dash_html)
+        self.assertIn("Dooars College", dash_html)
+        self.assertIn(reverse("portal:library_logo"), dash_html)
+
+        logo_resp = self.client.get(reverse("portal:library_logo"))
+        self.assertEqual(logo_resp.status_code, 200)
+        self.assertEqual(logo_resp["Content-Type"], "image/png")
+        self.assertEqual(logo_resp["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(logo_resp.content, logo_bytes)
 
     def test_email_anti_spam_headers_and_recipient_validation(self):
         html = email_service.build_html_email("Verification", "<p>Your code is 123456.</p>")
@@ -478,3 +505,115 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.client.force_login(admin_user)
         self.assertEqual(self.client.get(reverse("finance:audit_log")).status_code, 200)
         self.assertEqual(self.client.get(reverse("finance:payment_receipt", args=[pay.pk])).status_code, 200)
+
+    def test_member_add_active_only_and_edit_status_transitions(self):
+        admin_user = User.objects.create_user(username="stat_lib", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Status Library", institute_name="Status Inst",
+            institute_type="Institution", institute_email="stat@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+        self.client.force_login(admin_user)
+
+        # Add page shows ONLY Active in status dropdown (no inactive/passout options)
+        add_html = self.client.get(reverse("members:member_add")).content.decode("utf-8")
+        self.assertIn('<option value="active" selected>Active</option>', add_html)
+        self.assertNotIn('<option value="inactive"', add_html)
+        self.assertNotIn('<option value="passout"', add_html)
+
+        base_payload = {
+            "role": "teacher",
+            "first_name": "Ananya",
+            "last_name": "Sen",
+            "email": "ananya@example.com",
+            "phone": "9876543210",
+            "date_of_birth": "1990-02-01",
+            "gender": "F",
+            "new_department": "Physics",
+        }
+        # Attempting to add with passout or inactive is rejected
+        bad_add = self.client.post(reverse("members:member_add"), {**base_payload, "status": "passout"})
+        self.assertEqual(bad_add.status_code, 200)
+        self.assertFalse(Member.objects.filter(owner=admin_user, email="ananya@example.com").exists())
+
+        # Adding with active succeeds
+        ok_add = self.client.post(reverse("members:member_add"), {**base_payload, "status": "active"})
+        m = Member.objects.get(owner=admin_user, email="ananya@example.com")
+        self.assertRedirects(ok_add, reverse("members:member_detail", args=[m.pk]))
+        self.assertEqual(m.status, "active")
+
+        dept_id = m.department_id
+        # Active member edit shows ONLY Inactive and Pass Out options; blank status preserves Active
+        edit_active_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
+        self.assertNotIn('<option value="active"', edit_active_html)
+        self.assertIn('<option value="inactive"', edit_active_html)
+        self.assertIn('<option value="passout"', edit_active_html)
+
+        keep_payload = {
+            "role": "teacher",
+            "first_name": "Ananya",
+            "last_name": "Sen",
+            "email": "ananya@example.com",
+            "phone": "9876543211",
+            "date_of_birth": "1990-02-01",
+            "gender": "F",
+            "department": dept_id,
+            "status": "",
+        }
+        self.client.post(reverse("members:member_edit", args=[m.pk]), keep_payload)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "active")
+        self.assertEqual(m.phone, "9876543211")
+
+        # Active -> Inactive, then edit shows ONLY Active and Pass Out
+        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "inactive"})
+        m.refresh_from_db()
+        self.assertEqual(m.status, "inactive")
+        edit_inactive_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
+        self.assertIn('<option value="active"', edit_inactive_html)
+        self.assertNotIn('<option value="inactive"', edit_inactive_html)
+        self.assertIn('<option value="passout"', edit_inactive_html)
+
+        # Inactive -> Pass Out, then admin edit shows ONLY Active and Inactive (Pass Out not shown)
+        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "passout"})
+        m.refresh_from_db()
+        self.assertEqual(m.status, "passout")
+        edit_passout_html = self.client.get(reverse("members:member_edit", args=[m.pk])).content.decode("utf-8")
+        self.assertIn('<option value="active"', edit_passout_html)
+        self.assertIn('<option value="inactive"', edit_passout_html)
+        self.assertNotIn('<option value="passout"', edit_passout_html)
+
+        # Pass Out -> Active by admin succeeds
+        self.client.post(reverse("members:member_edit", args=[m.pk]), {**keep_payload, "status": "active"})
+        m.refresh_from_db()
+        self.assertEqual(m.status, "active")
+
+    def test_settings_hides_change_password_for_otp_accounts(self):
+        admin_user = User.objects.create_user(username="cfg_lib", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Cfg Library", institute_name="Cfg Inst",
+            institute_type="public_library", institute_email="cfg@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+        self.client.force_login(admin_user)
+
+        settings_html = self.client.get(reverse("accounts:settings")).content.decode("utf-8")
+        self.assertNotIn("Change Password", settings_html)
+        self.assertNotIn('name="current_password"', settings_html)
+        self.assertNotIn('name="new_password"', settings_html)
+        self.assertNotIn('name="confirm_password"', settings_html)
+
+        resp = self.client.post(reverse("accounts:settings"), {
+            "form_type": "security",
+            "login_email_notification": "on",
+            "failed_login_attempts_limit": "5",
+            "new_password": "ShouldNotBeSet123!",
+            "confirm_password": "ShouldNotBeSet123!",
+        })
+        self.assertRedirects(resp, reverse("accounts:settings"))
+        admin_user.refresh_from_db()
+        self.assertFalse(admin_user.has_usable_password())

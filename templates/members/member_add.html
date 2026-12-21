@@ -353,10 +353,9 @@
         <div class="form-group">
           <label for="status" class="required">Status</label>
           <select id="status" name="status" class="form-control" required>
-            <option value="active"   {% if form.status.value == 'active'   or not form.status.value %}selected{% endif %}>Active</option>
-            <option value="inactive" {% if form.status.value == 'inactive' %}selected{% endif %}>Inactive</option>
-            <option value="passout"  {% if form.status.value == 'passout'  %}selected{% endif %}>Pass Out</option>
+            <option value="active" selected>Active</option>
           </select>
+          <small class="form-hint">New members always start as Active. You can change status later via Edit Profile.</small>
           {% if form.status.errors %}<span class="error-message">{{ form.status.errors.0 }}</span>{% endif %}
         </div>
 

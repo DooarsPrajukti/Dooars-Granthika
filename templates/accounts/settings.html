@@ -183,26 +183,13 @@
     ══════════════════════════════════ -->
     <div class="settings-panel" id="tab-security">
 
-      <!-- Password -->
-      <div class="panel-section">
-        <h2 class="section-heading">Change Password</h2>
-        <p class="section-desc">Use a strong password at least 8 characters long.</p>
-
-        <div class="form-grid form-grid--single">
-          <div class="field-group">
-            <label class="field-label" for="current_password">Current Password</label>
-            <input class="field-input" type="password" id="current_password"
-                   name="current_password" placeholder="Enter current password" />
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="new_password">New Password</label>
-            <input class="field-input" type="password" id="new_password"
-                   name="new_password" placeholder="At least 8 characters" />
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="confirm_password">Confirm New Password</label>
-            <input class="field-input" type="password" id="confirm_password"
-                   name="confirm_password" placeholder="Repeat new password" />
+      <!-- Authentication Info -->
+      <div class="panel-section" style="padding-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;background:var(--bg-main);border:1.5px solid var(--border-light);border-radius:10px;padding:12px 16px;font-size:13.5px;color:var(--text-secondary);">
+          <i class="fas fa-envelope-open-text" style="color:var(--ink-accent);font-size:18px;"></i>
+          <div>
+            <strong>Passwordless Email OTP Authentication</strong><br>
+            <span>Your account signs in securely using a 6-digit Email OTP sent to your registered email — no password is needed.</span>
           </div>
         </div>
       </div>
@@ -227,22 +214,11 @@
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Lock After Failed Attempts</div>
-              <div class="toggle-desc">Temporarily lock the account after repeated wrong passwords.</div>
+              <div class="toggle-desc">Temporarily lock the account after repeated failed OTP attempts.</div>
             </div>
             <label class="toggle-switch">
               <input type="checkbox" name="lock_after_failed_attempts"
                      {% if security.lock_after_failed_attempts %}checked{% endif %} />
-              <span class="toggle-slider"></span>
-            </label>
-          </div>
-          <div class="toggle-item">
-            <div class="toggle-info">
-              <div class="toggle-label">Force Password Reset</div>
-              <div class="toggle-desc">Require a password change on next login.</div>
-            </div>
-            <label class="toggle-switch">
-              <input type="checkbox" name="force_password_reset"
-                     {% if security.force_password_reset %}checked{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
