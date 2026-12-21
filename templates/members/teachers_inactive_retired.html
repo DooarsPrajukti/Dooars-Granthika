@@ -190,6 +190,15 @@
               <a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit">
                 <i class="fas fa-edit"></i>
               </a>
+              {% if member.clearance_status == 'cleared' %}
+              <a href="{% url 'members:clearance_certificate' member.id %}" class="action-icon certificate" title="Download Clearance Certificate">
+                <i class="fas fa-download"></i>
+              </a>
+              {% else %}
+              <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" class="action-icon clearance" title="Check Clearance">
+                <i class="fas fa-clipboard-check"></i>
+              </a>
+              {% endif %}
               {% if member.status == 'inactive' and member.inactive_reason_type == 'on_leave' %}
               <button type="button"
                       class="btn btn-sm"

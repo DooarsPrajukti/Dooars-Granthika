@@ -1072,6 +1072,30 @@ class TeacherMemberForm(_BaseMemberForm):
             self.fields["designation"].initial = self.instance.specialization or ""
             self.fields["employee_id"].initial = self.instance.roll_number or ""
 
+    def _validate_teacher_clearance(self, action_verb: str) -> None:
+        """Ensure the teacher has no pending library obligations and is cleared."""
+        if not (self.instance and self.instance.pk and self.user):
+            return
+        from .views import _build_blocking_reasons
+        blocking = _build_blocking_reasons(self.instance, self.user)
+        if blocking["has_blocking"]:
+            details = []
+            if blocking["active_loans"]:
+                details.append(f"{blocking['active_loans']} unreturned book(s)")
+            if blocking["lost_items"]:
+                details.append(f"{blocking['lost_items']} unresolved lost item(s)")
+            if blocking["unpaid_fine"] > 0:
+                details.append(f"₹{blocking['unpaid_fine']:.2f} unpaid fine(s)")
+            raise ValidationError(
+                f"Library clearance is required before {action_verb} this teacher. "
+                f"Pending obligations: {', '.join(details)}."
+            )
+        if self.instance.clearance_status != "cleared":
+            raise ValidationError(
+                f"Library clearance is required before {action_verb} this teacher. "
+                "Please complete clearance in Clearance Check first."
+            )
+
     def clean(self):
         cleaned = super().clean()
         target_status = cleaned.get("status") or self._original_status or "active"
@@ -1102,30 +1126,13 @@ class TeacherMemberForm(_BaseMemberForm):
             elif reason_type == Member.INACTIVE_REASON_TRANSFERRED:
                 cleaned["leave_days"] = None
                 cleaned["leave_start_date"] = None
-                if self.instance and self.instance.pk and self.user:
-                    from .views import _build_blocking_reasons
-                    blocking = _build_blocking_reasons(self.instance, self.user)
-                    if blocking["has_blocking"]:
-                        details = []
-                        if blocking["active_loans"]:
-                            details.append(f"{blocking['active_loans']} unreturned book(s)")
-                        if blocking["lost_items"]:
-                            details.append(f"{blocking['lost_items']} unresolved lost item(s)")
-                        if blocking["unpaid_fine"] > 0:
-                            details.append(f"₹{blocking['unpaid_fine']:.2f} unpaid fine(s)")
-                        raise ValidationError(
-                            "Library clearance is required before transferring this teacher. "
-                            f"Pending obligations: {', '.join(details)}."
-                        )
-                    if self.instance.clearance_status != "cleared":
-                        raise ValidationError(
-                            "Library clearance is required before transferring this teacher. "
-                            "Please complete clearance in Clearance Check first."
-                        )
+                self._validate_teacher_clearance("transferring")
         else:
             cleaned["inactive_reason_type"] = ""
             cleaned["leave_days"] = None
             cleaned["leave_start_date"] = None
+            if target_status == "retired" and self._original_status != "retired":
+                self._validate_teacher_clearance("retiring")
 
         return cleaned
 

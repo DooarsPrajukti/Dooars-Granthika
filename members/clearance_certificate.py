@@ -213,12 +213,19 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
     designation = member.specialization or "Faculty"   # TeacherMemberForm stores designation here
     role        = member.role                           # 'student' | 'teacher' | 'general'
 
-    purpose_map = {
-        "student": "Final Semester Clearance",
-        "teacher": "Faculty Resignation / Transfer",
-        "general": "Library Membership Clearance",
-    }
-    purpose = purpose_map.get(role, "Library Clearance")
+    if role == "teacher":
+        if member.status == "retired":
+            purpose = "Faculty Retirement Clearance"
+        elif member.status == "inactive" and member.inactive_reason_type == "transferred":
+            purpose = "Faculty Transfer"
+        else:
+            purpose = "Faculty Resignation / Transfer / Retirement"
+    else:
+        purpose_map = {
+            "student": "Final Semester Clearance",
+            "general": "Library Membership Clearance",
+        }
+        purpose = purpose_map.get(role, "Library Clearance")
 
     cert_no    = _cert_number(member.member_id, institution_name, role)
     date_today = datetime.today().strftime("%d/%m/%Y")

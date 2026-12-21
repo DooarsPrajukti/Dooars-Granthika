@@ -253,6 +253,11 @@
           <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" style="margin-left:8px;font-size:12.5px;color:#2563eb;text-decoration:none;font-weight:600;">
             Clearance Check →
           </a>
+          {% if member.clearance_status == 'cleared' %}
+          <a href="{% url 'members:clearance_certificate' member.pk %}" style="margin-left:10px;font-size:12.5px;color:#059669;text-decoration:none;font-weight:600;">
+            <i class="fas fa-download"></i> Download Certificate
+          </a>
+          {% endif %}
         </span>
       </div>
       <div class="detail-row">

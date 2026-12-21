@@ -499,6 +499,36 @@
             {% endif %}
           </div>
         </div>
+
+        <!-- Teacher Retirement Library Clearance Notice -->
+        <div class="form-group full-width" id="teacherRetireNotice" style="display:none;margin-top:.25rem;padding:.85rem 1rem;border-radius:8px;{% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;{% else %}background:#fef3c7;border:1px solid #fde68a;color:#92400e;{% endif %}">
+          {% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem;">
+              <div>
+                <i class="fas fa-check-circle"></i>
+                <strong>Library Clearance Verified:</strong> All books &amp; dues are cleared. This teacher can be marked Retired.
+              </div>
+              <a href="{% url 'members:clearance_certificate' member.pk %}" class="btn btn-secondary btn-sm" style="white-space:nowrap;">
+                <i class="fas fa-download"></i> Download Certificate
+              </a>
+            </div>
+          {% else %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem;">
+              <div>
+                <i class="fas fa-exclamation-triangle"></i>
+                <strong>Library Clearance Certificate Required:</strong> Before retirement, all borrowed books and fines must be cleared and a Library Clearance Certificate must be issued via Clearance Check.
+                {% if blocking_reasons.has_blocking %}
+                  <div style="font-size:.85rem;margin-top:4px;">
+                    Pending: {{ blocking_reasons.active_loans }} book(s), {{ blocking_reasons.lost_items }} lost item(s), ₹{{ blocking_reasons.unpaid_fine|floatformat:2 }} fine(s).
+                  </div>
+                {% endif %}
+              </div>
+              <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" class="btn btn-primary btn-sm" style="white-space:nowrap;">
+                <i class="fas fa-clipboard-check"></i> Go to Clearance Check
+              </a>
+            </div>
+          {% endif %}
+        </div>
         {% endwith %}
 
         <!-- Specialization / Designation / Occupation — label changes by role -->

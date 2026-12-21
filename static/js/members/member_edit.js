@@ -140,6 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const leaveStartWrap = $('teacherLeaveStartWrap');
   const addLeaveWrap = $('teacherAddLeaveWrap');
   const transferNotice = $('teacherTransferNotice');
+  const retireNotice = $('teacherRetireNotice');
 
   function syncTeacherStatusOptions(role) {
     if (!statusSelect) return;
@@ -169,10 +170,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateTeacherInactiveUI() {
-    if (!inactivePanel || !statusSelect) return;
+    if (!statusSelect) return;
     const activeRole = document.querySelector('input[name="role"]:checked')?.value || 'student';
     const currentStatus = statusSelect.dataset.currentStatus || '';
     const effectiveStatus = statusSelect.value || currentStatus;
+
+    if (retireNotice) {
+      const showRetire = activeRole === 'teacher' && effectiveStatus === 'retired' && currentStatus !== 'retired';
+      retireNotice.style.display = showRetire ? '' : 'none';
+    }
+
+    if (!inactivePanel) return;
     const showPanel = activeRole === 'teacher' && effectiveStatus === 'inactive';
 
     inactivePanel.style.display = showPanel ? '' : 'none';

@@ -72,8 +72,10 @@
           <label for="member_type">Member Type</label>
           <select id="member_type" name="member_type" class="filter-select">
             <option value="">All Types</option>
-            <option value="passout" {% if request.GET.member_type == 'passout' %}selected{% endif %}>Pass Out</option>
-            <option value="active"  {% if request.GET.member_type == 'active'  %}selected{% endif %}>Active</option>
+            <option value="passout"  {% if request.GET.member_type == 'passout'  %}selected{% endif %}>Pass Out</option>
+            <option value="retired"  {% if request.GET.member_type == 'retired'  %}selected{% endif %}>Retired</option>
+            <option value="inactive" {% if request.GET.member_type == 'inactive' %}selected{% endif %}>Inactive</option>
+            <option value="active"   {% if request.GET.member_type == 'active'   %}selected{% endif %}>Active</option>
           </select>
         </div>
 
