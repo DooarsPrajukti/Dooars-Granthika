@@ -50,10 +50,9 @@ class SuperuserAuthAndAccessControlTests(TestCase):
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_superuser_otp_self_registration_and_otp_login(self, _mock_mail):
-        # Step 1: Request registration OTP (no password needed, CEO / Founder instead of First/Last Name)
+        # Step 1: Request registration OTP (no password or name fields needed; CEO / Founder role only)
         resp = self.client.post(reverse('superuser:register'), {
             'action': 'send_otp',
-            'ceo_founder_name': 'Rana Roy',
             'founder_title': 'CEO & Founder',
             'username': 'rootadmin',
             'email': 'root@example.com',

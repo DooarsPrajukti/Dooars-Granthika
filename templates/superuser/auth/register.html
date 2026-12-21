@@ -105,7 +105,7 @@
           <span class="alert-icon">✉</span>
           <div class="alert-text">
             Verification OTP sent to <strong>{{ pending.masked_email }}</strong>.<br>
-            <strong>{{ pending.founder_title|default:"CEO / Founder" }}:</strong> {{ pending.ceo_founder_name }} · User ID: <code>{{ pending.username }}</code>
+            <strong>Role:</strong> {{ pending.founder_title|default:"CEO & Founder" }} · User ID: <code>{{ pending.username }}</code>
           </div>
         </div>
 
@@ -130,19 +130,13 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="send_otp">
 
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label" for="ceo_founder_name">CEO / Founder <span class="required">*</span></label>
-              <input type="text" id="ceo_founder_name" name="ceo_founder_name" class="form-control" required autofocus value="{{ post.ceo_founder_name|default:'' }}" placeholder="Enter CEO / Founder name">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="founder_title">Designation</label>
-              <select id="founder_title" name="founder_title" class="form-control">
-                <option value="CEO & Founder" {% if post.founder_title == 'CEO & Founder' or not post.founder_title %}selected{% endif %}>CEO &amp; Founder</option>
-                <option value="Founder" {% if post.founder_title == 'Founder' %}selected{% endif %}>Founder</option>
-                <option value="CEO" {% if post.founder_title == 'CEO' %}selected{% endif %}>CEO</option>
-              </select>
-            </div>
+          <div class="form-group">
+            <label class="form-label" for="founder_title">CEO / Founder <span class="required">*</span></label>
+            <select id="founder_title" name="founder_title" class="form-control" autofocus>
+              <option value="CEO & Founder" {% if post.founder_title == 'CEO & Founder' or not post.founder_title %}selected{% endif %}>CEO &amp; Founder</option>
+              <option value="Founder" {% if post.founder_title == 'Founder' %}selected{% endif %}>Founder</option>
+              <option value="CEO" {% if post.founder_title == 'CEO' %}selected{% endif %}>CEO</option>
+            </select>
           </div>
 
           <div class="form-row">
