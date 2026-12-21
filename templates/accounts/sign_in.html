@@ -70,8 +70,8 @@
         <h2>Library Admin</h2>
         <p class="subtitle">Sign in strictly using your Admin ID — an OTP will be sent to your registered email</p>
       {% else %}
-        <h2>Welcome Back</h2>
-        <p class="subtitle">Sign in with your Admin, Teacher, Student, or Member ID — an OTP will be sent to your email</p>
+        <h2>Portal Sign In</h2>
+        <p class="subtitle">Sign in with your Teacher, Student, or Member ID — an OTP will be sent to your email</p>
       {% endif %}
     </div>
 
@@ -122,7 +122,7 @@
       </button>
 
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
-        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change User ID</button>
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change {% if is_admin_mode %}Admin ID{% else %}ID{% endif %}</button>
         <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">Resend OTP</button>
       </div>
     </form>
@@ -133,20 +133,20 @@
       <input type="hidden" name="action" value="send_otp" />
 
       <div class="form-group">
-        <label for="username">{% if is_admin_mode %}Admin ID{% else %}Login / Member ID{% endif %}</label>
+        <label for="username">{% if is_admin_mode %}Admin ID{% else %}Teacher / Student / Member ID{% endif %}</label>
         <div class="input-wrapper">
           <div class="input-icon">👤</div>
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="{% if is_admin_mode %}Enter Admin ID (e.g. DGABCAD12261234){% else %}Enter Admin / Teacher / Student / Member ID{% endif %}"
+            placeholder="{% if is_admin_mode %}Enter Admin ID (e.g. DGABCAD12261234){% else %}Enter Teacher / Student / Member ID{% endif %}"
             required
             autofocus
             autocomplete="username"
           />
         </div>
-        <span class="error-message">Please enter your User ID.</span>
+        <span class="error-message">{% if is_admin_mode %}Please enter your Admin ID.{% else %}Please enter your Teacher, Student, or Member ID.{% endif %}</span>
       </div>
 
       <!-- Submit -->

@@ -151,9 +151,10 @@ def _post_login_redirect(user):
 def _handle_otp_signin(request, *, admin_only: bool):
     """
     Shared Email-OTP sign-in handler:
-      - `admin_only=False` (unified Sign In): routes Student, Teacher, General Member,
-        or Library Admin to their respective dashboard by User ID (+ Email OTP for Teachers/Members).
-      - `admin_only=True` (Admin button): Library Admin login strictly by User ID + Email OTP.
+      - `admin_only=False` (Portal Sign In): STRICTLY for Student, Teacher, and
+        General Member accounts (Library Admins are blocked and must use Admin Login).
+      - `admin_only=True` (Admin Login): STRICTLY for Library Admin accounts by
+        User ID + Email OTP (Portal members are blocked).
     """
     if request.user.is_authenticated:
         return _post_login_redirect(request.user)
@@ -234,6 +235,22 @@ def _handle_otp_signin(request, *, admin_only: bool):
                 messages.error(request, "Account is inactive or not found.")
                 return redirect(route_name)
 
+            member_prof = getattr(user, "member_profile", None)
+            is_lib_admin = Library.objects.filter(user=user).exists()
+            if admin_only and not is_lib_admin:
+                request.session.pop(session_key, None)
+                messages.error(request, "Only Library Admin accounts can sign in here.")
+                return redirect(route_name)
+            if not admin_only:
+                if is_lib_admin and member_prof is None:
+                    request.session.pop(session_key, None)
+                    messages.error(request, "Library Admin accounts must sign in via the Admin Login page.")
+                    return redirect(route_name)
+                if member_prof is None or member_prof.role not in ("student", "teacher", "general"):
+                    request.session.pop(session_key, None)
+                    messages.error(request, "Only Student, Teacher, and Member accounts can sign in here.")
+                    return redirect(route_name)
+
             ok, _, err = verify_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_LOGIN,
@@ -291,7 +308,16 @@ def _handle_otp_signin(request, *, admin_only: bool):
         user, lib, email = resolve_library_account(identifier, admin_only=admin_only)
         if user is None:
             if "@" in identifier:
-                messages.error(request, "Students and Library Admins must sign in using their User ID (not Email ID).")
+                if not admin_only and (
+                    Library.objects.filter(institute_email__iexact=identifier).exists()
+                    or User.objects.filter(library__isnull=False, email__iexact=identifier).exists()
+                ):
+                    messages.error(request, "Library Admin accounts must sign in via the Admin Login page.")
+                else:
+                    messages.error(
+                        request,
+                        "Students must sign in using their Student ID (not Email ID), or no matching Teacher/Member account was found.",
+                    )
             else:
                 messages.error(request, "No account found for that User ID.")
             return render(request, "accounts/sign_in.html", base_ctx)
@@ -309,14 +335,21 @@ def _handle_otp_signin(request, *, admin_only: bool):
             return redirect("superuser:staff_login")
 
         member = getattr(user, "member_profile", None)
+        is_lib_admin = Library.objects.filter(user=user).exists()
         if admin_only:
-            if not Library.objects.filter(user=user).exists():
+            if not is_lib_admin:
                 if member is not None:
                     messages.error(request, "Student, Teacher, and Member accounts must sign in via the Sign In button.")
                 else:
                     messages.error(request, "No Library Admin account found for that User ID.")
                 return render(request, "accounts/sign_in.html", base_ctx)
-        elif member is not None:
+        else:
+            if is_lib_admin and member is None:
+                messages.error(request, "Library Admin accounts must sign in via the Admin Login page.")
+                return render(request, "accounts/sign_in.html", base_ctx)
+            if member is None or member.role not in ("student", "teacher", "general"):
+                messages.error(request, "Only Student, Teacher, and Member accounts can sign in here.")
+                return render(request, "accounts/sign_in.html", base_ctx)
             if "@" in identifier and member.role == "student":
                 messages.error(request, "Students must sign in strictly using their Student User ID (not Email ID).")
                 return render(request, "accounts/sign_in.html", base_ctx)
@@ -378,9 +411,14 @@ def view_admin_signin(request):
 # ==========================================================
 @require_POST
 def view_logout(request):
+    is_lib_admin = (
+        request.user.is_authenticated
+        and hasattr(request.user, "library")
+        and not hasattr(request.user, "member_profile")
+    )
     logout(request)
     messages.success(request, "Logged out successfully.")
-    return redirect("accounts:signin")
+    return redirect("accounts:admin_signin" if is_lib_admin else "accounts:signin")
 
 
 # ==========================================================

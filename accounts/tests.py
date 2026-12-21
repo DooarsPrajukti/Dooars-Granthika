@@ -103,22 +103,38 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp_adm,
         })
         self.assertRedirects(login_adm, "/authentication/admin_dashboard/", fetch_redirect_response=False)
-        self.client.post(reverse("accounts:signout"))
-
-        # Login via unified Sign In using Admin User ID + OTP also succeeds
-        self.client.post(reverse("accounts:signin"), {
-            "action": "send_otp",
-            "username": lib.user.username,
-        })
-        otp_c = _extract_otp(mail.outbox[-1])
-        login_c = self.client.post(reverse("accounts:signin"), {
-            "action": "verify_otp",
-            "otp_code": otp_c,
-        })
-        self.assertRedirects(login_c, "/authentication/admin_dashboard/", fetch_redirect_response=False)
         self.assertEqual(mail.outbox[-1].to, ["libadmin@example.com"])
         self.assertIn("Login Confirmation", mail.outbox[-1].subject)
         self.assertIn(lib.user.username, mail.outbox[-1].body)
+        logout_resp = self.client.post(reverse("accounts:signout"))
+        self.assertRedirects(logout_resp, reverse("accounts:admin_signin"), fetch_redirect_response=False)
+
+        # Admin User ID MUST be rejected on the Teacher/Student/Member Sign In portal
+        mail_count_before_block = len(mail.outbox)
+        blocked_resp = self.client.post(reverse("accounts:signin"), {
+            "action": "send_otp",
+            "username": lib.user.username,
+        })
+        self.assertEqual(blocked_resp.status_code, 200)
+        self.assertEqual(len(mail.outbox), mail_count_before_block)
+        self.assertIn("Admin Login", blocked_resp.content.decode("utf-8"))
+        self.assertFalse(blocked_resp.wsgi_request.user.is_authenticated)
+
+        # Even if a stale session tries verify_otp on accounts:signin for an Admin, it is blocked
+        session = self.client.session
+        session["lib_login_pending"] = {
+            "user_id": lib.user.pk,
+            "otp_identifier": f"u:{lib.user.pk}:libadmin@example.com",
+            "recipient_email": "libadmin@example.com",
+            "otp_id": None,
+        }
+        session.save()
+        verify_blocked = self.client.post(reverse("accounts:signin"), {
+            "action": "verify_otp",
+            "otp_code": "123456",
+        })
+        self.assertRedirects(verify_blocked, reverse("accounts:signin"), fetch_redirect_response=False)
+        self.assertFalse(verify_blocked.wsgi_request.user.is_authenticated)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_portal_student_otp_login_strict_user_id_and_library_branding(self, _mock_mail):
@@ -407,7 +423,13 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         t_user, _, _ = provision_portal_account(teacher, library=inst_lib, send_email=False)
         m_user, _, _ = provision_portal_account(gen, library=pub_lib, send_email=False)
 
-        # Teacher login through unified Sign In (Member ID -> teacher_dashboard)
+        # Teacher & Member IDs MUST be rejected on Admin Login portal
+        before_adm = len(mail.outbox)
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": teacher.member_id})
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": m_user.username})
+        self.assertEqual(len(mail.outbox), before_adm)
+
+        # Teacher login through Portal Sign In (Member ID -> teacher_dashboard)
         self.assertEqual(t_user.username, teacher.member_id)
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": teacher.member_id})
         t_otp = _extract_otp(mail.outbox[-1])

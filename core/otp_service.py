@@ -312,13 +312,14 @@ def resolve_staff_account(identifier: str):
 
 def resolve_library_account(identifier: str, *, admin_only: bool = False):
     """
-    Resolve an account for the unified Sign In / Library Admin login flow:
-      - `admin_only=True` (Admin button): STRICTLY Library Admin User ID (`user.username`),
+    Resolve an account for the separated Portal Sign In / Library Admin login flows:
+      - `admin_only=True` (Admin Login): STRICTLY Library Admin User ID (`user.username`),
         never Email ID or Library Code.
-      - `admin_only=False` (unified Sign In):
-          * User ID (`user.username`): matches Library Admin, Student, Teacher, or General Member.
+      - `admin_only=False` (Portal Sign In — Student / Teacher / Member only):
+          * User ID (`user.username` / `member_id`): resolves Member (and Library Admin
+            so the view can reject Admin logins on this route with a clear message).
           * Email ID (`@`): allowed only for unique Teacher or General Member accounts
-            (Library Admins and Students must always sign in using their User ID).
+            (Students must sign in with their Student ID; Admins are blocked here).
     Returns (user, library, email).
     """
     from accounts.models import Library
