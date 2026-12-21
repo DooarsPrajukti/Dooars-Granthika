@@ -83,10 +83,10 @@
   <div class="auth-shell">
     <div class="auth-card">
       <div class="auth-brand">
-        <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika">
+        <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }}">
         <div>
-          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
-          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Email OTP Authentication</div>
+          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">{{ site_cfg.site_name }}</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">{{ site_cfg.company_name }} · v{{ site_cfg.app_version }}</div>
         </div>
       </div>
 

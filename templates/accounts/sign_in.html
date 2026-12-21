@@ -57,10 +57,10 @@
     <div class="logo-section">
       <div class="logo-container">
         <span class="logo-icon">
-          <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika logo" width="44" height="44">
+          <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }} logo" width="44" height="44">
         </span>
       </div>
-      <div class="logo-text">Dooars Granthika</div>
+      <div class="logo-text">{{ site_cfg.site_name }}</div>
     </div>
 
     <!-- Heading -->

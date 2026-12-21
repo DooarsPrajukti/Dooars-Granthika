@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}About Dooars Granthika - Our Story{% endblock %}
+{% block title %}About {{ site_cfg.site_name }} - Our Story{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/core/about.css' %}" />
@@ -10,8 +10,8 @@
 {% block content %}
 <!-- Page Header -->
 <section class="page-header">
-  <h1>About Dooars Granthika</h1>
-  <p>Transforming library management through innovation and technology</p>
+  <h1>{{ site_cfg.about_header_title }}</h1>
+  <p>{{ site_cfg.about_header_subtitle }}</p>
 </section>
 
 <!-- Mission Section -->
@@ -20,12 +20,16 @@
     <div class="content-card">
       <h2 class="card-title">Our Mission</h2>
       <div class="card-content">
+        {% if site_cfg.about_mission_text %}
+          <p style="white-space:pre-line;">{{ site_cfg.about_mission_text }}</p>
+        {% else %}
         <p>
           Dooars Granthika was created with a singular vision: to revolutionize library management by replacing outdated manual processes with intelligent, automated solutions. We believe that every educational institution deserves access to powerful, user-friendly tools that make library operations seamless and efficient.
         </p>
         <p>
           Our mission is to empower librarians, students, and educators with a comprehensive platform that not only simplifies day-to-day operations but also provides valuable insights through advanced analytics and reporting capabilities.
         </p>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -37,6 +41,9 @@
     <div class="content-card">
       <h2 class="card-title">Our Story</h2>
       <div class="card-content">
+        {% if site_cfg.about_story_text %}
+          <p style="white-space:pre-line;">{{ site_cfg.about_story_text }}</p>
+        {% else %}
         <p>
           Dooars Granthika was developed by three passionate final-year students from the Department of Electronics and Telecommunication Engineering (ETCE) at Falakata Polytechnic: <strong>Kunal Das</strong>, <strong>Ashim Bakshi</strong>, and <strong>Arindam Das</strong>.
         </p>
@@ -46,6 +53,7 @@
         <p>
           Through countless hours of development, testing, and refinement, we've created a solution that combines robust functionality with an intuitive user interface. Dooars Granthika represents our commitment to leveraging technology for educational advancement.
         </p>
+        {% endif %}
       </div>
     </div>
   </div>

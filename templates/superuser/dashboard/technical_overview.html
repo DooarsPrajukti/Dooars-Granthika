@@ -1,0 +1,87 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Technical &amp; System Health{% endblock %}
+{% block breadcrumb %}System &amp; Tech{% endblock %}
+{% block nav_technical %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Technical &amp; System Health</h1>
+    <p class="page-subtitle">Runtime diagnostics, database status, OTP delivery channels, and system logs.</p>
+  </div>
+  <span class="badge badge-info">Technical View</span>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card accent-blue">
+    <div class="stat-icon accent-icon">⚙</div>
+    <div class="stat-label">App Version</div>
+    <div class="stat-value">v{{ site_cfg.app_version }}</div>
+  </div>
+  <div class="stat-card accent-info">
+    <div class="stat-icon info-icon">🐍</div>
+    <div class="stat-label">Python / Django</div>
+    <div class="stat-value" style="font-size:18px;">{{ python_version }} / {{ django_version }}</div>
+  </div>
+  <div class="stat-card {% if db_ok %}accent-success{% else %}accent-danger{% endif %}">
+    <div class="stat-icon {% if db_ok %}success-icon{% else %}danger-icon{% endif %}">🗄</div>
+    <div class="stat-label">Database ({{ db_engine }})</div>
+    <div class="stat-value">{% if db_ok %}Healthy{% else %}Error{% endif %}</div>
+  </div>
+  <div class="stat-card accent-success">
+    <div class="stat-icon success-icon">📦</div>
+    <div class="stat-label">Applied Migrations</div>
+    <div class="stat-value">{{ applied_migrations }}</div>
+  </div>
+</div>
+
+<div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:20px;">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Runtime &amp; Delivery Channels</span></div>
+    <div class="dl-grid">
+      <div class="dl-item"><div class="dl-label">Debug Mode</div><div class="dl-value mono">{% if debug_mode %}True{% else %}False{% endif %}</div></div>
+      <div class="dl-item"><div class="dl-label">Allowed Hosts</div><div class="dl-value mono" style="font-size:12px;">{{ allowed_hosts }}</div></div>
+      <div class="dl-item"><div class="dl-label">Email Backend</div><div class="dl-value mono" style="font-size:12px;">{{ email_backend }}</div></div>
+      <div class="dl-item"><div class="dl-label">SMTP Host</div><div class="dl-value mono">{{ email_host }}</div></div>
+      <div class="dl-item"><div class="dl-label">OTP Active Channel</div><div class="dl-value"><span class="badge badge-active">Email OTP</span></div></div>
+      <div class="dl-item"><div class="dl-label">SMS / Message OTP</div><div class="dl-value"><span class="badge badge-neutral">Hook Ready</span></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><span class="card-title">Database Table Counts</span></div>
+    <div class="dl-grid">
+      {% for label, cnt in table_counts.items %}
+      <div class="dl-item">
+        <div class="dl-label">{{ label }}</div>
+        <div class="dl-value mono">{{ cnt }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><span class="card-title">Recent System Activity Logs</span></div>
+  <div class="table-wrapper" style="border:none; border-radius:0;">
+    <table>
+      <thead><tr><th>Time</th><th>Action</th><th>Model</th><th>Actor</th><th>Notes</th></tr></thead>
+      <tbody>
+        {% for log in recent_logs %}
+        <tr>
+          <td class="td-mono" style="font-size:12px;">{{ log.created_at|date:"M d, H:i" }}</td>
+          <td><span class="badge badge-neutral">{{ log.action }}</span></td>
+          <td class="td-mono">{{ log.model_name }}#{{ log.object_id }}</td>
+          <td>{% if log.user %}{{ log.user.username }}{% else %}System{% endif %}</td>
+          <td style="font-size:12.5px; color:var(--text-secondary);">{{ log.notes|default:"—"|truncatechars:80 }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">
+          <div class="empty-state" style="padding:24px;"><div class="empty-text">No activity logs yet.</div></div>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

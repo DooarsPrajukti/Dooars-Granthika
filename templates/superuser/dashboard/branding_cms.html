@@ -1,0 +1,225 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}App &amp; Content CMS{% endblock %}
+{% block breadcrumb %}App &amp; Content CMS{% endblock %}
+{% block nav_cms %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">App Branding &amp; Content CMS</h1>
+    <p class="page-subtitle">Full Main-Admin control over app name, version, logo, and all website section content.</p>
+  </div>
+  <div class="page-actions">
+    <a href="{% url 'home' %}" target="_blank" class="btn btn-secondary">Preview Public Site ↗</a>
+  </div>
+</div>
+
+<!-- Branding, Version & Logo -->
+<div class="card mb-2">
+  <div class="card-header">
+    <span class="card-title">1. Application Name, Version &amp; Logo</span>
+    <span class="badge badge-accent">Main Admin Only</span>
+  </div>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="cms_section" value="branding">
+    <div class="card-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Application Name</label>
+          <input type="text" name="site_name" class="form-control" value="{{ cfg.site_name }}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tagline / Subtitle</label>
+          <input type="text" name="site_tagline" class="form-control" value="{{ cfg.site_tagline }}">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Company Name</label>
+          <input type="text" name="company_name" class="form-control" value="{{ cfg.company_name }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Application Version</label>
+          <input type="text" name="app_version" class="form-control" value="{{ cfg.app_version }}" placeholder="e.g. 1.0.0">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Footer Login Button Text</label>
+          <input type="text" name="footer_login_label" class="form-control" value="{{ cfg.footer_login_label }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Footer Developer Credits</label>
+          <input type="text" name="footer_credits" class="form-control" value="{{ cfg.footer_credits }}">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Footer Brand Description</label>
+        <textarea name="footer_description" class="form-control" rows="2">{{ cfg.footer_description }}</textarea>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:18px; padding:14px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-md); flex-wrap:wrap;">
+        <img src="{% url 'site_logo' %}" alt="Current Logo" style="width:56px; height:56px; object-fit:contain; background:#fff; border-radius:10px; padding:6px;">
+        <div style="flex:1; min-width:220px;">
+          <label class="form-label" style="margin-bottom:4px;">Upload New Application Logo (PNG / JPG / WebP, max 2 MB)</label>
+          <input type="file" name="site_logo" accept="image/png,image/jpeg,image/webp" class="form-control">
+          {% if cfg.site_logo %}
+          <label style="display:inline-flex; align-items:center; gap:6px; margin-top:8px; font-size:12px; color:var(--text-secondary); cursor:pointer;">
+            <input type="checkbox" name="reset_logo" style="accent-color:var(--danger);">
+            Reset to default logo
+          </label>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="card-footer" style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="btn btn-primary">Save Branding &amp; Logo</button>
+    </div>
+  </form>
+</div>
+
+<!-- Home Page Sections -->
+<div class="card mb-2">
+  <div class="card-header">
+    <span class="card-title">2. Home Page Sections</span>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="cms_section" value="home">
+    <div class="card-body">
+      <div class="form-group">
+        <label class="form-label">Hero Section Title</label>
+        <input type="text" name="hero_title" class="form-control" value="{{ cfg.hero_title }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Hero Section Subtitle</label>
+        <textarea name="hero_subtitle" class="form-control" rows="3">{{ cfg.hero_subtitle }}</textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Features Section Heading</label>
+          <input type="text" name="features_title" class="form-control" value="{{ cfg.features_title }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Portals Section Heading</label>
+          <input type="text" name="portals_title" class="form-control" value="{{ cfg.portals_title }}">
+        </div>
+      </div>
+
+      <div class="form-label" style="margin-bottom:8px;">Feature Cards (6 Sections)</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:18px;">
+        {% for f in features %}
+        <div style="padding:12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <div class="form-row" style="margin-bottom:8px;">
+            <div class="form-group" style="margin-bottom:0; max-width:90px;">
+              <label class="form-label" style="font-size:11px;">Icon</label>
+              <input type="text" name="feature_icon_{{ forloop.counter0 }}" class="form-control" value="{{ f.icon }}">
+            </div>
+            <div class="form-group" style="margin-bottom:0; flex:1;">
+              <label class="form-label" style="font-size:11px;">Title #{{ forloop.counter }}</label>
+              <input type="text" name="feature_title_{{ forloop.counter0 }}" class="form-control" value="{{ f.title }}">
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" style="font-size:11px;">Description</label>
+            <textarea name="feature_desc_{{ forloop.counter0 }}" class="form-control" rows="2">{{ f.description }}</textarea>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Bottom CTA Title</label>
+          <input type="text" name="cta_title" class="form-control" value="{{ cfg.cta_title }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Bottom CTA Button Text</label>
+          <input type="text" name="cta_button_text" class="form-control" value="{{ cfg.cta_button_text }}">
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label">Bottom CTA Subtitle</label>
+        <input type="text" name="cta_subtitle" class="form-control" value="{{ cfg.cta_subtitle }}">
+      </div>
+    </div>
+    <div class="card-footer" style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="btn btn-primary">Save Home Sections</button>
+    </div>
+  </form>
+</div>
+
+<!-- About & Contact Page Sections -->
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">3. About &amp; Contact Pages</span>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="cms_section" value="pages">
+    <div class="card-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">About Page Header Title</label>
+          <input type="text" name="about_header_title" class="form-control" value="{{ cfg.about_header_title }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">About Page Subtitle</label>
+          <input type="text" name="about_header_subtitle" class="form-control" value="{{ cfg.about_header_subtitle }}">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">About Mission Section (optional override)</label>
+          <textarea name="about_mission_text" class="form-control" rows="3" placeholder="Leave blank for default mission text…">{{ cfg.about_mission_text }}</textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">About Story Section (optional override)</label>
+          <textarea name="about_story_text" class="form-control" rows="3" placeholder="Leave blank for default story text…">{{ cfg.about_story_text }}</textarea>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Contact Page Header Title</label>
+          <input type="text" name="contact_header_title" class="form-control" value="{{ cfg.contact_header_title }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Contact Page Subtitle</label>
+          <input type="text" name="contact_header_subtitle" class="form-control" value="{{ cfg.contact_header_subtitle }}">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Support Email</label>
+          <input type="email" name="support_email" class="form-control" value="{{ cfg.support_email }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Support Phone</label>
+          <input type="text" name="support_phone" class="form-control" value="{{ cfg.support_phone }}">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Office Address</label>
+          <textarea name="office_address" class="form-control" rows="2">{{ cfg.office_address }}</textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Business Hours</label>
+          <input type="text" name="business_hours" class="form-control" value="{{ cfg.business_hours }}">
+        </div>
+      </div>
+    </div>
+    <div class="card-footer" style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="btn btn-primary">Save About &amp; Contact</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

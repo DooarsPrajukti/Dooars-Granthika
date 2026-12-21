@@ -68,10 +68,10 @@
   <div class="auth-shell">
     <div class="auth-card">
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
-        <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika" style="width:40px; height:40px; border-radius:10px; background:#fff; padding:4px;">
+        <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }}" style="width:40px; height:40px; border-radius:10px; background:#fff; padding:4px;">
         <div>
-          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
-          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Internal Team Workspace</div>
+          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">{{ site_cfg.site_name }}</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Internal Team Workspace · v{{ site_cfg.app_version }}</div>
         </div>
       </div>
 

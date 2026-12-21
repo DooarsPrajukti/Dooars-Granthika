@@ -73,11 +73,15 @@ urlpatterns = [
     path('reports/usage/',
          views.usage_overview,  name='usage_overview'),
 
-    # ── Settings ─────────────────────────────────────────────
+    # ── Settings & App CMS ───────────────────────────────────
     path('settings/',
-         views.settings_view,   name='settings'),
+         views.settings_view,       name='settings'),
     path('settings/save/<str:section>/',
-         views.settings_save,   name='settings_save'),
+         views.settings_save,       name='settings_save'),
+    path('branding-cms/',
+         views.branding_cms,        name='branding_cms'),
+    path('technical/',
+         views.technical_overview,  name='technical_overview'),
 
     # ── Staff Hierarchy ───────────────────────────────────────
     path('staff/',

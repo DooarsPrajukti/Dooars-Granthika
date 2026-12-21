@@ -1583,6 +1583,172 @@ def settings_save(request, section):
 
 
 # ─────────────────────────────────────────────
+#  App Branding, Version, Logo & Content CMS (Main Admin / Superuser Only)
+# ─────────────────────────────────────────────
+
+@superuser_only
+def branding_cms(request):
+    """
+    Full-control CMS for the Main Admin (Superuser) to customize application
+    name, version, logo, footer, and page section text across the platform.
+    """
+    from core.models import SiteSettings, DEFAULT_FEATURE_ITEMS
+
+    cfg = SiteSettings.get_solo()
+    features = cfg.get_features_list()
+
+    if request.method == 'POST':
+        section = request.POST.get('cms_section', 'branding')
+
+        if section == 'branding':
+            cfg.site_name = request.POST.get('site_name', '').strip() or cfg.site_name
+            cfg.site_tagline = request.POST.get('site_tagline', '').strip() or cfg.site_tagline
+            cfg.company_name = request.POST.get('company_name', '').strip() or cfg.company_name
+            cfg.app_version = request.POST.get('app_version', '').strip() or cfg.app_version
+            cfg.footer_login_label = request.POST.get('footer_login_label', '').strip() or cfg.footer_login_label
+            cfg.footer_description = request.POST.get('footer_description', '').strip() or cfg.footer_description
+            cfg.footer_credits = request.POST.get('footer_credits', '').strip()
+
+            if request.POST.get('reset_logo') == 'on':
+                cfg.site_logo = None
+                cfg.site_logo_mime = ''
+            elif 'site_logo' in request.FILES:
+                logo_file = request.FILES['site_logo']
+                if logo_file.content_type not in ('image/jpeg', 'image/png', 'image/webp'):
+                    messages.error(request, 'Logo must be a PNG, JPG, or WebP image.')
+                    return redirect('superuser:branding_cms')
+                if logo_file.size > 2 * 1024 * 1024:
+                    messages.error(request, 'Logo image must be under 2 MB.')
+                    return redirect('superuser:branding_cms')
+                cfg.site_logo = logo_file.read()
+                cfg.site_logo_mime = logo_file.content_type
+
+            cfg.save()
+            ActivityLog.log(
+                action='site_branding_updated',
+                user=request.user,
+                model_name='SiteSettings',
+                object_id=cfg.pk,
+                notes=f'Updated branding (name={cfg.site_name}, version={cfg.app_version})',
+            )
+            messages.success(request, 'Application name, version, and logo updated successfully.')
+
+        elif section == 'home':
+            cfg.hero_title = request.POST.get('hero_title', '').strip() or cfg.hero_title
+            cfg.hero_subtitle = request.POST.get('hero_subtitle', '').strip() or cfg.hero_subtitle
+            cfg.features_title = request.POST.get('features_title', '').strip() or cfg.features_title
+            cfg.portals_title = request.POST.get('portals_title', '').strip() or cfg.portals_title
+            cfg.cta_title = request.POST.get('cta_title', '').strip() or cfg.cta_title
+            cfg.cta_subtitle = request.POST.get('cta_subtitle', '').strip() or cfg.cta_subtitle
+            cfg.cta_button_text = request.POST.get('cta_button_text', '').strip() or cfg.cta_button_text
+
+            updated_features = []
+            base_defaults = DEFAULT_FEATURE_ITEMS
+            for idx in range(6):
+                fallback = base_defaults[idx] if idx < len(base_defaults) else {'icon': '✨', 'title': '', 'description': ''}
+                updated_features.append({
+                    'icon': request.POST.get(f'feature_icon_{idx}', '').strip() or fallback['icon'],
+                    'title': request.POST.get(f'feature_title_{idx}', '').strip() or fallback['title'],
+                    'description': request.POST.get(f'feature_desc_{idx}', '').strip() or fallback['description'],
+                })
+            cfg.features_items = updated_features
+            cfg.save()
+            ActivityLog.log(
+                action='site_home_content_updated',
+                user=request.user,
+                model_name='SiteSettings',
+                object_id=cfg.pk,
+                notes='Updated home page section content',
+            )
+            messages.success(request, 'Home page sections updated successfully.')
+
+        elif section == 'pages':
+            cfg.about_header_title = request.POST.get('about_header_title', '').strip() or cfg.about_header_title
+            cfg.about_header_subtitle = request.POST.get('about_header_subtitle', '').strip() or cfg.about_header_subtitle
+            cfg.about_mission_text = request.POST.get('about_mission_text', '').strip()
+            cfg.about_story_text = request.POST.get('about_story_text', '').strip()
+            cfg.contact_header_title = request.POST.get('contact_header_title', '').strip() or cfg.contact_header_title
+            cfg.contact_header_subtitle = request.POST.get('contact_header_subtitle', '').strip() or cfg.contact_header_subtitle
+            cfg.support_email = request.POST.get('support_email', '').strip() or cfg.support_email
+            cfg.support_phone = request.POST.get('support_phone', '').strip() or cfg.support_phone
+            cfg.office_address = request.POST.get('office_address', '').strip() or cfg.office_address
+            cfg.business_hours = request.POST.get('business_hours', '').strip() or cfg.business_hours
+            cfg.save()
+            ActivityLog.log(
+                action='site_pages_content_updated',
+                user=request.user,
+                model_name='SiteSettings',
+                object_id=cfg.pk,
+                notes='Updated About & Contact page sections',
+            )
+            messages.success(request, 'About & Contact section content updated successfully.')
+
+        return redirect('superuser:branding_cms')
+
+    return render(request, 'superuser/dashboard/branding_cms.html', {
+        'cfg': cfg,
+        'features': features,
+    })
+
+
+# ─────────────────────────────────────────────
+#  Technical & System Health (CTO / Technical Staff + Superuser)
+# ─────────────────────────────────────────────
+
+@staff_permission_required('can_view_technical')
+def technical_overview(request):
+    """Technical diagnostics & system health view (CTO / technical scope only)."""
+    import sys
+    import django
+    from django.conf import settings as dj_settings
+    from django.db import connection
+    from django.db.migrations.recorder import MigrationRecorder
+
+    Library = _get_library_model()
+    BookCopy = _get_book_copy_model()
+    Member = _get_member_model()
+    User = get_user_model()
+
+    db_cfg = dj_settings.DATABASES.get('default', {})
+    try:
+        applied_migrations = MigrationRecorder.Migration.objects.count()
+    except Exception:
+        applied_migrations = 0
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    table_counts = {
+        'Users': User.objects.count(),
+        'Libraries': Library.objects.count(),
+        'Members': Member.objects.count() if Member else 0,
+        'Book Copies': BookCopy.objects.count() if BookCopy else 0,
+        'Staff Members': StaffMember.objects.count(),
+        'OTP Records': OTPVerification.objects.count(),
+    }
+
+    recent_logs = ActivityLog.objects.select_related('user').order_by('-created_at')[:15]
+
+    return render(request, 'superuser/dashboard/technical_overview.html', {
+        'python_version': sys.version.split()[0],
+        'django_version': django.get_version(),
+        'debug_mode': dj_settings.DEBUG,
+        'allowed_hosts': ', '.join(dj_settings.ALLOWED_HOSTS),
+        'db_engine': db_cfg.get('ENGINE', '').split('.')[-1],
+        'db_ok': db_ok,
+        'applied_migrations': applied_migrations,
+        'email_backend': dj_settings.EMAIL_BACKEND.split('.')[-1],
+        'email_host': getattr(dj_settings, 'EMAIL_HOST', '') or 'Not configured',
+        'table_counts': table_counts,
+        'recent_logs': recent_logs,
+    })
+
+
+# ─────────────────────────────────────────────
 #  Staff Hierarchy Views
 # ─────────────────────────────────────────────
 

@@ -201,3 +201,85 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             self.client.get(reverse('superuser:roles_list')),
             reverse('superuser:dashboard'),
         )
+
+    def test_main_admin_cms_and_cto_technical_only_scope(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        superuser = User.objects.create_superuser(
+            username='founder',
+            email='founder@example.com',
+            password=None,
+        )
+        cto_role = StaffRole.objects.create(
+            name='Chief Technology Officer',
+            slug='cto',
+            department='tech',
+            level=1,
+            is_active=True,
+        )
+        cto_user = User.objects.create_user(
+            username='cto1',
+            email='cto@example.com',
+            password=None,
+        )
+        cto = StaffMember.objects.create(
+            user=cto_user,
+            primary_role=cto_role,
+            can_access_portal=True,
+            access_permissions={'can_view_technical': True, 'can_view_tasks': True},
+        )
+
+        # CTO can only view technical & tasks, NOT branding CMS, settings, roles, billing, or libraries
+        self.client.force_login(cto_user)
+        self.assertEqual(self.client.get(reverse('superuser:technical_overview')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('superuser:tasks_list')).status_code, 200)
+        self.assertRedirects(self.client.get(reverse('superuser:branding_cms')), reverse('superuser:dashboard'))
+        self.assertRedirects(self.client.get(reverse('superuser:settings')), reverse('superuser:dashboard'))
+        self.assertRedirects(self.client.get(reverse('superuser:roles_list')), reverse('superuser:dashboard'))
+        self.assertRedirects(self.client.get(reverse('superuser:transactions_list')), reverse('superuser:dashboard'))
+        self.assertRedirects(self.client.get(reverse('superuser:libraries_list')), reverse('superuser:dashboard'))
+
+        # Main Admin (Superuser) has full access to update app name, version, logo, and section text
+        self.client.force_login(superuser)
+        self.assertEqual(self.client.get(reverse('superuser:branding_cms')).status_code, 200)
+
+        fake_png = SimpleUploadedFile('logo.png', b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR', content_type='image/png')
+        self.client.post(reverse('superuser:branding_cms'), {
+            'cms_section': 'branding',
+            'site_name': 'Granthika Pro',
+            'site_tagline': 'Next-Gen Library Cloud',
+            'company_name': 'Dooars Prajukti Pvt Ltd',
+            'app_version': '2.4.0',
+            'footer_login_label': 'Dooars-Granthika Login',
+            'footer_description': 'Custom footer description.',
+            'footer_credits': 'Dooars Prajukti Team',
+            'site_logo': fake_png,
+        })
+        self.client.post(reverse('superuser:branding_cms'), {
+            'cms_section': 'home',
+            'hero_title': 'Custom Hero Heading',
+            'hero_subtitle': 'Custom hero subtitle text.',
+            'features_title': 'Custom Features Heading',
+            'portals_title': 'Custom Portals Heading',
+            'cta_title': 'Custom CTA Heading',
+            'cta_subtitle': 'Custom CTA Subtitle',
+            'cta_button_text': 'Join Today',
+            'feature_icon_0': '🚀',
+            'feature_title_0': 'Fast Launch',
+            'feature_desc_0': 'Instant setup.',
+        })
+
+        self.client.logout()
+        home_resp = self.client.get(reverse('home'))
+        self.assertEqual(home_resp.status_code, 200)
+        home_html = home_resp.content.decode('utf-8')
+        self.assertIn('Granthika Pro', home_html)
+        self.assertIn('v2.4.0', home_html)
+        self.assertIn('Custom Hero Heading', home_html)
+        self.assertIn('Fast Launch', home_html)
+        self.assertIn('Join Today', home_html)
+
+        logo_resp = self.client.get(reverse('site_logo'))
+        self.assertEqual(logo_resp.status_code, 200)
+        self.assertEqual(logo_resp['Content-Type'], 'image/png')
+        self.assertTrue(logo_resp.content.startswith(b'\x89PNG'))

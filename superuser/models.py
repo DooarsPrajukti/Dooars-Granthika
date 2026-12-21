@@ -400,6 +400,7 @@ class ActivityLog(models.Model):
 # ─────────────────────────────────────────────
 
 STAFF_PERMISSION_DEFINITIONS = [
+    ('can_view_technical',     'View Technical & System Health', 'Technical',     'CTO / Technical only: view system health, versions, DB & delivery status'),
     ('can_view_libraries',     'View Libraries',             'Libraries',     'Browse libraries list and library details'),
     ('can_manage_libraries',   'Manage Libraries',           'Libraries',     'Activate or suspend libraries'),
     ('can_view_subscriptions', 'View Subscriptions',         'Subscriptions', 'View library subscriptions and details'),
@@ -417,6 +418,23 @@ STAFF_PERMISSION_DEFINITIONS = [
 STAFF_PERMISSION_KEYS = [item[0] for item in STAFF_PERMISSION_DEFINITIONS]
 
 STAFF_ACCESS_PRESETS = {
+    'cto': {
+        'label': 'CTO / Technical Only',
+        'perms': {
+            'can_view_technical': True,
+            'can_view_tasks': True,
+        },
+    },
+    'ceo_executive': {
+        'label': 'Executive / CEO (Limited Oversight)',
+        'perms': {
+            'can_view_libraries': True,
+            'can_view_subscriptions': True,
+            'can_view_reports': True,
+            'can_view_staff': True,
+            'can_view_tasks': True,
+        },
+    },
     'tasks_only': {
         'label': 'Basic (Tasks Only)',
         'perms': {'can_view_tasks': True},
@@ -456,10 +474,6 @@ STAFF_ACCESS_PRESETS = {
             'can_view_tasks': True,
             'can_manage_tasks': True,
         },
-    },
-    'full': {
-        'label': 'Full Staff Access (All Modules)',
-        'perms': {k: True for k in STAFF_PERMISSION_KEYS},
     },
 }
 

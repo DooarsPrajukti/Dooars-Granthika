@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}Contact Us - Dooars Granthika{% endblock %}
+{% block title %}Contact Us - {{ site_cfg.site_name }}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/core/contact.css' %}" />
@@ -19,8 +19,8 @@
 
 <!-- Page Header -->
 <section class="page-header">
-  <h1>Get in Touch</h1>
-  <p>We're here to help! Reach out for inquiries, feedback, or support.</p>
+  <h1>{{ site_cfg.contact_header_title }}</h1>
+  <p>{{ site_cfg.contact_header_subtitle }}</p>
 </section>
 
 <!-- Contact Section -->
@@ -116,7 +116,7 @@
         <div class="contact-icon">📧</div>
         <div>
           <h3>Email</h3>
-          <p><a href="mailto:dooarsprajukti@gmail.com">support.Dooars Granthika</a></p>
+          <p><a href="mailto:{{ site_cfg.support_email }}">{{ site_cfg.support_email }}</a></p>
           <p class="text-muted">Support &amp; General Inquiries</p>
         </div>
       </div>
@@ -125,8 +125,8 @@
         <div class="contact-icon">📞</div>
         <div>
           <h3>Phone</h3>
-          <p>+91-XXXX-XXXXXX</p>
-          <p class="text-muted">Monday – Friday, 9:00 AM – 6:00 PM IST</p>
+          <p>{{ site_cfg.support_phone }}</p>
+          <p class="text-muted">{{ site_cfg.business_hours }}</p>
         </div>
       </div>
       
@@ -134,9 +134,9 @@
         <div class="contact-icon">📍</div>
         <div>
           <h3>Address</h3>
-          {% comment %} <p>Falakata Polytechnic</p> {% endcomment %}
-          <p>Rajabhatkhawa, Alipurduar</p>
-          <p> West Bengal, India</p>
+          {% for line in site_cfg.get_address_lines %}
+          <p>{{ line }}</p>
+          {% endfor %}
         </div>
       </div>
       
@@ -144,9 +144,7 @@
         <div class="contact-icon">🕒</div>
         <div>
           <h3>Business Hours</h3>
-          <p>Monday – Friday: 9:00 AM – 6:00 PM</p>
-          <p>Saturday: 10:00 AM – 4:00 PM</p>
-          <p class="text-muted">Sunday: Closed</p>
+          <p>{{ site_cfg.business_hours }}</p>
         </div>
       </div>
       

@@ -317,3 +317,25 @@ def privacy(request):
 
 def terms(request):
     return render(request, 'core/terms.html')
+
+
+def site_logo_view(request):
+    """Serve uploaded custom application logo or fallback to static logo2.png."""
+    import os
+    from django.http import HttpResponse
+    from .models import SiteSettings
+
+    try:
+        cfg = SiteSettings.get_solo()
+        if cfg.site_logo:
+            resp = HttpResponse(bytes(cfg.site_logo), content_type=cfg.site_logo_mime or "image/png")
+            resp["Cache-Control"] = "no-cache, must-revalidate"
+            return resp
+    except Exception:
+        pass
+
+    default_path = os.path.join(settings.BASE_DIR, "static", "assets", "img", "logo2.png")
+    with open(default_path, "rb") as f:
+        resp = HttpResponse(f.read(), content_type="image/png")
+        resp["Cache-Control"] = "no-cache, must-revalidate"
+        return resp

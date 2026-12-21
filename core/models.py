@@ -101,3 +101,109 @@ class OTPVerification(models.Model):
     @property
     def is_expired(self):
         return timezone.now() > self.expires_at
+
+
+DEFAULT_FEATURE_ITEMS = [
+    {
+        "icon": "🎯",
+        "title": "All-in-One Platform",
+        "description": "Manage issuing, returns, student records, payments, and certificates in one unified system.",
+    },
+    {
+        "icon": "⚡",
+        "title": "Time-Saving Tools",
+        "description": "Bulk upload student/book data using Excel templates—ideal for educational institutions.",
+    },
+    {
+        "icon": "📊",
+        "title": "Smart Record Management",
+        "description": "Track book statuses, renewal history, fines, and transactions with precision and ease.",
+    },
+    {
+        "icon": "🎨",
+        "title": "Simple & Intuitive UI",
+        "description": "Clean, modern interface with button-driven actions for quick navigation and efficiency.",
+    },
+    {
+        "icon": "🔍",
+        "title": "Real-Time Search & Exports",
+        "description": "Locate records instantly and export data for comprehensive reports or secure backups.",
+    },
+    {
+        "icon": "🔒",
+        "title": "Secure & Robust",
+        "description": "With authentication, fine tracking, and error handling, your library data stays protected.",
+    },
+]
+
+
+class SiteSettings(models.Model):
+    """
+    Singleton platform branding, version, logo, and editable page sections.
+    Controlled exclusively by the Main Admin (Superuser).
+    """
+
+    # Brand & App Version
+    site_name          = models.CharField(max_length=120, default="Dooars Granthika")
+    site_tagline       = models.CharField(max_length=160, default="Smart Library Management")
+    company_name       = models.CharField(max_length=120, default="Dooars Prajukti")
+    app_version        = models.CharField(max_length=40, default="1.0.0")
+    site_logo          = models.BinaryField(blank=True, null=True)
+    site_logo_mime     = models.CharField(max_length=50, blank=True, default="")
+    footer_description = models.TextField(default="Smart Library Management System for the modern age.")
+    footer_credits     = models.CharField(max_length=255, default="Developed by Kunal Das, Ashim Bakshi, and Arindam Das")
+    footer_login_label = models.CharField(max_length=80, default="Dooars-Granthika Login")
+
+    # Contact Info
+    support_email  = models.EmailField(default="dooarsprajukti@gmail.com")
+    support_phone  = models.CharField(max_length=50, default="+91-XXXX-XXXXXX")
+    office_address = models.TextField(default="Rajabhatkhawa, Alipurduar\nWest Bengal, India")
+    business_hours = models.CharField(max_length=255, default="Monday – Friday: 9:00 AM – 6:00 PM")
+
+    # Home Page Sections
+    hero_title      = models.CharField(max_length=200, default="Welcome to Dooars Granthika")
+    hero_subtitle   = models.TextField(
+        default=(
+            "A smart, intuitive platform designed to simplify and modernize library management. "
+            "From tracking books and managing student records to generating clearance certificates, "
+            "Dooars Granthika brings every essential library task into one streamlined system."
+        )
+    )
+    features_title  = models.CharField(max_length=200, default="Why Choose Dooars Granthika?")
+    features_items  = models.JSONField(default=list, blank=True)
+    portals_title   = models.CharField(max_length=200, default="Dedicated Portals for Every Role")
+    cta_title       = models.CharField(max_length=200, default="Ready to Transform Your Library?")
+    cta_subtitle    = models.TextField(default="Join hundreds of libraries already using Dooars Granthika to streamline their operations.")
+    cta_button_text = models.CharField(max_length=80, default="Start Free Trial")
+
+    # About & Contact Page Sections
+    about_header_title      = models.CharField(max_length=200, default="About Dooars Granthika")
+    about_header_subtitle   = models.CharField(max_length=255, default="Transforming library management through innovation and technology")
+    about_mission_text      = models.TextField(blank=True, default="")
+    about_story_text        = models.TextField(blank=True, default="")
+    contact_header_title    = models.CharField(max_length=200, default="Get in Touch")
+    contact_header_subtitle = models.CharField(max_length=255, default="We're here to help! Reach out for inquiries, feedback, or support.")
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Site Settings"
+        verbose_name_plural = "Site Settings"
+
+    def __str__(self):
+        return f"{self.site_name} (v{self.app_version})"
+
+    @classmethod
+    def get_solo(cls):
+        obj = cls.objects.order_by("pk").first()
+        if obj is None:
+            obj = cls.objects.create(features_items=list(DEFAULT_FEATURE_ITEMS))
+        return obj
+
+    def get_features_list(self):
+        if isinstance(self.features_items, list) and self.features_items:
+            return self.features_items
+        return list(DEFAULT_FEATURE_ITEMS)
+
+    def get_address_lines(self):
+        return [line.strip() for line in (self.office_address or "").splitlines() if line.strip()]
