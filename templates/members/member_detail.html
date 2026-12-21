@@ -295,9 +295,15 @@
         {% for transaction in transactions %}
         <tr>
           <td>
-            <strong>{{ transaction.book.title|default:transaction.book_title|default:"—" }}</strong>
-            <br>
-            <small style="color: #9ca3af;">{{ transaction.book.author|default:transaction.book_author|default:"" }}</small>
+            {% if transaction.book %}
+              <strong>{{ transaction.book.title|default:"—" }}</strong>
+              <br>
+              <small style="color: #9ca3af;">{{ transaction.book.author|default:"" }}</small>
+            {% else %}
+              <strong>{{ transaction.book_title|default:"—" }}</strong>
+              <br>
+              <small style="color: #9ca3af;">{{ transaction.book_author|default:"" }}</small>
+            {% endif %}
           </td>
           <td>{{ transaction.issue_date|date:"M d, Y" }}</td>
           <td>{{ transaction.due_date|date:"M d, Y" }}</td>
