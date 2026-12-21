@@ -240,9 +240,9 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('DOMContentLoaded', () => {
   if (typeof Chart === 'undefined') return;
 
-  Chart.defaults.color = '#8a94ab';
-  Chart.defaults.borderColor = '#252b3b';
-  Chart.defaults.font.family = "'DM Sans', sans-serif";
+  Chart.defaults.color = '#64748b';
+  Chart.defaults.borderColor = '#e2e8f0';
+  Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
 
   // Revenue chart
   const revenueCtx = document.getElementById('revenueChart');
@@ -257,12 +257,12 @@ document.addEventListener('DOMContentLoaded', () => {
         datasets: [{
           label: 'Revenue',
           data: values,
-          borderColor: '#3d6bff',
-          backgroundColor: 'rgba(61,107,255,0.08)',
-          borderWidth: 2,
+          borderColor: '#0d9488',
+          backgroundColor: 'rgba(13,148,136,0.10)',
+          borderWidth: 2.5,
           fill: true,
           tension: 0.4,
-          pointBackgroundColor: '#3d6bff',
+          pointBackgroundColor: '#0d9488',
           pointRadius: 3,
           pointHoverRadius: 6,
         }]
@@ -271,8 +271,8 @@ document.addEventListener('DOMContentLoaded', () => {
         responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { grid: { color: '#252b3b' } },
-          y: { grid: { color: '#252b3b' }, ticks: { callback: v => '₹' + (v/1000).toFixed(0) + 'k' } }
+          x: { grid: { color: '#e2e8f0' } },
+          y: { grid: { color: '#e2e8f0' }, ticks: { callback: v => '₹' + (v/1000).toFixed(0) + 'k' } }
         }
       }
     });
@@ -290,8 +290,8 @@ document.addEventListener('DOMContentLoaded', () => {
         labels,
         datasets: [{
           data: values,
-          backgroundColor: ['#22c55e','#f59e0b','#ef4444','#3d6bff'],
-          borderColor: '#111318',
+          backgroundColor: ['#059669','#d97706','#e11d48','#0d9488'],
+          borderColor: '#ffffff',
           borderWidth: 3,
           hoverOffset: 6,
         }]
@@ -322,8 +322,8 @@ document.addEventListener('DOMContentLoaded', () => {
         datasets: [{
           label: 'Subscriptions',
           data: values,
-          backgroundColor: ['rgba(61,107,255,0.7)','rgba(34,197,94,0.7)','rgba(245,158,11,0.7)','rgba(6,182,212,0.7)'],
-          borderColor: ['#3d6bff','#22c55e','#f59e0b','#06b6d4'],
+          backgroundColor: ['rgba(13,148,136,0.75)','rgba(5,150,105,0.75)','rgba(217,119,6,0.75)','rgba(2,132,199,0.75)'],
+          borderColor: ['#0d9488','#059669','#d97706','#0284c7'],
           borderWidth: 1,
           borderRadius: 6,
         }]
@@ -333,7 +333,7 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false } },
-          y: { grid: { color: '#252b3b' } }
+          y: { grid: { color: '#e2e8f0' } }
         }
       }
     });
@@ -354,8 +354,8 @@ document.addEventListener('DOMContentLoaded', () => {
         datasets: [{
           label: 'New Subscriptions',
           data: vals,
-          backgroundColor: 'rgba(61,107,255,0.6)',
-          borderColor: '#3d6bff',
+          backgroundColor: 'rgba(13,148,136,0.65)',
+          borderColor: '#0d9488',
           borderWidth: 1,
           borderRadius: 5,
         }]
@@ -365,7 +365,7 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false } },
-          y: { grid: { color: '#252b3b' } }
+          y: { grid: { color: '#e2e8f0' } }
         }
       }
     });

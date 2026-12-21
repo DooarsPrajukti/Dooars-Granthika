@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Dashboard{% endblock %} — SaaS Admin</title>
-  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}?v=2">
   {% block extra_css %}{% endblock %}
 </head>
 <body data-superuser="{{ request.user.is_superuser|lower }}" data-manager="{% if not request.user.is_superuser and staff_perms.can_manage_staff %}true{% else %}false{% endif %}">
@@ -18,10 +18,12 @@
   <!-- ── Sidebar ──────────────────────────────────────────── -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <div class="logo-icon">⚡</div>
+      <div class="logo-icon">
+        <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }}">
+      </div>
       <div>
         <div class="logo-text">{{ site_cfg.site_name }}</div>
-        <div class="logo-sub">{% if request.user.is_superuser %}Main Admin{% else %}Staff Panel{% endif %} · v{{ site_cfg.app_version }}</div>
+        <div class="logo-sub">{% if request.user.is_superuser %}CEO / Main Admin{% else %}Staff Panel{% endif %} · v{{ site_cfg.app_version }}</div>
       </div>
     </div>
 

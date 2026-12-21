@@ -4,9 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Superuser Registration — Dooars Granthika</title>
-  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
-  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <title>CEO / Founder Registration — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}?v=2">
   <style>
     .auth-shell {
       min-height: 100vh;
@@ -15,17 +15,19 @@
       justify-content: center;
       padding: 24px;
       background:
-        radial-gradient(circle at top right, rgba(61, 107, 255, 0.16), transparent 40%),
-        var(--bg-base);
+        radial-gradient(circle at top right, rgba(13, 148, 136, 0.14), transparent 42%),
+        radial-gradient(circle at bottom left, rgba(15, 31, 36, 0.08), transparent 40%),
+        #f4f7f8;
     }
     .auth-card {
       width: 100%;
       max-width: 520px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-xl);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-top: 4px solid #0d9488;
+      border-radius: 18px;
       padding: 36px 32px;
-      box-shadow: var(--shadow-lg);
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
     }
     .auth-brand {
       display: flex;
@@ -34,11 +36,13 @@
       margin-bottom: 22px;
     }
     .auth-brand img {
-      width: 42px;
-      height: 42px;
+      width: 44px;
+      height: 44px;
       border-radius: 10px;
-      background: #fff;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       padding: 4px;
+      object-fit: contain;
     }
     .auth-title {
       font-family: 'Syne', sans-serif;
@@ -72,8 +76,8 @@
         </div>
       </div>
 
-      <h1 class="auth-title">Register Superuser</h1>
-      <p class="auth-sub">Register without a password — verify your email using a 6-digit OTP.</p>
+      <h1 class="auth-title">CEO / Founder Registration</h1>
+      <p class="auth-sub">Register the main administrator account without a password — verify via Email OTP.</p>
 
       {% if messages %}
         {% for message in messages %}
@@ -89,7 +93,7 @@
           <span class="alert-icon">🔒</span>
           <div class="alert-text">
             <div class="alert-title">Registration Closed</div>
-            A Superuser account is already registered. Please sign in with an existing superuser account to create additional superuser accounts.
+            A CEO / Founder superuser account is already registered. Please sign in with an existing superuser account to create additional accounts.
           </div>
         </div>
         <div style="display:flex; gap:10px; justify-content:space-between;">
@@ -101,7 +105,7 @@
           <span class="alert-icon">✉</span>
           <div class="alert-text">
             Verification OTP sent to <strong>{{ pending.masked_email }}</strong>.<br>
-            Your assigned User ID: <code>{{ pending.username }}</code>
+            <strong>{{ pending.founder_title|default:"CEO / Founder" }}:</strong> {{ pending.ceo_founder_name }} · User ID: <code>{{ pending.username }}</code>
           </div>
         </div>
 
@@ -113,7 +117,7 @@
           </div>
 
           <button type="submit" name="action" value="verify_otp" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
-            Verify OTP &amp; Create Superuser
+            Verify OTP &amp; Create Account
           </button>
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
@@ -128,19 +132,23 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="first_name">First Name</label>
-              <input type="text" id="first_name" name="first_name" class="form-control" value="{{ post.first_name|default:'' }}" placeholder="First name">
+              <label class="form-label" for="ceo_founder_name">CEO / Founder <span class="required">*</span></label>
+              <input type="text" id="ceo_founder_name" name="ceo_founder_name" class="form-control" required autofocus value="{{ post.ceo_founder_name|default:'' }}" placeholder="Enter CEO / Founder name">
             </div>
             <div class="form-group">
-              <label class="form-label" for="last_name">Last Name</label>
-              <input type="text" id="last_name" name="last_name" class="form-control" value="{{ post.last_name|default:'' }}" placeholder="Last name">
+              <label class="form-label" for="founder_title">Designation</label>
+              <select id="founder_title" name="founder_title" class="form-control">
+                <option value="CEO & Founder" {% if post.founder_title == 'CEO & Founder' or not post.founder_title %}selected{% endif %}>CEO &amp; Founder</option>
+                <option value="Founder" {% if post.founder_title == 'Founder' %}selected{% endif %}>Founder</option>
+                <option value="CEO" {% if post.founder_title == 'CEO' %}selected{% endif %}>CEO</option>
+              </select>
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="username">User ID <span style="color:var(--text-muted); font-weight:400;">(optional)</span></label>
-              <input type="text" id="username" name="username" class="form-control" autofocus value="{{ post.username|default:'' }}" placeholder="Leave blank to auto-generate">
+              <input type="text" id="username" name="username" class="form-control" value="{{ post.username|default:'' }}" placeholder="Leave blank to auto-generate">
             </div>
             <div class="form-group">
               <label class="form-label" for="email">Email <span class="required">*</span></label>

@@ -4,9 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Company Staff Login — Dooars Granthika</title>
-  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
-  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <title>Company Staff Login — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}?v=2">
   <style>
     .auth-shell {
       min-height: 100vh;
@@ -15,18 +15,19 @@
       justify-content: center;
       padding: 24px;
       background:
-        radial-gradient(circle at top left, rgba(6, 182, 212, 0.14), transparent 42%),
-        radial-gradient(circle at bottom right, rgba(61, 107, 255, 0.12), transparent 40%),
-        var(--bg-base);
+        radial-gradient(circle at top left, rgba(13, 148, 136, 0.14), transparent 42%),
+        radial-gradient(circle at bottom right, rgba(2, 132, 199, 0.08), transparent 40%),
+        #f4f7f8;
     }
     .auth-card {
       width: 100%;
       max-width: 440px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-xl);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-top: 4px solid #0284c7;
+      border-radius: 18px;
       padding: 36px 32px;
-      box-shadow: var(--shadow-lg);
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
     }
     .staff-badge {
       display: inline-flex;
@@ -34,7 +35,7 @@
       gap: 6px;
       background: var(--info-bg);
       color: var(--info);
-      border: 1px solid rgba(6, 182, 212, 0.3);
+      border: 1px solid rgba(2, 132, 199, 0.25);
       font-size: 11px;
       font-weight: 700;
       padding: 4px 10px;
@@ -68,7 +69,7 @@
   <div class="auth-shell">
     <div class="auth-card">
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
-        <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }}" style="width:40px; height:40px; border-radius:10px; background:#fff; padding:4px;">
+        <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }}" style="width:42px; height:42px; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0; padding:4px; object-fit:contain;">
         <div>
           <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">{{ site_cfg.site_name }}</div>
           <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Internal Team Workspace · v{{ site_cfg.app_version }}</div>

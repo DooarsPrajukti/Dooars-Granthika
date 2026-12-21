@@ -559,24 +559,24 @@ ul { list-style: none; }
   gap: 0.45rem;
   padding: 0.72rem 1.4rem;
   border-radius: 10px;
-  background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
-  color: #0f172a !important;
-  font-weight: 800;
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  color: #ffffff !important;
+  font-weight: 700;
   font-size: 0.875rem;
   letter-spacing: -0.01em;
-  border: 2px solid #fde68a;
-  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.38);
+  border: 1.5px solid #2dd4bf;
+  box-shadow: 0 4px 16px rgba(13, 148, 136, 0.36);
   cursor: pointer;
   transition: var(--transition);
 }
 
 .footer-section a.btn-footer-login:hover,
 .btn-footer-login:hover {
-  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
-  color: #0f172a !important;
-  border-color: #fef08a;
+  background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  color: #ffffff !important;
+  border-color: #5eead4;
   transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.52);
+  box-shadow: 0 8px 24px rgba(13, 148, 136, 0.5);
 }
 
 /* =====================================================================
