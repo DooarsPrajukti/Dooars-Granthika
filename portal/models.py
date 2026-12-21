@@ -171,6 +171,13 @@ class BookPreBooking(models.Model):
         on_delete=models.CASCADE,
         related_name="prebookings",
     )
+    book_copy = models.ForeignKey(
+        "books.BookCopy",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="prebookings",
+    )
     member = models.ForeignKey(
         "members.Member",
         on_delete=models.CASCADE,

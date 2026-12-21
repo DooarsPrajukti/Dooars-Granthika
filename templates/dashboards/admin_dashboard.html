@@ -240,6 +240,9 @@
               <div class="book-info">
                 <span class="book-title">{{ pb.book.title }}</span>
                 <span class="book-author">{{ pb.book.author }} · {{ pb.book.available_copy_count }} copy/copies in stock</span>
+                {% if pb.book_copy %}
+                  <span class="pb-member-meta" style="margin-top:4px;"><span class="pb-pill pb-pill--neutral">Book ID: {{ pb.book_copy.copy_id }}</span></span>
+                {% endif %}
               </div>
             </td>
             <td>
@@ -255,7 +258,7 @@
             <td>{{ pb.created_at|date:"d M Y, h:i A" }}</td>
             <td>
               <div class="pb-actions">
-                <a href="{% url 'transactions:issue_book' %}?member_id={{ pb.member.member_id|urlencode }}" class="pb-btn pb-btn--primary">
+                <a href="{% url 'transactions:issue_book' %}?member_id={{ pb.member.member_id|urlencode }}{% if pb.book_copy %}&book_id={{ pb.book_copy.copy_id|urlencode }}{% endif %}" class="pb-btn pb-btn--primary">
                   <i class="fas fa-hand-holding"></i> Issue Book
                 </a>
                 {% if pb.status == 'pending' and pb.book.available_copy_count > 0 %}

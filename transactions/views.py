@@ -72,6 +72,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from finance.models import Fine
 from .forms import (
@@ -953,6 +954,18 @@ def issue_book(request):
 
     books = Book.objects.filter(owner=owner, available_copies__gt=0).order_by("title")
 
+    if request.method == "POST":
+        prefill_member_id = (request.POST.get("member_id") or "").strip()
+        prefill_book_copy_id = (request.POST.get("book_copy_id") or "").strip()
+    else:
+        prefill_member_id = (request.GET.get("member_id") or "").strip()
+        prefill_book_copy_id = (
+            request.GET.get("book_id")
+            or request.GET.get("book_copy_id")
+            or request.GET.get("copy_id")
+            or ""
+        ).strip()
+
     # ── POST ──────────────────────────────────────────────────────────────────
     if request.method == "POST":
         form = IssueBookForm(request.POST, library=library)
@@ -974,6 +987,8 @@ def issue_book(request):
                 )
                 return render(request, "transactions/issue_book.html", {
                     "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                     "today": today.isoformat(), "default_due_date": default_due_date,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                     "default_loan_days": borrowing_period,
@@ -993,6 +1008,8 @@ def issue_book(request):
                 )
                 return render(request, "transactions/issue_book.html", {
                     "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                     "today": today.isoformat(), "default_due_date": default_due_date,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                     "default_loan_days": borrowing_period,
@@ -1011,6 +1028,8 @@ def issue_book(request):
                 )
                 return render(request, "transactions/issue_book.html", {
                     "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                     "today": today.isoformat(), "default_due_date": default_due_date,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                     "default_loan_days": borrowing_period,
@@ -1031,6 +1050,8 @@ def issue_book(request):
                 )
                 return render(request, "transactions/issue_book.html", {
                     "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                     "today": today.isoformat(), "default_due_date": default_due_date,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                     "default_loan_days": borrowing_period,
@@ -1051,6 +1072,8 @@ def issue_book(request):
                 )
                 return render(request, "transactions/issue_book.html", {
                     "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                     "today": today.isoformat(), "default_due_date": default_due_date,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                     "default_loan_days": borrowing_period,
@@ -1076,6 +1099,8 @@ def issue_book(request):
                     )
                     return render(request, "transactions/issue_book.html", {
                         "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
                         "today": today.isoformat(), "default_due_date": default_due_date,
                         "rules": rules, "fine_rate_per_day": fine_rate_per_day,
                         "default_loan_days": borrowing_period,
@@ -1131,7 +1156,7 @@ def issue_book(request):
             )
             try:
                 from portal.services import fulfill_prebooking_on_issue
-                fulfill_prebooking_on_issue(library, book, member)
+                fulfill_prebooking_on_issue(library, book, member, book_copy=book_copy)
             except Exception:
                 pass
             # ── Email: book issued confirmation ────────────────────────────────
@@ -1146,12 +1171,29 @@ def issue_book(request):
                     messages.error(request, e)
 
     else:
-        form = IssueBookForm(library=library)
+        initial_data = {}
+        if prefill_member_id:
+            pre_member = Member.objects.filter(
+                member_id__iexact=prefill_member_id, owner=owner
+            ).first()
+            if pre_member:
+                initial_data["member"] = pre_member.pk
+        if prefill_book_copy_id:
+            from books.models import BookCopy as _PreBC
+            pre_copy = _PreBC.objects.select_related("book").filter(
+                copy_id__iexact=prefill_book_copy_id, book__owner=owner
+            ).first()
+            if pre_copy:
+                initial_data["book"] = pre_copy.book_id
+                initial_data["book_copy"] = pre_copy.pk
+        form = IssueBookForm(library=library, initial=initial_data)
 
     return render(request, "transactions/issue_book.html", {
         "form":                 form,
         "members":              members,
         "books":                books,
+        "prefill_member_id":    prefill_member_id,
+        "prefill_book_copy_id": prefill_book_copy_id,
         "today":                today.isoformat(),
         "default_due_date":     default_due_date,
         "rules":                rules,
@@ -1384,7 +1426,9 @@ def return_book(request, pk):
             if not is_damaged and not is_lost:
                 try:
                     from portal.services import notify_next_prebooking_for_book
-                    notified_pb = notify_next_prebooking_for_book(library, txn.book, request=request)
+                    notified_pb = notify_next_prebooking_for_book(
+                        library, txn.book, request=request, returned_copy=copy_to_return
+                    )
                     if notified_pb:
                         messages.info(
                             request,

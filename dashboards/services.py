@@ -13,12 +13,15 @@ def create_library_notification(
     notif_type: str = LibraryNotification.TYPE_GENERAL,
     member=None,
     book=None,
+    book_copy=None,
     prebooking=None,
     link_url: str = "",
 ) -> LibraryNotification | None:
     """Create an in-app notification row for a Library Administrator."""
     if library is None:
         return None
+    if book_copy is None and prebooking is not None:
+        book_copy = getattr(prebooking, "book_copy", None)
     if not link_url:
         try:
             link_url = reverse("dashboard:notifications")
@@ -28,6 +31,7 @@ def create_library_notification(
         library=library,
         member=member,
         book=book,
+        book_copy=book_copy,
         prebooking=prebooking,
         title=title[:180],
         message=message,

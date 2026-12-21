@@ -23,7 +23,13 @@
       <tbody>
         {% for pb in prebookings %}
         <tr>
-          <td><strong>{{ pb.book.title }}</strong><br><small style="color:#64748b;">{{ pb.book.author }}</small></td>
+          <td>
+            <strong>{{ pb.book.title }}</strong><br>
+            <small style="color:#64748b;">{{ pb.book.author }}</small>
+            {% if pb.book_copy %}
+              <div style="margin-top:4px;"><span class="badge badge-blue">Book ID: {{ pb.book_copy.copy_id }}</span></div>
+            {% endif %}
+          </td>
           <td>{{ pb.created_at|date:"d M Y" }}</td>
           <td>
             {% if pb.status == 'ready' %}

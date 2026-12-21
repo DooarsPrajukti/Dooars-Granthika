@@ -54,7 +54,9 @@ from .models import (
     StudyMaterial,
 )
 from .services import (
+    assign_copy_for_prebooking,
     create_portal_notification,
+    expire_stale_prebookings,
     get_portal_home_url_name,
     get_portal_login_path,
 )
@@ -591,27 +593,31 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
         messages.info(request, f'You already have an active pre-booking for "{book.title}".')
         return redirect(redirect_url_name)
 
+    expire_stale_prebookings(library, book)
     available_now = book.available_copy_count > 0
     ready_count = BookPreBooking.objects.filter(
         library=library, book=book, status=BookPreBooking.STATUS_READY
     ).count()
 
     if available_now and ready_count < book.available_copy_count:
+        assigned_copy = assign_copy_for_prebooking(library, book, prefer_available=True)
         expires_at = date.today() + timedelta(days=3)
         pb = BookPreBooking.objects.create(
             library=library,
             book=book,
+            book_copy=assigned_copy,
             member=member,
             status=BookPreBooking.STATUS_READY,
             notified_at=timezone.now(),
             expires_at=expires_at,
             notes=(request.POST.get("notes") or "").strip(),
         )
+        copy_note = f" (Book ID: {assigned_copy.copy_id})" if assigned_copy else ""
         create_portal_notification(
             library=library,
             member=member,
             title=f"Pre-booking ready: {book.title}",
-            message=f'"{book.title}" is available at {library.library_name}. Hold valid until {expires_at.strftime("%d %b %Y")}.',
+            message=f'"{book.title}"{copy_note} is available at {library.library_name}. Hold valid until {expires_at.strftime("%d %b %Y")}.',
             notif_type=PortalNotification.TYPE_PREBOOKING_READY,
             related_book=book,
             link_url=reverse(redirect_url_name),
@@ -631,30 +637,34 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
                 title=f"New Pre-Booking ({member.get_role_display()}): {book.title}",
                 message=(
                     f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
-                    f'pre-booked "{book.title}" — Ready for Pickup until {expires_at.strftime("%d %b %Y")}.'
+                    f'pre-booked "{book.title}"{copy_note} — Ready for Pickup until {expires_at.strftime("%d %b %Y")}.'
                 ),
                 notif_type=LibraryNotification.TYPE_PREBOOKING,
                 member=member,
                 book=book,
+                book_copy=assigned_copy,
                 prebooking=pb,
                 link_url=reverse("dashboard:notifications"),
             )
         except Exception:
             pass
-        messages.success(request, f'"{book.title}" is currently in stock and reserved for you until {expires_at.strftime("%d %b %Y")}.')
+        messages.success(request, f'"{book.title}"{copy_note} is currently in stock and reserved for you until {expires_at.strftime("%d %b %Y")}.')
     else:
+        assigned_copy = assign_copy_for_prebooking(library, book, prefer_available=False)
         pb = BookPreBooking.objects.create(
             library=library,
             book=book,
+            book_copy=assigned_copy,
             member=member,
             status=BookPreBooking.STATUS_PENDING,
             notes=(request.POST.get("notes") or "").strip(),
         )
+        copy_note = f" (Book ID: {assigned_copy.copy_id})" if assigned_copy else ""
         create_portal_notification(
             library=library,
             member=member,
             title=f"Pre-booking queued: {book.title}",
-            message=f'You will be notified in-app and by email when "{book.title}" is returned at {library.library_name}.',
+            message=f'You will be notified in-app and by email when "{book.title}"{copy_note} is returned at {library.library_name}.',
             notif_type=PortalNotification.TYPE_PREBOOKING_CONFIRMED,
             related_book=book,
             link_url=reverse(redirect_url_name),
@@ -668,11 +678,12 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
                 title=f"New Pre-Booking ({member.get_role_display()}): {book.title}",
                 message=(
                     f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
-                    f'placed a pre-booking request for "{book.title}" (Waiting in Queue).'
+                    f'placed a pre-booking request for "{book.title}"{copy_note} (Waiting in Queue).'
                 ),
                 notif_type=LibraryNotification.TYPE_PREBOOKING,
                 member=member,
                 book=book,
+                book_copy=assigned_copy,
                 prebooking=pb,
                 link_url=reverse("dashboard:notifications"),
             )
@@ -680,7 +691,7 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
             pass
         messages.success(
             request,
-            f'Pre-booking placed for "{book.title}". You will be notified in-app and by email as soon as a copy is returned.',
+            f'Pre-booking placed for "{book.title}"{copy_note}. You will be notified in-app and by email as soon as a copy is returned.',
         )
     return redirect(redirect_url_name)
 
@@ -796,7 +807,7 @@ def student_prebookings(request):
     library = request.portal_library
     prebookings = (
         BookPreBooking.objects.filter(member=member, library=library)
-        .select_related("book")
+        .select_related("book", "book_copy")
         .order_by("-created_at")
     )
     return render(
@@ -1140,7 +1151,7 @@ def teacher_prebookings(request):
     library = request.portal_library
     prebookings = (
         BookPreBooking.objects.filter(member=member, library=library)
-        .select_related("book")
+        .select_related("book", "book_copy")
         .order_by("-created_at")
     )
     return render(
@@ -1305,7 +1316,7 @@ def member_prebookings(request):
     library = request.portal_library
     prebookings = (
         BookPreBooking.objects.filter(member=member, library=library)
-        .select_related("book")
+        .select_related("book", "book_copy")
         .order_by("-created_at")
     )
     return render(

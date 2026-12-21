@@ -30,9 +30,9 @@ class StudyMaterialAdmin(admin.ModelAdmin):
 
 @admin.register(BookPreBooking)
 class BookPreBookingAdmin(admin.ModelAdmin):
-    list_display = ("book", "member", "library", "status", "notified_at", "expires_at", "created_at")
+    list_display = ("book", "book_copy", "member", "library", "status", "notified_at", "expires_at", "created_at")
     list_filter = ("status", "library")
-    search_fields = ("book__title", "member__member_id", "member__first_name")
+    search_fields = ("book__title", "book_copy__copy_id", "member__member_id", "member__first_name")
 
 
 @admin.register(PortalNotification)

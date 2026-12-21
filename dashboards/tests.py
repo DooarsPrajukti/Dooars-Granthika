@@ -195,15 +195,126 @@ class AdminPreBookingAndNotificationsTests(TestCase):
         self.copy.status = BookCopy.Status.AVAILABLE
         self.copy.save(update_fields=["status"])
 
-        promoted = notify_next_prebooking_for_book(self.library, self.book)
+        promoted = notify_next_prebooking_for_book(self.library, self.book, returned_copy=self.copy)
         self.assertIsNotNone(promoted)
         pb.refresh_from_db()
         self.assertEqual(pb.status, BookPreBooking.STATUS_READY)
-        self.assertTrue(
-            LibraryNotification.objects.filter(
-                library=self.library,
-                notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
-                member=self.teacher,
-                book=self.book,
-            ).exists()
+        self.assertEqual(pb.book_copy_id, self.copy.pk)
+        notif = LibraryNotification.objects.filter(
+            library=self.library,
+            notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+            member=self.teacher,
+            book=self.book,
+        ).first()
+        self.assertIsNotNone(notif)
+        self.assertEqual(notif.book_copy_id, self.copy.pk)
+        self.assertEqual(notif.target_copy_id, self.copy.copy_id)
+        self.assertIn(self.copy.copy_id, notif.message)
+
+    def test_prebooking_assigns_specific_book_copy_and_notification_prefills_issue_form(self):
+        from transactions.models import Transaction
+
+        copy2 = BookCopy.objects.create(
+            book=self.book,
+            copy_id="DGALIBK1226002",
+            status=BookCopy.Status.AVAILABLE,
         )
+
+        # Student pre-books while copy2 is available -> gets copy2 assigned and status READY
+        self.client.force_login(self.student_user)
+        resp = self.client.post(
+            reverse("portal:student_prebook_book", kwargs={"book_id": self.book.pk})
+        )
+        self.assertRedirects(resp, reverse("portal:student_prebookings"))
+
+        pb = BookPreBooking.objects.get(library=self.library, member=self.student, book=self.book)
+        self.assertEqual(pb.status, BookPreBooking.STATUS_READY)
+        self.assertEqual(pb.book_copy_id, copy2.pk)
+
+        # Teacher pre-books second -> copy2 is already reserved, so teacher gets borrowed self.copy in PENDING
+        self.client.force_login(self.teacher_user)
+        self.client.post(
+            reverse("portal:teacher_prebook_book", kwargs={"book_id": self.book.pk})
+        )
+        pb_teacher = BookPreBooking.objects.get(library=self.library, member=self.teacher, book=self.book)
+        self.assertEqual(pb_teacher.status, BookPreBooking.STATUS_PENDING)
+        self.assertEqual(pb_teacher.book_copy_id, self.copy.pk)
+
+        # Admin notifications page & dashboard include both member_id and book_id=<copy_id> on Issue Book links
+        self.client.force_login(self.admin_user)
+        expected_query = f"member_id={self.student.member_id}&book_id={copy2.copy_id}"
+
+        notif_resp = self.client.get(reverse("dashboard:notifications"))
+        self.assertEqual(notif_resp.status_code, 200)
+        notif_html = notif_resp.content.decode("utf-8")
+        self.assertIn(expected_query, notif_html)
+        self.assertIn(copy2.copy_id, notif_html)
+
+        dash_resp = self.client.get(reverse("dashboard:admin_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertIn(expected_query, dash_resp.content.decode("utf-8"))
+
+        # Clicking Issue Book from notification pre-fills both Member ID and Book Copy ID in Issue Form
+        issue_url = f"{reverse('transactions:issue_book')}?{expected_query}"
+        issue_get = self.client.get(issue_url)
+        self.assertEqual(issue_get.status_code, 200)
+        issue_html = issue_get.content.decode("utf-8")
+        self.assertIn(f'value="{self.student.member_id}"', issue_html)
+        self.assertIn(f'value="{copy2.copy_id}"', issue_html)
+        self.assertIn(f'value="{self.student.pk}"', issue_html)
+        self.assertIn(f'value="{copy2.pk}"', issue_html)
+
+        # Submitting the pre-filled form issues copy2 to student and fulfills the pre-booking
+        issue_post = self.client.post(
+            issue_url,
+            {
+                "member": self.student.pk,
+                "book": self.book.pk,
+                "book_copy": copy2.pk,
+                "member_id": self.student.member_id,
+                "book_copy_id": copy2.copy_id,
+                "issue_date": date.today().isoformat(),
+                "notes": "Pre-booking pickup",
+            },
+        )
+        self.assertEqual(issue_post.status_code, 302)
+
+        txn = Transaction.objects.get(library=self.library, member=self.student, book_copy=copy2)
+        self.assertEqual(txn.status, Transaction.STATUS_ISSUED)
+        pb.refresh_from_db()
+        self.assertEqual(pb.status, BookPreBooking.STATUS_FULFILLED)
+        stu_notif = LibraryNotification.objects.get(library=self.library, prebooking=pb)
+        self.assertTrue(stu_notif.is_read)
+
+    def test_returned_specific_copy_reassigns_conflicting_pending_copy(self):
+        copy2 = BookCopy.objects.create(
+            book=self.book,
+            copy_id="DGALIBK1226002",
+            status=BookCopy.Status.BORROWED,
+        )
+        pb_first = BookPreBooking.objects.create(
+            library=self.library,
+            book=self.book,
+            book_copy=self.copy,
+            member=self.student,
+            status=BookPreBooking.STATUS_PENDING,
+        )
+        pb_second = BookPreBooking.objects.create(
+            library=self.library,
+            book=self.book,
+            book_copy=copy2,
+            member=self.teacher,
+            status=BookPreBooking.STATUS_PENDING,
+        )
+
+        # copy2 is returned first -> oldest waiting member (student) gets copy2, no duplicate on pb_second
+        copy2.status = BookCopy.Status.AVAILABLE
+        copy2.save(update_fields=["status"])
+
+        promoted = notify_next_prebooking_for_book(self.library, self.book, returned_copy=copy2)
+        self.assertEqual(promoted.pk, pb_first.pk)
+        pb_first.refresh_from_db()
+        pb_second.refresh_from_db()
+        self.assertEqual(pb_first.status, BookPreBooking.STATUS_READY)
+        self.assertEqual(pb_first.book_copy_id, copy2.pk)
+        self.assertEqual(pb_second.book_copy_id, self.copy.pk)

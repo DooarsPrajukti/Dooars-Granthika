@@ -72,7 +72,7 @@ def library_notifications(request):
             return empty_ctx
 
         qs = LibraryNotification.objects.filter(library=library).select_related(
-            "member", "book", "prebooking"
+            "member", "book", "book_copy", "prebooking", "prebooking__book_copy"
         )
         unread_qs = qs.filter(is_read=False)
         unread_count = unread_qs.count()

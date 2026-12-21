@@ -39,6 +39,13 @@ class LibraryNotification(models.Model):
         blank=True,
         related_name="admin_notifications",
     )
+    book_copy = models.ForeignKey(
+        "books.BookCopy",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="admin_notifications",
+    )
     prebooking = models.ForeignKey(
         "portal.BookPreBooking",
         on_delete=models.SET_NULL,
@@ -67,3 +74,12 @@ class LibraryNotification(models.Model):
 
     def __str__(self) -> str:
         return f"{self.library.library_code}: {self.title}"
+
+    @property
+    def target_copy_id(self) -> str:
+        """Return the reserved BookCopy copy_id associated with this notification, if any."""
+        if self.prebooking_id and getattr(self.prebooking, "book_copy_id", None):
+            return self.prebooking.book_copy.copy_id
+        if self.book_copy_id and getattr(self, "book_copy", None):
+            return self.book_copy.copy_id
+        return ""

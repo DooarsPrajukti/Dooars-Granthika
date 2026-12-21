@@ -237,7 +237,7 @@ def admin_dashboard(request):
             library=library,
             status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
         )
-        .select_related("member", "book")
+        .select_related("member", "book", "book_copy")
         .order_by("-created_at")
     )
     active_prebookings_count = active_prebookings_qs.count()
@@ -365,7 +365,7 @@ def notifications_page(request):
     active_filter = (request.GET.get("filter") or "all").strip().lower()
 
     qs = LibraryNotification.objects.filter(library=library).select_related(
-        "member", "book", "prebooking"
+        "member", "book", "book_copy", "prebooking", "prebooking__book_copy"
     )
     if active_filter == "unread":
         qs = qs.filter(is_read=False)
@@ -387,7 +387,7 @@ def notifications_page(request):
             library=library,
             status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
         )
-        .select_related("member", "book")
+        .select_related("member", "book", "book_copy")
         .order_by("-created_at")[:30]
     )
 
@@ -439,19 +439,26 @@ def mark_all_notifications_read(request):
 @login_required
 @require_POST
 def update_prebooking_status(request, pk):
+    from books.models import BookCopy
     from portal.models import BookPreBooking, PortalNotification
-    from portal.services import create_portal_notification
+    from portal.services import assign_copy_for_prebooking, create_portal_notification
 
     library = _get_library_or_404(request)
-    pb = get_object_or_404(BookPreBooking.objects.select_related("member", "book"), pk=pk, library=library)
+    pb = get_object_or_404(BookPreBooking.objects.select_related("member", "book", "book_copy"), pk=pk, library=library)
     new_status = (request.POST.get("status") or "").strip().lower()
 
     if new_status == BookPreBooking.STATUS_READY:
         expires_at = date.today() + timedelta(days=3)
+        assigned_copy = pb.book_copy
+        if assigned_copy is None or assigned_copy.status != BookCopy.Status.AVAILABLE:
+            assigned_copy = assign_copy_for_prebooking(
+                library, pb.book, prefer_available=True, exclude_booking_pk=pb.pk
+            ) or pb.book_copy
         pb.status = BookPreBooking.STATUS_READY
+        pb.book_copy = assigned_copy
         pb.notified_at = timezone.now()
         pb.expires_at = expires_at
-        pb.save(update_fields=["status", "notified_at", "expires_at", "updated_at"])
+        pb.save(update_fields=["status", "book_copy", "notified_at", "expires_at", "updated_at"])
 
         if pb.member.role == "student":
             target_path = reverse("portal:student_prebookings")

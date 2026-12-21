@@ -234,7 +234,7 @@
                     autocomplete="off"
                     spellcheck="false"
                     autofocus
-                    value="{{ request.POST.member_id|default:'' }}"
+                    value="{{ prefill_member_id|default:'' }}"
                   >
                   <span class="id-field-status" id="memberIdStatus"></span>
                 </div>
@@ -315,7 +315,7 @@
                     placeholder="e.g. BK-001"
                     autocomplete="off"
                     spellcheck="false"
-                    value="{{ request.POST.book_copy_id|default:'' }}"
+                    value="{{ prefill_book_copy_id|default:'' }}"
                   >
                   <span class="id-field-status" id="bookCopyIdStatus"></span>
                 </div>

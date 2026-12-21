@@ -186,13 +186,24 @@
       .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`Server ${r.status}: ${t.slice(0,120)}`); }))
       .then(data => {
         if (data.found) {
-          bookValid = true;
+          const isCopyAvailable = !data.copy_status || data.copy_status === 'available';
+          bookValid = isCopyAvailable;
           // Populate hidden form fields with book PK and copy PK so Django validates correctly
           const hiddenBook = document.getElementById('id_book');
           if (hiddenBook) hiddenBook.value = data.pk;
           const hiddenCopy = document.getElementById('id_book_copy');
           if (hiddenCopy) hiddenCopy.value = data.copy_pk || '';
-          setFieldState(bookRow, bookStatus, bookError, 'ok');
+          if (isCopyAvailable) {
+            setFieldState(bookRow, bookStatus, bookError, 'ok');
+          } else {
+            setFieldState(
+              bookRow,
+              bookStatus,
+              bookError,
+              'error',
+              `Copy "${data.book_id}" is currently ${data.copy_status} (not available to issue yet).`
+            );
+          }
           showBookPreview(data);
           syncSidebarBook(data);
         } else {
@@ -587,9 +598,14 @@
       },
     });
 
-    const preMember = new URLSearchParams(window.location.search).get('member_id');
-    if (preMember && typeof window.triggerMemberLookup === 'function') {
+    const urlParams = new URLSearchParams(window.location.search);
+    const preMember = urlParams.get('member_id');
+    if (preMember && !mInput.value.trim() && typeof window.triggerMemberLookup === 'function') {
       window.triggerMemberLookup(preMember);
+    }
+    const preBook = urlParams.get('book_id') || urlParams.get('book_copy_id') || urlParams.get('copy_id');
+    if (preBook && !bInput.value.trim() && typeof window.triggerBookLookup === 'function') {
+      window.triggerBookLookup(preBook);
     }
   }
 
