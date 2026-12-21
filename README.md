@@ -25,10 +25,12 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 
 | Module | Highlights |
 |---|---|
-| 🏛 Library Management | Multi-tenant, onboarding wizard, auto-generated library codes |
-| 🔐 Passwordless OTP Auth | Email-OTP registration & login across Library, Superuser, Staff, and Member portals (extensible `OTPVerification` channel architecture) |
-| 👑 Superuser & Staff Control | CEO / Founder self-registration, separate Company Staff login (`/staff/login/`), and granular permission flags (`can_access_portal`, `can_view_technical`, role presets) |
+| 🏛 Library Management | Multi-tenant onboarding, Indian Library Types catalogue (`Library.INSTITUTE_TYPE_CHOICES`), auto-detected Country → State → District cascading dropdowns, auto-generated library codes |
+| 🔐 Passwordless OTP Auth | Email-OTP registration & login: Company/Board/Staff sign in strictly with **Employee ID (`EMP-...`) + Email OTP**; Library & Portal users sign in strictly with **User ID + Email OTP** |
+| 👑 Superuser, Roles & Staff Control | CEO / Founder self-registration (Employee ID), 23 blueprint default roles (`superuser/default_roles.py`) + custom roles, Co-Founder counted in Staff, Staff Photo & ID Proof uploads, separate `/staff/login/`, granular permission flags |
 | 🎨 Branding & Content CMS | Main-admin control over app name, version, uploaded logo (`/site-logo/`), and Home / About / Contact copy (`SiteSettings`) |
+| 📊 Validated Revenue & Analytics | Monthly Revenue charts computed strictly from verified `BillingTransaction` data (no fake fallback charts) + 13 tenant-scoped report functions |
+| 💳 Flexible Subscriptions | Unrestricted access for all customer features while zero company plans exist; strict per-library feature & quota enforcement once plans are published |
 | 📖 Book Catalogue | ISBN tracking, cover images, multi-language, Excel import/export |
 | 📦 Copy Tracking | Physical copy IDs, borrow/return lifecycle, stock dashboard |
 | 🧑‍🎓 Members & Portals | Student / Teacher / General portals, classrooms, study materials, book pre-booking, photo, clearance workflow |
@@ -46,23 +48,24 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 
 ### 1. Passwordless OTP Registration, Login & Onboarding
 
-All accounts across the platform authenticate using **Email OTP** (one-time verification code via `core.otp_service`, stored hashed in `core.OTPVerification`), removing plaintext-password login exposure while leaving the channel model extensible for future SMS delivery.
+All accounts across the platform authenticate using **Email OTP** (one-time verification code via `core.otp_service`, stored hashed in `core.OTPVerification`), cleanly separating **Company IDs (`Employee ID`)** from **Customer IDs (`User ID`)**:
 
 ```
 Library Registration (/authentication/sign_up/)
         │
         ▼
-Fill registration form (library name, institute type, email, address)
+Fill registration form (library name, Indian library type category,
+email, auto-detected Country → State → District cascading selects)
         │
         ▼
 Request & verify 6-digit Email OTP
         │
         ▼
 Account created → Library Code (DG-XXXX) & User ID generated
-→ Registration Confirmation Email sent to registered email
+→ Registration Confirmation Email sent (with User ID & Library Code)
         │
         ▼
-First login (/authentication/sign_in/ via Email OR Library Code / Username + Email OTP)
+First login (/authentication/sign_in/ strictly via User ID + Email OTP)
 → Login Confirmation Email sent → Redirected to /authentication/library_setup/
         │
         ├── Step 1: Configure borrowing rules (fine rate, loan period, grace period)
@@ -71,13 +74,13 @@ First login (/authentication/sign_in/ via Email OR Library Code / Username + Ema
         └── Step 4: Setup complete → Dashboard unlocked
 ```
 
-Additional passwordless authentication flows:
+Passwordless authentication by audience:
 
-- **Dooars-Granthika Login (`/superuser/login/` & `/superuser/register/`)**: Accessible from the `Dooars-Granthika Login` button in the Contact section of the footer. Supports CEO / Founder self-registration (`CEO / Founder` role selection, User ID, and Email verified via OTP) and signs in strictly using **User ID only + Email OTP** (email login is disabled on this endpoint).
-- **Company Staff Login (`/staff/login/` or `/superuser/staff/login/`)**: Dedicated staff sign-in accepting **Email ID or Staff ID + Email OTP**, enforcing per-staff portal access (`can_access_portal`) and granular feature permissions (`access_permissions`).
-- **Role Portals (`/portal/`)**: Separate **Student**, **Teacher**, and **Member** logins accepting **Email ID or Institutional / Member ID + Email OTP**.
+- **Dooars-Granthika Login (`/superuser/login/` & `/superuser/register/`)**: Accessible from the `Dooars-Granthika Login` button in the Contact section of the footer. Main CEO / Founder serves as the `Founder / Main Admin` account (no duplicate staff record required), self-registers via Email OTP with an **Employee ID** (`EMP-XXXXXX`), and signs in strictly using **Employee ID + Email OTP**.
+- **Company Staff & Board Login (`/staff/login/` or `/superuser/staff/login/`)**: Co-Founders, CTO/CFO/COO/CMO, Leads, Executives, Designers, and Interns log in strictly with their **Employee ID (`EMP-XXXXXX`) + Email OTP** (Email ID and User ID are not accepted), governed by `can_access_portal` and `access_permissions`. Staff profiles also support Photo & ID Proof uploads.
+- **Role Portals (`/portal/`)**: Separate **Student**, **Teacher**, and **Member** portals generate dedicated `USR...` **User IDs** and accept **User ID + Email OTP** only (Student/Member IDs and Email IDs are not used for login).
 
-Every successful registration sends a confirmation email containing the account's **User ID** (plus Library Code for libraries), and every successful login sends a **Login Confirmation Email** to the account email address.
+Every successful registration sends a confirmation email containing the account's **Employee ID** (company/board) or **User ID** (libraries/members), and every successful login sends a **Login Confirmation Email** to the account email address.
 
 A unique library code (`DG-XXXX`) is auto-generated at registration and can be regenerated via AJAX from the setup page. All settings sub-records — rules, member config, security, notifications, appearance, and subscription — are created automatically the moment the library account is saved.
 
@@ -323,20 +326,22 @@ Dooars-Granthika/
 ├── reports/                     Analytics & data export
 │   └── utils.py                 13 tenant-scoped report functions
 │
-├── subscriptions/               SaaS plan definitions
-│   └── models.py                Plan (feature flags, limits), Subscription
+├── subscriptions/               SaaS plan definitions & feature gating
+│   ├── models.py                Plan (feature flags, limits), Subscription
+│   └── features.py              Unrestricted launch mode until plans exist; strict per-library feature & quota enforcement once plans are published
 │
 ├── superuser/                   Platform-level admin, Branding CMS, Staff & Technical Console
 │   ├── models.py                Invoice, BillingTransaction, ActivityLog,
-│   │                            StaffRole, StaffMember, StaffTask
+│   │                            StaffRole, StaffMember (with Photo & ID Proof), StaffTask
+│   ├── default_roles.py         23 blueprint default roles + idempotent restore helper
 │   ├── context_processors.py    staff_permissions (`staff_perms`, `staff_member`, `is_main_admin`)
-│   └── views.py                 User-ID OTP auth, Staff OTP login, Branding CMS,
-│                                Technical overview, granular staff access control
+│   └── views.py                 Employee-ID OTP auth, Staff OTP login, Branding CMS,
+│                                Technical overview, validated revenue charts, staff media & access control
 │
 ├── dashboards/                  Library portal dashboard
 ├── electron/                    Desktop wrapper (main.js, preload.js, launcher.py, splash.html)
 ├── templates/                   All HTML templates (Porcelain & Emerald-Teal Superuser/Staff UI)
-├── static/                      CSS, JS, images
+├── static/                      CSS, JS (`location_cascade.js`, `admin.js`, etc.), images
 ├── package.json                 Electron desktop scripts (`npm start`, `npm run build`)
 ├── pyrefly.toml                 Static type-check configuration
 └── .env                         Environment configuration (never commit this)
@@ -358,8 +363,8 @@ Dooars-Granthika/
 | `/reports/` | `reports` | All analytics reports and CSV/Excel exports |
 | `/subscriptions/` | `subscriptions` | Plan management & checkout |
 | `/portal/` | `portal` | Student, Teacher, and Member OTP logins, classrooms, study materials, pre-bookings |
-| `/staff/login/` | `superuser` | Dedicated Company Staff Email-OTP login |
-| `/superuser/` | `superuser` | SaaS platform admin (`login/`, `register/`), libraries, billing, invoices, `branding-cms/`, `technical/`, staff & access control |
+| `/staff/login/` | `superuser` | Dedicated Company Staff / Board Member Employee-ID + Email-OTP login |
+| `/superuser/` | `superuser` | SaaS platform admin (`login/`, `register/`), libraries, billing, invoices, `branding-cms/`, `technical/`, staff photos & ID proofs, default/custom roles |
 | `/admin/` | Django admin | Raw model admin panel |
 
 ---
@@ -450,7 +455,7 @@ All emails dispatch in a background thread so they never delay a view response. 
 | Event | Notification |
 |---|---|
 | Email OTP request | 6-digit verification code sent for registration or sign-in |
-| Account registered (all roles) | Registration confirmation email containing the account **User ID** (and Library Code for libraries) |
+| Account registered (all roles) | Registration confirmation email containing **Employee ID** (company/CEO) or **User ID** (and Library Code for libraries) |
 | Account login (all roles) | Login confirmation alert sent to the signed-in account email |
 | Library registered (OTP-verified) | Passwordless onboarding summary & Library Code sent to librarian |
 | First login | Welcome email |
@@ -472,8 +477,8 @@ All emails dispatch in a background thread so they never delay a view response. 
 | Fine marked paid (admin) | Receipt to member |
 | Daily fine reminder (auto) | Sent once per day per library, 11 AM–11 PM only |
 | Membership nearing expiry | Renewal reminder |
-| Company staff onboarded | Passwordless onboarding notice (login via Email ID or Staff ID + OTP; no plaintext password sent) |
-| Portal member onboarded | Role portal access summary (login via Email ID or Member ID + OTP) |
+| Company staff onboarded | Passwordless onboarding notice (login strictly via Employee ID + Email OTP; no plaintext password or User ID sent) |
+| Portal member onboarded | Role portal access summary with dedicated **User ID** (`USR...`) for Email-OTP sign-in |
 
 ---
 
@@ -575,7 +580,7 @@ For any production deployment:
 
 Run the test suite per app using Django's standard test runner:
 
-- `python manage.py test superuser accounts portal`
+- `python manage.py test accounts portal subscriptions superuser`
 - `python manage.py test books`
 - `python manage.py test members`
 - `python manage.py test transactions`
