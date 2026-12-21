@@ -6,7 +6,14 @@
 {% block content %}
 <div class="page-header">
   <div><h1 class="page-title">Staff Roles</h1><p class="page-subtitle">Define the company hierarchy and permissions.</p></div>
-  <div class="page-actions">
+  <div class="page-actions" style="display:flex; gap:10px; flex-wrap:wrap;">
+    <form method="post" action="{% url 'superuser:roles_seed_defaults' %}" style="display:inline;">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-secondary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        Restore Default Roles
+      </button>
+    </form>
     <button class="btn btn-primary" onclick="openRoleModal()">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       Add Role
@@ -18,15 +25,23 @@
   <div class="table-wrapper" style="border:none;">
     <table>
       <thead>
-        <tr><th data-sort>Level</th><th data-sort>Role Name</th><th data-sort>Department</th><th>Description</th><th data-sort>Primary Staff</th><th data-sort>Secondary Staff</th><th>Status</th><th>Actions</th></tr>
+        <tr><th data-sort>Level</th><th data-sort>Role Name</th><th data-sort>Department</th><th>Default Perms</th><th>Description</th><th data-sort>Primary Staff</th><th data-sort>Secondary Staff</th><th>Status</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for role in roles %}
         <tr>
           <td><span style="font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; color:var(--accent);">L{{ role.level }}</span></td>
-          <td class="td-name">{{ role.name }}</td>
+          <td class="td-name">
+            {{ role.name }}
+            {% if role.is_default_blueprint %}
+            <span class="badge badge-info" style="margin-left:6px; font-size:10px;">Default</span>
+            {% else %}
+            <span class="badge badge-neutral" style="margin-left:6px; font-size:10px;">Custom</span>
+            {% endif %}
+          </td>
           <td><span class="badge badge-neutral">{{ role.get_department_display }}</span></td>
-          <td style="font-size:12.5px; color:var(--text-secondary); max-width:200px;">{{ role.description|default:"—"|truncatechars:60 }}</td>
+          <td class="td-mono" style="font-size:12px;">{{ role.enabled_perm_count }} perm{{ role.enabled_perm_count|pluralize }}</td>
+          <td style="font-size:12.5px; color:var(--text-secondary); max-width:220px;">{{ role.description|default:"—"|truncatechars:60 }}</td>
           <td class="td-mono">{{ role.primary_count }}</td>
           <td class="td-mono">{{ role.secondary_count }}</td>
           <td><span class="badge badge-{% if role.is_active %}active{% else %}neutral{% endif %}">{% if role.is_active %}Active{% else %}Inactive{% endif %}</span></td>
@@ -53,7 +68,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8">
+        <tr><td colspan="9">
           <div class="empty-state" style="padding:40px;">
             <div class="empty-icon">🏷</div>
             <div class="empty-title">No Roles Defined</div>

@@ -66,6 +66,7 @@
             <option value="{{ role.pk }}"
               data-level="{{ role.level }}"
               data-dept="{{ role.get_department_display }}"
+              data-perms="{{ role.permissions_json }}"
               {% if post.primary_role == role.pk|stringformat:'s' %}selected{% endif %}>
               L{{ role.level }} — {{ role.name }} ({{ role.get_department_display }})
             </option>
@@ -211,6 +212,20 @@ document.querySelectorAll('.preset-btn').forEach(btn => {
     });
   });
 });
+
+const roleSelect = document.getElementById('primary-role-select');
+if (roleSelect) {
+  roleSelect.addEventListener('change', () => {
+    const opt = roleSelect.options[roleSelect.selectedIndex];
+    if (!opt || !opt.dataset.perms) return;
+    try {
+      const perms = JSON.parse(opt.dataset.perms);
+      document.querySelectorAll('.perm-checkbox').forEach(cb => {
+        cb.checked = !!perms[cb.dataset.perm];
+      });
+    } catch (e) {}
+  });
+}
 </script>
 {% endif %}
 {% endblock %}

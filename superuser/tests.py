@@ -337,3 +337,52 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertEqual(rep_real.status_code, 200)
         self.assertIn('id="revenueChart"', rep_real.content.decode('utf-8'))
         self.assertIn('1500.0', rep_real.content.decode('utf-8'))
+
+    def test_default_blueprint_roles_seeded_and_custom_role_creation_works(self):
+        from .models import StaffRole
+        from .default_roles import DEFAULT_STAFF_ROLES, DEFAULT_STAFF_ROLE_SLUGS
+
+        su = User.objects.create_superuser(username='roles_su', email='rolessu@example.com', password='!')
+        self.client.force_login(su)
+
+        # Migration 0005 seeds all 23 blueprint roles by default
+        existing_slugs = set(StaffRole.objects.values_list('slug', flat=True))
+        self.assertTrue(DEFAULT_STAFF_ROLE_SLUGS.issubset(existing_slugs))
+        cto = StaffRole.objects.get(slug='chief-technology-officer-cto')
+        self.assertEqual(cto.level, 1)
+        self.assertEqual(cto.department, 'tech')
+        self.assertTrue(cto.permissions.get('can_view_technical'))
+        self.assertFalse(cto.permissions.get('can_view_billing'))
+
+        intern = StaffRole.objects.get(slug='intern-trainee')
+        self.assertEqual(intern.level, 4)
+        self.assertTrue(intern.permissions.get('can_view_tasks'))
+        self.assertFalse(intern.permissions.get('can_manage_plans'))
+
+        # Can create a new custom role alongside defaults
+        resp_create = self.client.post(reverse('superuser:role_create'), {
+            'name': 'Compliance Auditor',
+            'level': 2,
+            'department': 'finance',
+            'description': 'Custom audit role.',
+            'is_active': 'on',
+            'perm_can_view_billing': 'on',
+            'perm_can_view_reports': 'on',
+        })
+        self.assertEqual(resp_create.status_code, 302)
+        custom = StaffRole.objects.get(name='Compliance Auditor')
+        self.assertTrue(custom.permissions.get('can_view_billing'))
+        self.assertFalse(custom.permissions.get('can_manage_plans'))
+
+        # Delete a default role and restore via Restore Default Roles without losing custom role
+        cto.delete()
+        resp_seed = self.client.post(reverse('superuser:roles_seed_defaults'))
+        self.assertEqual(resp_seed.status_code, 302)
+        self.assertTrue(StaffRole.objects.filter(slug='chief-technology-officer-cto').exists())
+        self.assertTrue(StaffRole.objects.filter(name='Compliance Auditor').exists())
+
+        # Empty table auto-seeds when roles_list is opened
+        StaffRole.objects.all().delete()
+        resp_list = self.client.get(reverse('superuser:roles_list'))
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertEqual(StaffRole.objects.count(), len(DEFAULT_STAFF_ROLES))

@@ -99,9 +99,11 @@ urlpatterns = [
 
     # ── Roles ────────────────────────────────────────────────
     path('roles/',
-         views.roles_list,  name='roles_list'),
+         views.roles_list,          name='roles_list'),
+    path('roles/seed-defaults/',
+         views.roles_seed_defaults, name='roles_seed_defaults'),
     path('roles/save/',
-         views.role_save,   name='role_create'),
+         views.role_save,           name='role_create'),
     path('roles/<int:pk>/save/',
          views.role_save,   name='role_edit'),
     path('roles/<int:pk>/delete/',

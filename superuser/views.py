@@ -39,6 +39,7 @@ from .models import (
     StaffRole, StaffMember, StaffTask,
     STAFF_PERMISSION_DEFINITIONS, STAFF_PERMISSION_KEYS, STAFF_ACCESS_PRESETS,
 )
+from .default_roles import DEFAULT_STAFF_ROLE_SLUGS, ensure_default_staff_roles
 from core.models import OTPVerification
 from core.otp_service import (
     issue_otp,
@@ -1949,12 +1950,15 @@ def staff_detail(request, pk):
 
 @staff_permission_required('can_manage_staff')
 def staff_add(request):
+    ensure_default_staff_roles(only_if_empty=True)
     requesting_staff = _get_requesting_staff(request)
 
     if requesting_staff:
-        assignable_roles = requesting_staff.get_manageable_roles()
+        assignable_roles = list(requesting_staff.get_manageable_roles())
     else:
-        assignable_roles = StaffRole.objects.filter(is_active=True)
+        assignable_roles = list(StaffRole.objects.filter(is_active=True))
+    for _r in assignable_roles:
+        _r.permissions_json = json.dumps(_r.permissions or {})
 
     if request.method == 'POST':
         # Validate target role level
@@ -2274,17 +2278,37 @@ def staff_deactivate(request, pk):
 @superuser_only
 def roles_list(request):
     """Only true superuser manages roles."""
-    import json
+    ensure_default_staff_roles(only_if_empty=True)
     roles = list(StaffRole.objects.annotate(
         primary_count=Count('primary_staff', distinct=True),
         secondary_count=Count('secondary_staff', distinct=True),
-    ).order_by('level'))
+    ).order_by('level', 'name'))
     for role in roles:
         role.permissions_json = json.dumps(role.permissions or {})
+        role.is_default_blueprint = role.slug in DEFAULT_STAFF_ROLE_SLUGS
+        role.enabled_perm_count = sum(1 for v in (role.permissions or {}).values() if v)
     return render(request, 'superuser/staff/roles_list.html', {
         'roles': roles,
         'dept_choices': StaffRole.DEPT_CHOICES,
     })
+
+
+@superuser_only
+@require_POST
+def roles_seed_defaults(request):
+    """Restore any missing default blueprint roles without modifying existing custom roles."""
+    created = ensure_default_staff_roles(only_if_empty=False)
+    if created:
+        ActivityLog.log(
+            action='roles_defaults_restored',
+            user=request.user,
+            model_name='StaffRole',
+            notes=f'Restored {created} default blueprint role(s).',
+        )
+        messages.success(request, f'Restored {created} default role(s) from the blueprint.')
+    else:
+        messages.info(request, 'All default blueprint roles are already present.')
+    return redirect('superuser:roles_list')
 
 
 @superuser_only
@@ -2312,14 +2336,13 @@ def role_save(request, pk=None):
     role.description = request.POST.get('description', '')
     role.is_active  = request.POST.get('is_active') == 'on'
 
-    import json
     perms_dict = {key: (request.POST.get(f'perm_{key}') == 'on') for key in STAFF_PERMISSION_KEYS}
     if not any(perms_dict.values()):
         perms_raw = request.POST.get('permissions', '{}')
         try:
             parsed = json.loads(perms_raw)
             if isinstance(parsed, dict) and parsed:
-                perms_dict = parsed
+                perms_dict = {key: bool(parsed.get(key)) for key in STAFF_PERMISSION_KEYS}
         except Exception:
             pass
     role.permissions = perms_dict
@@ -2327,7 +2350,13 @@ def role_save(request, pk=None):
     from django.utils.text import slugify as dj_slugify
     from django.db import IntegrityError as DjIntegrityError
     if not pk:
-        role.slug = dj_slugify(role.name)
+        base_slug = dj_slugify(role.name) or 'custom-role'
+        candidate = base_slug[:55]
+        suffix = 2
+        while StaffRole.objects.filter(slug=candidate).exists():
+            candidate = f'{base_slug[:50]}-{suffix}'
+            suffix += 1
+        role.slug = candidate
 
     try:
         role.save()
