@@ -67,6 +67,50 @@
     </div>
 
     <div>
+      {% if request.user.is_superuser %}
+      <div class="card mb-2">
+        <div class="card-header">
+          <span class="card-title">Portal Access &amp; Permissions</span>
+          <span class="badge badge-accent">Superuser Control</span>
+        </div>
+        <div class="card-body">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:14px;">
+            <div>
+              <div style="font-weight:600; font-size:13.5px; color:var(--text-primary);">Allow Company Staff Portal Login</div>
+              <div style="font-size:12px; color:var(--text-muted);">Enable or revoke this staff member's access to the portal.</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" name="can_access_portal" {% if member.can_access_portal %}checked{% endif %}>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div style="margin-bottom:12px; display:flex; flex-wrap:wrap; gap:6px;">
+            {% for pkey, pdata in staff_access_presets.items %}
+            <button type="button" class="btn btn-secondary btn-sm preset-btn" data-preset="{{ pkey }}">{{ pdata.label }}</button>
+            {% endfor %}
+            <button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="none">Clear All</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            {% with eff=member.effective_permissions %}
+            {% for key, label, group, desc in staff_permission_definitions %}
+            <label style="display:flex; align-items:flex-start; gap:8px; padding:9px 10px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); cursor:pointer;">
+              <input type="checkbox" name="perm_{{ key }}" class="perm-checkbox" data-perm="{{ key }}"
+                {% for ek, ev in eff.items %}{% if ek == key and ev %}checked{% endif %}{% endfor %}
+                style="accent-color:var(--accent); margin-top:3px;">
+              <div>
+                <div style="font-size:12.5px; font-weight:600; color:var(--text-primary);">{{ label }}</div>
+                <div style="font-size:11px; color:var(--text-muted);">{{ desc }}</div>
+              </div>
+            </label>
+            {% endfor %}
+            {% endwith %}
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
       <div class="card mb-2">
         <div class="card-header"><span class="card-title">Profile</span></div>
         <div class="card-body">
@@ -93,4 +137,25 @@
     </div>
   </div>
 </form>
+{% endblock %}
+
+{% block extra_js %}
+{% if request.user.is_superuser %}
+<script>
+const ACCESS_PRESETS = {
+  {% for pkey, pdata in staff_access_presets.items %}
+  "{{ pkey }}": [{% for k, v in pdata.perms.items %}{% if v %}"{{ k }}"{% if not forloop.last %},{% endif %}{% endif %}{% endfor %}],
+  {% endfor %}
+  "none": []
+};
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const allowed = new Set(ACCESS_PRESETS[btn.dataset.preset] || []);
+    document.querySelectorAll('.perm-checkbox').forEach(cb => {
+      cb.checked = allowed.has(cb.dataset.perm);
+    });
+  });
+});
+</script>
+{% endif %}
 {% endblock %}

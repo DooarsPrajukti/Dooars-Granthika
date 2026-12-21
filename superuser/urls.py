@@ -12,6 +12,12 @@ app_name = 'superuser'
 
 urlpatterns = [
 
+    # ── Authentication ───────────────────────────────────────
+    path('login/',          views.superuser_login,    name='login'),
+    path('register/',       views.superuser_register, name='register'),
+    path('logout/',         views.superuser_logout,   name='logout'),
+    path('staff/login/',    views.staff_login,        name='staff_login'),
+
     # ── Dashboard ────────────────────────────────────────────
     path('', views.dashboard, name='dashboard'),
 
@@ -81,9 +87,11 @@ urlpatterns = [
     path('staff/<int:pk>/',
          views.staff_detail,     name='staff_detail'),
     path('staff/<int:pk>/edit/',
-         views.staff_edit,       name='staff_edit'),
+         views.staff_edit,          name='staff_edit'),
+    path('staff/<int:pk>/access/',
+         views.staff_access_update, name='staff_access_update'),
     path('staff/<int:pk>/deactivate/',
-         views.staff_deactivate, name='staff_deactivate'),
+         views.staff_deactivate,    name='staff_deactivate'),
 
     # ── Roles ────────────────────────────────────────────────
     path('roles/',

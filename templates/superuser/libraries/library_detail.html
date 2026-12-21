@@ -20,7 +20,7 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'superuser:libraries_list' %}" class="btn btn-secondary">← Libraries</a>
-    {% if library.subscription %}
+    {% if library.subscription and staff_perms.can_manage_libraries %}
       {% if library.subscription.is_active %}
         <a href="{% url 'superuser:library_suspend' library.pk %}" class="btn btn-warning">Suspend</a>
       {% else %}

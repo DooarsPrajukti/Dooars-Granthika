@@ -1,0 +1,118 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Company Staff Login — Dooars Granthika</title>
+  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <style>
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at top left, rgba(6, 182, 212, 0.14), transparent 42%),
+        radial-gradient(circle at bottom right, rgba(61, 107, 255, 0.12), transparent 40%),
+        var(--bg-base);
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 36px 32px;
+      box-shadow: var(--shadow-lg);
+    }
+    .staff-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--info-bg);
+      color: var(--info);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 99px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 14px;
+    }
+    .auth-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .auth-sub {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
+        <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika" style="width:40px; height:40px; border-radius:10px; background:#fff; padding:4px;">
+        <div>
+          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Internal Team Workspace</div>
+        </div>
+      </div>
+
+      <span class="staff-badge">Company Staff Portal</span>
+      <h1 class="auth-title">Staff Sign In</h1>
+      <p class="auth-sub">Sign in with your assigned Username, Employee ID, or Email. Access depends on permissions granted by the Superuser.</p>
+
+      {% if messages %}
+        {% for message in messages %}
+          <div class="alert alert-{% if 'error' in message.tags %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom:16px;">
+            <span class="alert-icon">{% if 'error' in message.tags %}✕{% elif 'success' in message.tags %}✓{% else %}ℹ{% endif %}</span>
+            <div class="alert-text">{{ message }}</div>
+          </div>
+        {% endfor %}
+      {% endif %}
+
+      <form method="post" action="{% url 'superuser:staff_login' %}">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+        <div class="form-group">
+          <label class="form-label" for="identifier">Employee ID / Username / Email <span class="required">*</span></label>
+          <input type="text" id="identifier" name="identifier" class="form-control" required autofocus placeholder="e.g. EMP-1A2B3C or DG12345678">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password <span class="required">*</span></label>
+          <input type="password" id="password" name="password" class="form-control" required autocomplete="current-password" placeholder="Enter your password">
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; font-size:13px;">
+          <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer;">
+            <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
+            Keep me signed in
+          </label>
+          <a href="{% url 'accounts:forgetpassword' %}" style="font-size:12.5px;">Forgot password?</a>
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
+          Sign In to Staff Portal
+        </button>
+      </form>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:var(--text-secondary);">
+        <a href="{% url 'home' %}" style="color:var(--text-muted);">← Back to Home</a>
+        <a href="{% url 'superuser:login' %}" style="font-weight:600;">Dooars-Granthika Login →</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.urls import path, include
+from superuser import views as superuser_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -13,5 +14,6 @@ urlpatterns = [
     path('dashboard/', include('dashboards.urls')),
     path('subscriptions/', include('subscriptions.urls')),
     path('superuser/', include('superuser.urls', namespace='superuser')),
+    path('staff/login/', superuser_views.staff_login, name='company_staff_login'),
     path('portal/', include('portal.urls', namespace='portal')),
 ]

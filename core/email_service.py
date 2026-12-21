@@ -435,28 +435,35 @@ def send_basic_email(subject, plain_message, html_message, recipient):
 # ==============================
 # 1️⃣ Account Credentials Email
 # ==============================
-def send_account_credentials(email, password, Username):
-    subject = "Your Library Account Credentials"
+def send_account_credentials(email, password, Username, library_code=""):
+    subject = "Your Library Account Details — Dooars Granthika"
 
+    code_line = f"\nInstitutional / Library Code: {library_code}" if library_code else ""
     plain_message = f"""
 Welcome to Dooars Granthika!
-Your account has been created successfully.
-Login Username: {Username}
-Password: {password}
-Please login and change your password immediately.
+Your library account has been created successfully.{code_line}
+Login User ID: {Username}
+Registered Email: {email}
+
+Sign in anytime using your Email ID, Library Code, or User ID with Email OTP verification (no password needed).
 """
 
+    code_html = (
+        f'<p><strong>Institutional / Library Code:</strong> <span>{library_code}</span></p>'
+        if library_code else ""
+    )
     body_content = f"""
         <p class="greeting">Welcome aboard! 🎉</p>
-        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Here are your login credentials to get started:</p>
+        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Use any of the identifiers below with Email OTP to sign in:</p>
 
         <div class="credential-box">
-            <p><strong>Login Username:</strong> <span>{Username}</span></p>
-            <p><strong>Password:</strong> <span>{password}</span></p>
+            {code_html}
+            <p><strong>Login User ID:</strong> <span>{Username}</span></p>
+            <p><strong>Registered Email:</strong> <span>{email}</span></p>
         </div>
 
-        <div class="warning-box">
-            ⚠️ <strong>Action Required:</strong> Please log in and change your password immediately to secure your account.
+        <div class="success-box">
+            🔐 <strong>Passwordless OTP Login:</strong> Simply enter your Email ID or Institutional ID on the login page to receive a 6-digit verification OTP.
         </div>
 
         <hr class="divider"/>
@@ -465,7 +472,7 @@ Please login and change your password immediately.
         <p>Happy reading and enjoy exploring our collection! 📖</p>
     """
 
-    html_message = build_html_email("Account Credentials", body_content)
+    html_message = build_html_email("Library Account Details", body_content)
     return send_basic_email(subject, plain_message, html_message, email)
 
 
@@ -1983,23 +1990,24 @@ def send_staff_credentials_email(staff_member, username, password, added_by_name
     added_by     = added_by_name or "Superuser"
     joined_date  = timezone.now().strftime('%d %b %Y')
 
-    subject = f"🎉 Welcome to the Team — Your Login Credentials | Dooars Granthika"
+    subject = f"🎉 Welcome to the Team — Staff Portal Access | Dooars Granthika"
 
     plain_message = f"""
 Hello {full_name},
 
 Welcome to the Dooars Granthika team! Your staff account has been created.
 
-Your Login Credentials
-──────────────────────
+Your Staff Details
+──────────────────
+Staff Login : /staff/login/
 Username    : {username}
-Password    : {password}
 Employee ID : {employee_id}
+Email       : {recipient}
 Role        : {role_name} (Level {role_level})
 Department  : {department}
 
-⚠  Please log in and change your password immediately.
-   Never share your credentials with anyone.
+🔐  Sign in using Email OTP at /staff/login/ with your Email, Employee ID, or Username.
+    (Access depends on portal permissions enabled by the Superuser.)
 
 Added by    : {added_by}
 Account created on : {joined_date}
@@ -2012,25 +2020,18 @@ Dooars Granthika — Internal Staff Portal
         <p>Hello <span class="highlight">{full_name}</span>, your staff account at
         <span class="highlight">Dooars Granthika</span> has been set up by
         <span class="highlight">{added_by}</span>.
-        Use the credentials below to log in to the staff portal.</p>
+        Use your Employee ID, Username, or Email with Email OTP to sign in.</p>
 
         <div class="credential-box">
             <p><strong>Username:</strong>    <span>{username}</span></p>
-            <p><strong>Password:</strong>    <span>{password}</span></p>
             <p><strong>Employee ID:</strong> <span>{employee_id}</span></p>
+            <p><strong>Email:</strong>       <span>{recipient}</span></p>
             <p><strong>Role:</strong>        <span>{role_name} — Level {role_level}</span></p>
             <p><strong>Department:</strong>  <span>{department}</span></p>
         </div>
 
-        <div class="warning-box">
-            ⚠️ <strong>Action Required:</strong> Please log in immediately and change your
-            password from the profile settings. Never share your credentials with anyone.
-        </div>
-
-        <div class="danger-box">
-            🔒 <strong>Security Notice:</strong> This message contains sensitive login
-            information. If you did not expect this email, contact the system administrator
-            at once.
+        <div class="success-box">
+            🔐 <strong>Passwordless OTP Login:</strong> Visit <code>/staff/login/</code> and enter your Employee ID, Username, or Email to receive a one-time login code on this email.
         </div>
 
         <div class="info-strip">
@@ -2082,21 +2083,21 @@ def send_portal_credentials_email(member, username, password, library, portal_ur
     }.get(member.role, "Member Portal")
 
     login_note = f"\nPortal URL : {portal_url}" if portal_url else ""
-    subject = f"Your {portal_label} Login Credentials — {getattr(library, 'library_name', 'Dooars Granthika')}"
+    subject = f"Your {portal_label} Access Details — {getattr(library, 'library_name', 'Dooars Granthika')}"
 
     plain_message = f"""
 Hello {member.full_name},
 
 Your {portal_label} account has been created by {getattr(library, 'library_name', 'your library')}.
 
-Login Credentials
-─────────────────
-Role       : {member.get_role_display()}
-Member ID  : {member.member_id}
-Username   : {username}
-Password   : {password}{login_note}
+Portal Access Details
+─────────────────────
+Role             : {member.get_role_display()}
+Institutional ID : {member.member_id}
+Username         : {username}
+Email            : {recipient}{login_note}
 
-Please log in and change your password after signing in.
+Sign in anytime using your Email ID or Institutional ID ({member.member_id}) with Email OTP verification.
 
 Dooars Granthika — {getattr(library, 'library_name', '')}
 """
@@ -2114,16 +2115,16 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         account at <span class="highlight">{lib_name}</span> is ready.</p>
 
         <div class="credential-box">
-            <p><strong>Portal:</strong>    <span>{escape(portal_label)}</span></p>
-            <p><strong>Member ID:</strong> <span>{escape(member.member_id)}</span></p>
-            <p><strong>Username:</strong>  <span>{escape(username)}</span></p>
-            <p><strong>Password:</strong>  <span>{escape(password)}</span></p>
+            <p><strong>Portal:</strong>           <span>{escape(portal_label)}</span></p>
+            <p><strong>Institutional ID:</strong> <span>{escape(member.member_id)}</span></p>
+            <p><strong>Username:</strong>         <span>{escape(username)}</span></p>
+            <p><strong>Email:</strong>            <span>{escape(recipient)}</span></p>
         </div>
 
         {button_html}
 
-        <div class="warning-box">
-            ⚠️ Please sign in and update your password from your portal profile for security.
+        <div class="success-box">
+            🔐 Sign in with your <strong>Email ID</strong> or <strong>Institutional ID ({escape(member.member_id)})</strong> — a 6-digit OTP will be sent to this email.
         </div>
     """
 
@@ -2132,8 +2133,54 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
 
 
 # ==============================
-# 📚 Pre-Booked Book Available Notification Email
+# 🔐 OTP Verification Email
 # ==============================
+def send_otp_email(recipient, otp_code, *, purpose_label="Verification", context_label="Dooars Granthika", ttl_minutes=10):
+    """Send a 6-digit One-Time Passcode (OTP) via email."""
+    if not recipient:
+        return False
+
+    from django.utils.html import escape
+
+    safe_purpose = escape(purpose_label)
+    safe_context = escape(context_label)
+    safe_code = escape(str(otp_code))
+
+    subject = f"{otp_code} is your {context_label} {purpose_label} OTP"
+
+    plain_message = f"""
+Hello,
+
+Your One-Time Passcode (OTP) for {context_label} ({purpose_label}) is:
+
+    {otp_code}
+
+This code is valid for {ttl_minutes} minutes. Do not share this OTP with anyone.
+
+If you did not request this code, you can safely ignore this email.
+
+Dooars Granthika
+"""
+
+    body_content = f"""
+        <p class="greeting">One-Time Verification Code 🔐</p>
+        <p>Use the 6-digit OTP below to complete your <strong>{safe_purpose}</strong> for
+        <span class="highlight">{safe_context}</span>.</p>
+
+        <div style="text-align:center; margin:28px 0; padding:24px; background:#f8fafc; border:2px dashed #93c5fd; border-radius:14px;">
+            <div style="font-size:12px; text-transform:uppercase; letter-spacing:2px; color:#64748b; margin-bottom:8px;">Your Verification OTP</div>
+            <div style="font-family:'Courier New',monospace; font-size:36px; font-weight:800; letter-spacing:10px; color:#0f172a;">{safe_code}</div>
+            <div style="font-size:12px; color:#64748b; margin-top:10px;">Expires in {ttl_minutes} minutes</div>
+        </div>
+
+        <div class="warning-box">
+            ⚠️ <strong>Security Notice:</strong> Never share this OTP with anyone. Our team will never ask you for this code.
+        </div>
+    """
+
+    html_message = build_html_email(f"{purpose_label} OTP", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)
+
 def send_prebooking_available_email(prebooking, portal_url=""):
     member = getattr(prebooking, "member", None)
     book = getattr(prebooking, "book", None)

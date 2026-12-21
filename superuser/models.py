@@ -396,8 +396,73 @@ class ActivityLog(models.Model):
 
 
 # ─────────────────────────────────────────────
-#  Staff Hierarchy
+#  Staff Hierarchy & Access Control
 # ─────────────────────────────────────────────
+
+STAFF_PERMISSION_DEFINITIONS = [
+    ('can_view_libraries',     'View Libraries',             'Libraries',     'Browse libraries list and library details'),
+    ('can_manage_libraries',   'Manage Libraries',           'Libraries',     'Activate or suspend libraries'),
+    ('can_view_subscriptions', 'View Subscriptions',         'Subscriptions', 'View library subscriptions and details'),
+    ('can_manage_subscriptions', 'Manage Subscriptions',     'Subscriptions', 'Activate, suspend, or cancel subscriptions'),
+    ('can_manage_plans',       'Manage Plans',               'Plans',         'View, create, edit, and delete pricing plans'),
+    ('can_view_billing',       'View Billing & Invoices',    'Billing',       'View billing transactions and invoices'),
+    ('can_manage_billing',     'Manage Billing & Reminders', 'Billing',       'Retry failed transactions and send invoice reminders'),
+    ('can_view_reports',       'View Analytics & Reports',   'Reports',       'View revenue reports and usage overview'),
+    ('can_view_staff',         'View Staff Directory',       'Team',          'View subordinate staff profiles'),
+    ('can_manage_staff',       'Manage Staff',               'Team',          'Add, edit, and deactivate subordinate staff'),
+    ('can_view_tasks',         'View Tasks',                 'Tasks',         'View assigned tasks and update task status'),
+    ('can_manage_tasks',       'Manage Tasks',               'Tasks',         'Create, assign, and delete tasks'),
+]
+
+STAFF_PERMISSION_KEYS = [item[0] for item in STAFF_PERMISSION_DEFINITIONS]
+
+STAFF_ACCESS_PRESETS = {
+    'tasks_only': {
+        'label': 'Basic (Tasks Only)',
+        'perms': {'can_view_tasks': True},
+    },
+    'support': {
+        'label': 'Support (Libraries & Subscriptions View)',
+        'perms': {
+            'can_view_libraries': True,
+            'can_view_subscriptions': True,
+            'can_view_tasks': True,
+        },
+    },
+    'operations': {
+        'label': 'Operations (Manage Libraries & Subscriptions)',
+        'perms': {
+            'can_view_libraries': True,
+            'can_manage_libraries': True,
+            'can_view_subscriptions': True,
+            'can_manage_subscriptions': True,
+            'can_view_tasks': True,
+        },
+    },
+    'finance': {
+        'label': 'Finance (Billing & Reports)',
+        'perms': {
+            'can_view_billing': True,
+            'can_manage_billing': True,
+            'can_view_reports': True,
+            'can_view_tasks': True,
+        },
+    },
+    'manager': {
+        'label': 'Team Manager (Staff & Tasks)',
+        'perms': {
+            'can_view_staff': True,
+            'can_manage_staff': True,
+            'can_view_tasks': True,
+            'can_manage_tasks': True,
+        },
+    },
+    'full': {
+        'label': 'Full Staff Access (All Modules)',
+        'perms': {k: True for k in STAFF_PERMISSION_KEYS},
+    },
+}
+
 
 class StaffRole(models.Model):
     """
@@ -490,6 +555,14 @@ class StaffMember(models.Model):
     joined_date   = models.DateField(default=timezone.now)
     notes         = models.TextField(blank=True,
                                       help_text='Private notes visible only to superuser')
+    can_access_portal = models.BooleanField(
+        default=False,
+        help_text='Controlled by Superuser: whether this staff member can log in to the internal staff portal',
+    )
+    access_permissions = models.JSONField(
+        default=dict, blank=True,
+        help_text='Controlled by Superuser: granular module permissions for this staff member',
+    )
     created_at    = models.DateTimeField(auto_now_add=True)
     updated_at    = models.DateTimeField(auto_now=True)
 
@@ -526,10 +599,57 @@ class StaffMember(models.Model):
     def can_add_staff_at_level(self, target_level):
         """
         A staff member can only add staff whose level is strictly greater
-        (lower authority) than their own primary role level.
+        (lower authority) than their own primary role level, and only if granted manage_staff access.
         Superuser can add anyone.
         """
-        return self.primary_role.can_add_staff and self.hierarchy_level < target_level
+        return self.has_perm_flag('can_manage_staff') and self.hierarchy_level < target_level
+
+    def has_perm_flag(self, flag):
+        """
+        Evaluate whether this active staff member has portal access and the given permission flag.
+        Manage permissions automatically imply the corresponding view permission.
+        """
+        if not self.can_access_portal or self.status != self.STATUS_ACTIVE:
+            return False
+
+        implied_by = {
+            'can_view_libraries':     'can_manage_libraries',
+            'can_view_subscriptions': 'can_manage_subscriptions',
+            'can_view_billing':       'can_manage_billing',
+            'can_view_staff':         'can_manage_staff',
+            'can_view_tasks':         'can_manage_tasks',
+        }
+
+        perms = self.access_permissions or {}
+        if flag in perms:
+            if perms[flag]:
+                return True
+        else:
+            role_perms = getattr(self.primary_role, 'permissions', None) or {}
+            if flag in role_perms:
+                return bool(role_perms[flag])
+            if flag == 'can_manage_staff' and 'can_add_staff' in role_perms:
+                return bool(role_perms['can_add_staff'])
+
+        manager_flag = implied_by.get(flag)
+        if manager_flag and manager_flag != flag:
+            return self.has_perm_flag(manager_flag)
+        return False
+
+    @property
+    def effective_permissions(self):
+        """Dict of all permission flags evaluated for templates and checks."""
+        return {key: self.has_perm_flag(key) for key in STAFF_PERMISSION_KEYS}
+
+    @property
+    def granted_permission_labels(self):
+        """Human-readable list of currently granted permission labels."""
+        eff = self.effective_permissions
+        return [label for key, label, _, _ in STAFF_PERMISSION_DEFINITIONS if eff.get(key)]
+
+    @property
+    def can_manage_staff_perm(self):
+        return self.has_perm_flag('can_manage_staff')
 
     def get_all_roles(self):
         roles = [self.primary_role]

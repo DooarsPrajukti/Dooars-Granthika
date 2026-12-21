@@ -12,6 +12,11 @@
     <div>
       <h1 class="page-title">{{ member.full_name }}
         <span class="badge badge-{% if member.status == 'active' %}active{% elif member.status == 'inactive' %}danger{% else %}warning{% endif %}" style="margin-left:10px; vertical-align:middle;">{{ member.get_status_display }}</span>
+        {% if member.can_access_portal %}
+          <span class="badge badge-info" style="margin-left:6px; vertical-align:middle;">Portal Access: Allowed</span>
+        {% else %}
+          <span class="badge badge-neutral" style="margin-left:6px; vertical-align:middle;">Portal Access: Blocked</span>
+        {% endif %}
       </h1>
       <p class="page-subtitle">{{ member.employee_id }} · {{ member.primary_role.name }} · {{ member.email }}</p>
     </div>
@@ -162,6 +167,50 @@
         {% endif %}
       </div>
     </div>
+
+    <!-- Access Control (Superuser only) -->
+    {% if request.user.is_superuser %}
+    <div class="card mb-2">
+      <div class="card-header">
+        <span class="card-title">Portal Access &amp; Level</span>
+        <span class="badge badge-accent">Superuser</span>
+      </div>
+      <form method="post" action="{% url 'superuser:staff_access_update' member.pk %}">
+        {% csrf_token %}
+        <div class="card-body">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:12px;">
+            <div>
+              <div style="font-size:13px; font-weight:600;">Allow Portal Login</div>
+              <div style="font-size:11px; color:var(--text-muted);">Sign in via <code>/staff/login/</code></div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" name="can_access_portal" {% if member.can_access_portal %}checked{% endif %}>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px; max-height:280px; overflow-y:auto; padding-right:2px;">
+            {% with eff=member.effective_permissions %}
+            {% for key, label, group, desc in staff_permission_definitions %}
+            <label style="display:flex; align-items:flex-start; gap:8px; padding:7px 9px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); cursor:pointer;">
+              <input type="checkbox" name="perm_{{ key }}"
+                {% for ek, ev in eff.items %}{% if ek == key and ev %}checked{% endif %}{% endfor %}
+                style="accent-color:var(--accent); margin-top:3px;">
+              <div>
+                <div style="font-size:12.5px; font-weight:600;">{{ label }}</div>
+                <div style="font-size:11px; color:var(--text-muted);">{{ desc }}</div>
+              </div>
+            </label>
+            {% endfor %}
+            {% endwith %}
+          </div>
+        </div>
+        <div class="card-footer" style="display:flex; justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary btn-sm">Save Access Control</button>
+        </div>
+      </form>
+    </div>
+    {% endif %}
 
     {% if request.user.is_superuser and member.notes %}
     <div class="card">

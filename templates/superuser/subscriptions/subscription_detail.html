@@ -18,11 +18,13 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'superuser:subscriptions_list' %}" class="btn btn-secondary">← Back</a>
-    {% if subscription.is_active %}
-    <a href="{% url 'superuser:suspend_subscription' subscription.pk %}" class="btn btn-warning">Suspend</a>
-    <a href="{% url 'superuser:cancel_subscription' subscription.pk %}" class="btn btn-danger">Cancel</a>
-    {% else %}
-    <a href="{% url 'superuser:activate_subscription' subscription.pk %}" class="btn btn-success">Activate</a>
+    {% if staff_perms.can_manage_subscriptions %}
+      {% if subscription.is_active %}
+      <a href="{% url 'superuser:suspend_subscription' subscription.pk %}" class="btn btn-warning">Suspend</a>
+      <a href="{% url 'superuser:cancel_subscription' subscription.pk %}" class="btn btn-danger">Cancel</a>
+      {% else %}
+      <a href="{% url 'superuser:activate_subscription' subscription.pk %}" class="btn btn-success">Activate</a>
+      {% endif %}
     {% endif %}
   </div>
 </div>

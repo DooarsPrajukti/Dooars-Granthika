@@ -17,8 +17,8 @@
     </p>
     <div class="hero-buttons">
       {% if user.is_authenticated %}
-        {% if user.is_superuser or user.is_staff %}
-          <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary btn-lg">Go to Superuser Dashboard</a>
+        {% if user.is_superuser or user.staff_profile %}
+          <a href="{% url 'about' %}" class="btn btn-outline-blue btn-lg">Learn More</a>
         {% elif user.member_profile %}
           <a href="{% url 'portal:portal_home' %}" class="btn btn-primary btn-lg">Open My Portal</a>
         {% else %}
@@ -27,7 +27,6 @@
       {% else %}
         <a href="{% url 'accounts:signup' %}" class="btn btn-primary btn-lg">Get Started</a>
         <a href="{% url 'about' %}" class="btn btn-outline-blue btn-lg">Learn More</a>
-        <a href="{% url 'superuser:dashboard' %}" class="btn btn-secondary btn-lg">Superuser Access</a>
       {% endif %}
     </div>
   </div>

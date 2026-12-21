@@ -1,0 +1,149 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Superuser Registration — Dooars Granthika</title>
+  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <style>
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at top right, rgba(61, 107, 255, 0.16), transparent 40%),
+        var(--bg-base);
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 36px 32px;
+      box-shadow: var(--shadow-lg);
+    }
+    .auth-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .auth-brand img {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #fff;
+      padding: 4px;
+    }
+    .auth-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .auth-sub {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 22px;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika">
+        <div>
+          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Superuser Registration</div>
+        </div>
+      </div>
+
+      <h1 class="auth-title">Register Superuser</h1>
+      <p class="auth-sub">Create your platform administrator account to manage libraries, plans, and staff access.</p>
+
+      {% if messages %}
+        {% for message in messages %}
+          <div class="alert alert-{% if 'error' in message.tags %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom:16px;">
+            <span class="alert-icon">{% if 'error' in message.tags %}✕{% elif 'success' in message.tags %}✓{% else %}ℹ{% endif %}</span>
+            <div class="alert-text">{{ message }}</div>
+          </div>
+        {% endfor %}
+      {% endif %}
+
+      {% if not registration_open %}
+        <div class="alert alert-warning" style="margin-bottom:20px;">
+          <span class="alert-icon">🔒</span>
+          <div class="alert-text">
+            <div class="alert-title">Registration Closed</div>
+            A Superuser account is already registered. Please sign in with an existing superuser account to create additional superuser accounts.
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; justify-content:space-between;">
+          <a href="{% url 'home' %}" class="btn btn-ghost">← Back to Home</a>
+          <a href="{% url 'superuser:login' %}" class="btn btn-primary">Go to Dooars-Granthika Login</a>
+        </div>
+      {% else %}
+        <form method="post" action="{% url 'superuser:register' %}">
+          {% csrf_token %}
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="first_name">First Name</label>
+              <input type="text" id="first_name" name="first_name" class="form-control" value="{{ post.first_name|default:'' }}" placeholder="First name">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="last_name">Last Name</label>
+              <input type="text" id="last_name" name="last_name" class="form-control" value="{{ post.last_name|default:'' }}" placeholder="Last name">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="username">Username <span class="required">*</span></label>
+              <input type="text" id="username" name="username" class="form-control" required autofocus value="{{ post.username|default:'' }}" placeholder="Choose a username">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="email">Email <span class="required">*</span></label>
+              <input type="email" id="email" name="email" class="form-control" required value="{{ post.email|default:'' }}" placeholder="admin@company.com">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="password">Password <span class="required">*</span></label>
+              <input type="password" id="password" name="password" class="form-control" required minlength="8" placeholder="Min. 8 characters">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="confirm_password">Confirm Password <span class="required">*</span></label>
+              <input type="password" id="confirm_password" name="confirm_password" class="form-control" required minlength="8" placeholder="Re-enter password">
+            </div>
+          </div>
+
+          {% if require_key %}
+          <div class="form-group">
+            <label class="form-label" for="registration_key">Registration Key <span class="required">*</span></label>
+            <input type="password" id="registration_key" name="registration_key" class="form-control" required placeholder="Enter SUPERUSER_REGISTRATION_KEY">
+          </div>
+          {% endif %}
+
+          <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px; margin-top:4px;">
+            Create Superuser Account
+          </button>
+        </form>
+
+        <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--text-secondary);">
+          <a href="{% url 'home' %}" style="color:var(--text-muted); font-size:12px;">← Back to Home</a>
+          <a href="{% url 'superuser:login' %}" style="font-weight:600;">Already registered? Sign In →</a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

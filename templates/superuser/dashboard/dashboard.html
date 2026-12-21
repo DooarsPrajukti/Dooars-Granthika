@@ -20,6 +20,10 @@
   </div>
   <div class="page-actions">
     {% if request.user.is_superuser %}
+    <a href="{% url 'superuser:staff_add' %}" class="btn btn-secondary">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+      Add Staff
+    </a>
     <a href="{% url 'superuser:revenue_report' %}" class="btn btn-secondary">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
       Revenue Report
@@ -29,8 +33,10 @@
       New Plan
     </a>
     {% else %}
+    {% if staff_perms.can_view_tasks or staff_perms.can_manage_tasks %}
     <a href="{% url 'superuser:tasks_list' %}" class="btn btn-secondary">My Tasks</a>
-    {% if requesting_staff.primary_role.can_add_staff %}
+    {% endif %}
+    {% if staff_perms.can_manage_staff %}
     <a href="{% url 'superuser:staff_add' %}" class="btn btn-primary">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       Add Staff
@@ -167,7 +173,45 @@
 {# ================================================================ #}
 {% else %}
 
+{# Granted Platform Module Stats (when Superuser enabled access) ─ #}
+{% if staff_perms.can_view_libraries or staff_perms.can_view_subscriptions or staff_perms.can_view_billing or staff_perms.can_view_reports %}
+<div class="stats-grid" style="margin-bottom:20px;">
+  {% if staff_perms.can_view_subscriptions %}
+  <div class="stat-card accent-success">
+    <div class="stat-icon success-icon">💳</div>
+    <div class="stat-label">Active Subscriptions</div>
+    <div class="stat-value">{{ active_subs|default:0 }}</div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-icon warning-icon">⏰</div>
+    <div class="stat-label">Expired Subscriptions</div>
+    <div class="stat-value">{{ expired_subs|default:0 }}</div>
+  </div>
+  {% endif %}
+  {% if staff_perms.can_view_billing or staff_perms.can_view_reports %}
+  <div class="stat-card accent-blue">
+    <div class="stat-icon accent-icon">💰</div>
+    <div class="stat-label">MRR (₹)</div>
+    <div class="stat-value">₹{{ mrr|default:'0.00' }}</div>
+  </div>
+  {% endif %}
+  {% if staff_perms.can_view_libraries %}
+  <div class="stat-card accent-info">
+    <div class="stat-icon info-icon">🏛</div>
+    <div class="stat-label">Total Libraries</div>
+    <div class="stat-value">{{ total_libraries|default:0 }}</div>
+  </div>
+  <div class="stat-card accent-success">
+    <div class="stat-icon success-icon">👥</div>
+    <div class="stat-label">Total Members</div>
+    <div class="stat-value">{{ total_members|default:0 }}</div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 {# Personal task stats ─────────────────────────────────────────── #}
+{% if staff_perms.can_view_tasks %}
 <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);">
   <div class="stat-card accent-info">
     <div class="stat-icon info-icon">📋</div>
@@ -190,6 +234,7 @@
     <div class="stat-value">{{ my_task_stats.overdue|default:0 }}</div>
   </div>
 </div>
+{% endif %}
 
 {# Manager team KPIs (only if role has can_add_staff) ─────────── #}
 {% if managed_staff_count is not None %}
@@ -218,9 +263,10 @@
 {% endif %}
 
 {# Main content row ───────────────────────────────────────────── #}
-<div style="display:grid; grid-template-columns:{% if managed_staff_count is not None %}1fr 1fr{% else %}1fr{% endif %}; gap:20px;">
+<div style="display:grid; grid-template-columns:{% if staff_perms.can_view_tasks and managed_staff_count is not None %}1fr 1fr{% else %}1fr{% endif %}; gap:20px;">
 
   {# My Recent Tasks ─────────────────────────────────────────── #}
+  {% if staff_perms.can_view_tasks %}
   <div class="card">
     <div class="card-header">
       <span class="card-title">My Recent Tasks</span>
@@ -261,6 +307,7 @@
       </table>
     </div>
   </div>
+  {% endif %}
 
   {# Team tasks panel (managers only) ──────────────────────────── #}
   {% if managed_staff_count is not None %}

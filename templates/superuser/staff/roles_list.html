@@ -32,7 +32,7 @@
           <td><span class="badge badge-{% if role.is_active %}active{% else %}neutral{% endif %}">{% if role.is_active %}Active{% else %}Inactive{% endif %}</span></td>
           <td>
             <div class="td-actions">
-              <button class="btn btn-secondary btn-sm" onclick="openRoleModal({{ role.pk }}, '{{ role.name|escapejs }}', {{ role.level }}, '{{ role.department }}', '{{ role.description|escapejs }}', {{ role.is_active|lower }})">Edit</button>
+              <button class="btn btn-secondary btn-sm" data-perms='{{ role.permissions|default:"{}" }}' onclick="openRoleModal({{ role.pk }}, '{{ role.name|escapejs }}', {{ role.level }}, '{{ role.department }}', '{{ role.description|escapejs }}', {{ role.is_active|lower }}, this)">Edit</button>
               <form method="post" action="{% url 'superuser:role_delete' role.pk %}" style="display:inline;" onsubmit="return confirm('Delete role {{ role.name }}?')">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-ghost btn-sm btn-icon" {% if role.primary_count > 0 %}disabled title="Has active staff"{% endif %}>
@@ -95,6 +95,17 @@
         <label class="form-label">Description</label>
         <textarea name="description" id="role-desc" class="form-control" rows="2" placeholder="What does this role do?"></textarea>
       </div>
+      <div class="form-group">
+        <label class="form-label">Default Role Permissions</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; max-height:180px; overflow-y:auto;">
+          {% for key, label, group, desc in staff_permission_definitions %}
+          <label style="display:flex; align-items:center; gap:7px; padding:6px 8px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); cursor:pointer; font-size:12px;">
+            <input type="checkbox" name="perm_{{ key }}" class="role-perm-cb" data-perm="{{ key }}" style="accent-color:var(--accent);">
+            <span>{{ label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
       <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px;">
         <button type="button" class="btn btn-ghost" onclick="closeRoleModal()">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Role</button>
@@ -107,7 +118,7 @@
 {% block extra_js %}
 <script>
 const modal = document.getElementById('role-modal');
-function openRoleModal(pk, name, level, dept, desc, active) {
+function openRoleModal(pk, name, level, dept, desc, active, btn) {
   document.getElementById('modal-title').textContent = pk ? 'Edit Role' : 'Add Role';
   document.getElementById('role-form').action = pk
     ? `/superuser/roles/${pk}/save/`
@@ -117,6 +128,14 @@ function openRoleModal(pk, name, level, dept, desc, active) {
   document.getElementById('role-desc').value  = desc  || '';
   document.getElementById('role-active').checked = active !== false;
   if (dept) document.getElementById('role-dept').value = dept;
+
+  let perms = {};
+  if (btn && btn.dataset.perms) {
+    try { perms = JSON.parse(btn.dataset.perms.replace(/'/g, '"').replace(/True/g, 'true').replace(/False/g, 'false')); } catch (e) {}
+  }
+  document.querySelectorAll('.role-perm-cb').forEach(cb => {
+    cb.checked = !!perms[cb.dataset.perm];
+  });
   modal.style.display = 'flex';
 }
 function closeRoleModal() { modal.style.display = 'none'; }

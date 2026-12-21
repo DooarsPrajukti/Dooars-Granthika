@@ -14,7 +14,7 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'superuser:transactions_list' %}" class="btn btn-secondary">← Transactions</a>
-    {% if transaction.status == 'failed' %}
+    {% if transaction.status == 'failed' and staff_perms.can_manage_billing %}
     <form method="post" action="{% url 'superuser:transaction_retry' transaction.pk %}" style="display:inline;">
       {% csrf_token %}
       <button type="submit" class="btn btn-warning">

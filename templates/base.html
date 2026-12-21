@@ -48,18 +48,18 @@
         <!-- Auth buttons shown only inside hamburger on mobile -->
         <div class="mobile-auth-buttons">
           {% if user.is_authenticated %}
-            {% if user.is_superuser or user.is_staff %}
-              <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Superuser</a>
+            {% if user.is_superuser or user.staff_profile %}
+              <a href="{% url 'superuser:logout' %}" class="btn btn-outline">Logout</a>
             {% elif user.member_profile %}
               <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
+              <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
             {% else %}
               <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
+              <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
             {% endif %}
-            <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
           {% else %}
             <a href="{% url 'accounts:signin' %}" class="btn btn-primary">Sign In</a>
             <a href="{% url 'accounts:signup' %}" class="btn btn-secondary">Sign Up</a>
-            <a href="{% url 'superuser:dashboard' %}" class="btn btn-outline">Superuser</a>
           {% endif %}
         </div>
       </nav>
@@ -67,18 +67,18 @@
       <!-- Auth buttons shown only on desktop -->
       <div class="auth-buttons">
         {% if user.is_authenticated %}
-          {% if user.is_superuser or user.is_staff %}
-            <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Superuser</a>
+          {% if user.is_superuser or user.staff_profile %}
+            <a href="{% url 'superuser:logout' %}" class="btn btn-outline">Logout</a>
           {% elif user.member_profile %}
             <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
+            <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
           {% else %}
             <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
+            <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
           {% endif %}
-          <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
         {% else %}
           <a href="{% url 'accounts:signin' %}" id="loginBtn" class="btn btn-primary">Sign In</a>
           <a href="{% url 'accounts:signup' %}" id="registerBtn" class="btn btn-secondary">Sign Up</a>
-          <a href="{% url 'superuser:dashboard' %}" id="superuserBtn" class="btn btn-outline" title="Company Superuser Portal">Superuser</a>
         {% endif %}
       </div>
     </div>
@@ -108,7 +108,6 @@
           <li><a href="{% url 'pricing' %}">Pricing</a></li>
           <li><a href="{% url 'portal:portal_home' %}">Portals</a></li>
           <li><a href="{% url 'contact' %}">Contact</a></li>
-          <li><a href="{% url 'superuser:dashboard' %}">Superuser Portal</a></li>
         </ul>
       </div>
       
@@ -130,6 +129,9 @@
     <div class="footer-bottom">
       <p>&copy; {% now "Y" %} Dooars Granthika. All Rights Reserved.</p>
       <p>Developed by Kunal Das, Ashim Bakshi, and Arindam Das</p>
+      <div class="footer-login-wrap">
+        <a href="{% url 'superuser:login' %}" class="btn-footer-login">Dooars-Granthika Login</a>
+      </div>
     </div>
   </footer>
   {% endblock %}

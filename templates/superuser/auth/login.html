@@ -1,0 +1,152 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dooars-Granthika Login</title>
+  <link rel="icon" type="image/png" href="{% static 'assets/img/logo2.png' %}" />
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}">
+  <style>
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at top right, rgba(61, 107, 255, 0.16), transparent 40%),
+        radial-gradient(circle at bottom left, rgba(250, 204, 21, 0.08), transparent 35%),
+        var(--bg-base);
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 36px 32px;
+      box-shadow: var(--shadow-lg);
+    }
+    .auth-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .auth-brand img {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #fff;
+      padding: 4px;
+    }
+    .auth-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .auth-sub {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 24px;
+    }
+    .auth-links {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .auth-links-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika">
+        <div>
+          <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Platform Administration</div>
+        </div>
+      </div>
+
+      <h1 class="auth-title">Dooars-Granthika Login</h1>
+      <p class="auth-sub">Sign in to manage libraries, subscriptions, and staff access.</p>
+
+      {% if messages %}
+        {% for message in messages %}
+          <div class="alert alert-{% if 'error' in message.tags %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom:16px;">
+            <span class="alert-icon">{% if 'error' in message.tags %}✕{% elif 'success' in message.tags %}✓{% else %}ℹ{% endif %}</span>
+            <div class="alert-text">{{ message }}</div>
+          </div>
+        {% endfor %}
+      {% endif %}
+
+      <form method="post" action="{% url 'superuser:login' %}">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+        <div class="form-group">
+          <label class="form-label" for="username">Username or Email <span class="required">*</span></label>
+          <input type="text" id="username" name="username" class="form-control" required autofocus autocomplete="username" placeholder="Enter username or email">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password <span class="required">*</span></label>
+          <input type="password" id="password" name="password" class="form-control" required autocomplete="current-password" placeholder="Enter password">
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; font-size:13px;">
+          <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer;">
+            <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
+            Remember me
+          </label>
+          <a href="{% url 'accounts:forgetpassword' %}" style="font-size:12.5px;">Forgot password?</a>
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
+          Dooars-Granthika Login
+        </button>
+      </form>
+
+      <div class="auth-links">
+        {% if not has_superuser %}
+        <div class="alert alert-info" style="margin:0 0 4px;">
+          <span class="alert-icon">★</span>
+          <div class="alert-text">
+            No Superuser account exists yet.
+            <a href="{% url 'superuser:register' %}" style="font-weight:700; text-decoration:underline;">Register Superuser →</a>
+          </div>
+        </div>
+        {% else %}
+        <div class="auth-links-row">
+          <span>New superuser setup?</span>
+          <a href="{% url 'superuser:register' %}" style="font-weight:600;">Register Superuser →</a>
+        </div>
+        {% endif %}
+
+        <div class="auth-links-row">
+          <span>Company staff member?</span>
+          <a href="{% url 'superuser:staff_login' %}" style="font-weight:600;">Company Staff Login →</a>
+        </div>
+        <div class="auth-links-row">
+          <a href="{% url 'home' %}" style="color:var(--text-muted); font-size:12px;">← Back to Home</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

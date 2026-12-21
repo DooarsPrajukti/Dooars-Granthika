@@ -1,0 +1,35 @@
+from .models import STAFF_PERMISSION_KEYS, STAFF_PERMISSION_DEFINITIONS, STAFF_ACCESS_PRESETS
+
+
+def staff_permissions(request):
+    """
+    Expose requesting_staff and effective permission flags to templates
+    for authenticated superusers and company staff members.
+    """
+    user = getattr(request, 'user', None)
+    if not user or not user.is_authenticated:
+        return {}
+
+    if user.is_superuser:
+        return {
+            'requesting_staff': None,
+            'staff_perms': {k: True for k in STAFF_PERMISSION_KEYS},
+            'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
+            'staff_access_presets': STAFF_ACCESS_PRESETS,
+        }
+
+    staff = getattr(user, 'staff_profile', None)
+    if staff is not None:
+        return {
+            'requesting_staff': staff,
+            'staff_perms': staff.effective_permissions,
+            'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
+            'staff_access_presets': STAFF_ACCESS_PRESETS,
+        }
+
+    return {
+        'requesting_staff': None,
+        'staff_perms': {k: False for k in STAFF_PERMISSION_KEYS},
+        'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
+        'staff_access_presets': STAFF_ACCESS_PRESETS,
+    }
