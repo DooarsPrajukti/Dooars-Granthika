@@ -176,7 +176,8 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         self.assertEqual(student.user_id, user.pk)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(user.username, mail.outbox[0].body)
-        self.assertIn(raw_pw, mail.outbox[0].body)
+        self.assertIn(student.member_id, mail.outbox[0].body)
+        self.assertIn("Email OTP", mail.outbox[0].body)
 
     def test_teacher_classroom_enrollment_and_study_material_access(self):
         teacher = Member.objects.create(

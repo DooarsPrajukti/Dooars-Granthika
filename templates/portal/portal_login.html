@@ -20,32 +20,52 @@
       {% endfor %}
     {% endif %}
 
+    {% if pending %}
+    <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 12px; border-radius:10px; font-size:13px; margin-bottom:14px;">
+      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.display_identifier|default:pending.email }}</strong>.
+    </div>
+
     <form method="post">
       {% csrf_token %}
       <div style="margin-bottom:1rem;">
-        <label for="username" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Member / User ID</label>
-        <input type="text" id="username" name="username" required autofocus
-               placeholder="Enter the ID sent to your email"
-               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;" />
-      </div>
-
-      <div style="margin-bottom:1rem;">
-        <label for="password" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Password</label>
-        <input type="password" id="password" name="password" required
-               placeholder="Enter your portal password"
-               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;" />
+        <label for="otp_code" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Enter 6-Digit Email OTP</label>
+        <input type="text" id="otp_code" name="otp_code" required autofocus maxlength="6" inputmode="numeric" pattern="[0-9]{6}"
+               placeholder="••••••"
+               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:20px; font-weight:700; letter-spacing:8px; text-align:center;" />
       </div>
 
       <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#475569; margin-bottom:1.25rem; cursor:pointer;">
-        <input type="checkbox" name="remember_me" /> Keep me signed in
+        <input type="checkbox" name="remember_me" /> Keep me signed in for 7 days
       </label>
 
-      <button type="submit" class="btn btn-primary" style="width:100%; padding:12px;">Sign In to {{ role_meta.title }}</button>
+      <button type="submit" name="action" value="verify_otp" class="btn btn-primary" style="width:100%; padding:12px;">
+        Verify OTP &amp; Sign In
+      </button>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:12.5px; cursor:pointer;">← Change ID / Email</button>
+        <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">Resend OTP</button>
+      </div>
     </form>
+    {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="send_otp" />
+
+      <div style="margin-bottom:1.25rem;">
+        <label for="username" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Email ID or Institutional / Member ID</label>
+        <input type="text" id="username" name="username" required autofocus
+               placeholder="Enter your Email ID, Institutional ID, or User ID"
+               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;" />
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%; padding:12px;">Send Login OTP</button>
+    </form>
+    {% endif %}
 
     <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12.5px; color:#64748b;">
       <a href="{% url 'portal:portal_home' %}" style="color:#2563eb; font-weight:600;">Switch Portal</a>
-      <a href="{% url 'accounts:forgetpassword' %}" style="color:#2563eb;">Forgot password?</a>
+      <span style="color:#64748b;">Passwordless Email OTP</span>
     </div>
   </div>
 </section>

@@ -23,6 +23,13 @@ from django.views.decorators.http import require_POST
 from accounts.models import Library
 from books.models import Book, BookCopy, Category
 from core import email_service
+from core.models import OTPVerification
+from core.otp_service import (
+    issue_otp,
+    verify_otp,
+    mask_email,
+    resolve_portal_member,
+)
 from members.models import Member
 from subscriptions.features import (
     PUBLIC_LIBRARY_TYPES,
@@ -139,21 +146,21 @@ def portal_home(request):
 
 
 def _handle_role_login(request, expected_role: str):
-    """Shared login view logic for Student, Teacher, and Member portals."""
+    """Shared passwordless Email-OTP login logic for Student, Teacher, and Member portals."""
     role_meta = {
         "student": {
             "title": "Student Portal",
-            "subtitle": "Institution Students — Access your borrowed books, pre-bookings & study materials",
+            "subtitle": "Institution Students — Sign in with Email OTP using your Email ID or Institutional ID",
             "badge": "Institution Student",
         },
         "teacher": {
             "title": "Teacher Portal",
-            "subtitle": "Institution Faculty — Manage classrooms, enroll students & upload study materials",
+            "subtitle": "Institution Faculty — Sign in with Email OTP using your Email ID or Institutional ID",
             "badge": "Institution Teacher",
         },
         "general": {
             "title": "Member Portal",
-            "subtitle": "Rural & Urban Libraries — Explore books, check stock status & pre-book titles",
+            "subtitle": "Rural & Urban Libraries — Sign in with Email OTP using your Email ID or Member ID",
             "badge": "Library Member",
         },
     }[expected_role]
@@ -167,34 +174,119 @@ def _handle_role_login(request, expected_role: str):
         if hasattr(request.user, "library"):
             return redirect("accounts:admin_dashboard")
 
-    if request.method == "POST":
-        username = (request.POST.get("username") or "").strip()
-        password = request.POST.get("password") or ""
-        remember = request.POST.get("remember_me")
+    session_key = f"portal_login_pending_{expected_role}"
+    pending = request.session.get(session_key)
 
-        user = authenticate(request, username=username, password=password)
-        if user is None:
-            messages.error(request, "Invalid User ID / Username or password.")
-        elif not user.is_active:
+    if request.method == "POST":
+        action = request.POST.get("action", "send_otp")
+
+        if action == "reset":
+            request.session.pop(session_key, None)
+            return redirect(get_portal_login_path(expected_role))
+
+        if action == "resend_otp" and pending:
+            member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
+            if not member or member.status != "active" or not pending.get("email"):
+                request.session.pop(session_key, None)
+                messages.error(request, "Session expired. Please enter your Email or Institutional ID again.")
+                return redirect(get_portal_login_path(expected_role))
+            otp_rec, _ = issue_otp(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["otp_identifier"],
+                recipient_email=pending["email"],
+                user=member.user,
+                context_label=role_meta["title"],
+            )
+            pending["otp_id"] = otp_rec.pk
+            request.session[session_key] = pending
+            messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
+            return render(
+                request,
+                "portal/portal_login.html",
+                {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+            )
+
+        if action == "verify_otp":
+            if not pending:
+                messages.error(request, "Please enter your Email ID or Institutional ID first.")
+                return redirect(get_portal_login_path(expected_role))
+
+            otp_code = request.POST.get("otp_code", "").strip()
+            remember = request.POST.get("remember_me")
+            member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
+            if not member or member.status != "active":
+                request.session.pop(session_key, None)
+                messages.error(request, "Your portal account is inactive or not found.")
+                return redirect(get_portal_login_path(expected_role))
+
+            ok, _, err = verify_otp(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["otp_identifier"],
+                code=otp_code,
+                otp_id=pending.get("otp_id"),
+            )
+            if not ok:
+                messages.error(request, err)
+                return render(
+                    request,
+                    "portal/portal_login.html",
+                    {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+                )
+
+            user = member.user
+            if user is None:
+                from .services import provision_portal_account
+                user, _, _ = provision_portal_account(member, library=member.owner.library, send_email=False)
+            if user is None or not user.is_active:
+                request.session.pop(session_key, None)
+                messages.error(request, "Unable to sign in. Contact your library administrator.")
+                return redirect(get_portal_login_path(expected_role))
+
+            request.session.pop(session_key, None)
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            request.session.set_expiry(timedelta(days=7) if remember else 0)
+            messages.success(request, f"Welcome back, {member.full_name}!")
+            return redirect(get_portal_home_url_name(member.role))
+
+        # Step 1: Resolve Email ID or Institutional ID and send OTP
+        identifier = (request.POST.get("username") or "").strip()
+        member, lookup_err = resolve_portal_member(identifier, expected_role)
+        if member is None:
+            messages.error(request, lookup_err)
+        elif member.role != expected_role:
+            role_label = member.get_role_display()
+            messages.error(
+                request,
+                f"This login belongs to a {role_label} account. Please use the matching portal login.",
+            )
+        elif member.status != "active":
             messages.error(request, "Your account is inactive. Contact your library administrator.")
         else:
-            member, library = _resolve_member_and_library(user)
-            if member is None or library is None:
-                messages.error(
-                    request,
-                    "This account does not have a Student, Teacher, or Library Member profile.",
-                )
-            elif member.role != expected_role:
-                role_label = member.get_role_display()
-                messages.error(
-                    request,
-                    f"This login belongs to a {role_label} account. Please use the matching portal login.",
-                )
+            recipient_email = (member.email or (member.user.email if member.user else "") or "").strip()
+            if not recipient_email:
+                messages.error(request, "No email address is registered on your profile to receive OTP.")
             else:
-                login(request, user)
-                request.session.set_expiry(timedelta(days=7) if remember else 0)
-                messages.success(request, f"Welcome back, {member.full_name}!")
-                return redirect(get_portal_home_url_name(member.role))
+                otp_identifier = f"{expected_role}:{recipient_email.lower()}"
+                otp_rec, _ = issue_otp(
+                    scope=OTPVerification.SCOPE_PORTAL,
+                    purpose=OTPVerification.PURPOSE_LOGIN,
+                    identifier=otp_identifier,
+                    recipient_email=recipient_email,
+                    user=member.user,
+                    context_label=role_meta["title"],
+                )
+                pending = {
+                    "member_id": member.pk,
+                    "email": recipient_email.lower(),
+                    "otp_identifier": otp_identifier,
+                    "display_identifier": identifier,
+                    "masked_email": mask_email(recipient_email),
+                    "otp_id": otp_rec.pk,
+                }
+                request.session[session_key] = pending
+                messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
 
     return render(
         request,
@@ -202,6 +294,7 @@ def _handle_role_login(request, expected_role: str):
         {
             "expected_role": expected_role,
             "role_meta": role_meta,
+            "pending": pending,
         },
     )
 

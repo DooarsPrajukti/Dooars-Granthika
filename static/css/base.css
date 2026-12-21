@@ -548,32 +548,32 @@ ul { list-style: none; }
 }
 
 .footer-login-wrap {
-  margin-top: 1.25rem;
-  display: flex;
-  justify-content: center;
+  margin-top: 1rem;
 }
 
+.footer-section a.btn-footer-login,
 .btn-footer-login {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.7rem 1.5rem;
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-md);
-  background: #facc15;
-  color: #0f172a !important;
-  font-weight: 700;
-  font-size: 0.9rem;
+  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+  color: #ffffff !important;
+  font-weight: 600;
+  font-size: 0.85rem;
   letter-spacing: -0.01em;
-  box-shadow: 0 4px 14px rgba(250, 204, 21, 0.3);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28);
   transition: var(--transition);
-  border: none;
 }
 
+.footer-section a.btn-footer-login:hover,
 .btn-footer-login:hover {
-  background: #eab308;
-  color: #0f172a !important;
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%);
+  color: #ffffff !important;
   transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(250, 204, 21, 0.42);
+  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.4);
 }
 
 /* =====================================================================

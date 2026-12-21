@@ -66,7 +66,7 @@
     <!-- Heading -->
     <div class="header-section">
       <h2>Welcome Back</h2>
-      <p class="subtitle">Access your digital library</p>
+      <p class="subtitle">Sign in via Email OTP using your Email ID or Institutional ID</p>
     </div>
 
     <!-- Django flash messages -->
@@ -78,60 +78,78 @@
       <div id="status-msg" class="status"></div>
     {% endif %}
 
-    <!-- Login form -->
+    {% if pending %}
+    <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:16px;">
+      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.display_identifier|default:pending.identifier }}</strong>.
+    </div>
+
+    <form method="post" id="otpVerifyForm" novalidate>
+      {% csrf_token %}
+      <div class="form-group">
+        <label for="otp_code">Enter 6-Digit Email OTP</label>
+        <div class="input-wrapper">
+          <div class="input-icon">🔐</div>
+          <input
+            type="text"
+            id="otp_code"
+            name="otp_code"
+            placeholder="6-digit OTP"
+            maxlength="6"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            required
+            autofocus
+            style="letter-spacing:6px; font-weight:700; text-align:center;"
+          />
+        </div>
+      </div>
+
+      <div class="save-password-container">
+        <div>
+          <input type="checkbox" id="savePassword" name="remember_me">
+          <label for="savePassword">Remember Me</label>
+        </div>
+      </div>
+
+      <button type="submit" name="action" value="verify_otp" class="btn login-btn" id="verifyOtpBtn">
+        <span class="btn-text">Verify OTP &amp; Sign In</span>
+      </button>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change ID / Email</button>
+        <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">Resend OTP</button>
+      </div>
+    </form>
+    {% else %}
+    <!-- OTP Request Form -->
     <form method="post" id="loginForm" novalidate>
       {% csrf_token %}
+      <input type="hidden" name="action" value="send_otp" />
 
-      <!-- Username -->
       <div class="form-group">
-        <label for="username">User ID</label>
+        <label for="username">Email ID or Institutional / Library ID</label>
         <div class="input-wrapper">
           <div class="input-icon">👤</div>
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="Enter your User ID"
+            placeholder="Email, Library Code (DG-XXXX), or User ID"
             required
             autofocus
             autocomplete="username"
           />
         </div>
-        <span class="error-message">Please enter your User ID.</span>
-      </div>
-
-      <!-- Password -->
-      <div class="form-group">
-        <label for="password">Password</label>
-        <div class="input-wrapper">
-          <div class="input-icon">🔒</div>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            placeholder="Enter your password"
-            required
-            autocomplete="current-password"
-          />
-        </div>
-        <span class="error-message">Please enter your password.</span>
-      </div>
-
-      <!-- Remember me + forgot password (correct flexbox structure) -->
-      <div class="save-password-container">
-        <div>
-          <input type="checkbox" id="savePassword" name="remember_me">
-          <label for="savePassword">Remember Me</label>
-        </div>
-        <a href="{% url 'accounts:forgetpassword' %}" class="forgot-link">Forgot password?</a>
+        <span class="error-message">Please enter your Email ID or Institutional ID.</span>
       </div>
 
       <!-- Submit -->
       <button type="submit" class="btn login-btn" id="loginBtn">
         <div class="loading-spinner"></div>
-        <span class="btn-text">Sign In</span>
+        <span class="btn-text">Send Login OTP</span>
       </button>
     </form>
+    {% endif %}
     <h6 class='signup-text'>Don’t have an account? <a class='signup-link' href="{% url "accounts:signup" %}">Click here to register.</a></h6>
   </div><!-- /login-container -->
 

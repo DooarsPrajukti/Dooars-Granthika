@@ -123,15 +123,15 @@
         <h4>Contact</h4>
         <p>Email: <a href="mailto:dooarsprajukti@gmail.com" style="color:rgba(255,255,255,0.8)">dooarsprajukti@gmail.com</a></p>
         <p>Phone: +91-XXXX-XXXXXX</p>
+        <div class="footer-login-wrap">
+          <a href="{% url 'superuser:login' %}" class="btn-footer-login">Dooars-Granthika Login</a>
+        </div>
       </div>
     </div>
     
     <div class="footer-bottom">
       <p>&copy; {% now "Y" %} Dooars Granthika. All Rights Reserved.</p>
       <p>Developed by Kunal Das, Ashim Bakshi, and Arindam Das</p>
-      <div class="footer-login-wrap">
-        <a href="{% url 'superuser:login' %}" class="btn-footer-login">Dooars-Granthika Login</a>
-      </div>
     </div>
   </footer>
   {% endblock %}

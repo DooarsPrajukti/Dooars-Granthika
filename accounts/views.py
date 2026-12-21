@@ -40,6 +40,13 @@ def _get_subscription_models():
     from subscriptions.models import Subscription, Plan
     return Subscription, Plan
 from .utils import generate_random_password, generate_username
+from core.models import OTPVerification
+from core.otp_service import (
+    issue_otp,
+    verify_otp,
+    mask_email,
+    resolve_library_account,
+)
 
 # ── Email service ─────────────────────────────────────────────
 # All email functions available:
@@ -140,56 +147,126 @@ def view_signin(request):
     if request.user.is_authenticated:
         return _post_login_redirect(request.user)
 
+    session_key = "lib_login_pending"
+    pending = request.session.get(session_key)
+
     if request.method == "POST":
-        username    = request.POST.get("username", "").strip()
-        password    = request.POST.get("password")
-        remember_me = request.POST.get("remember_me")
+        action = request.POST.get("action", "send_otp")
 
-        if not username or not password:
-            messages.error(request, "Please enter username and password.")
-            return render(request, "accounts/sign_in.html")
+        if action == "reset":
+            request.session.pop(session_key, None)
+            return redirect("accounts:signin")
 
-        # Check SecuritySettings lockout if user exists
-        target_user = User.objects.filter(username=username).first()
-        sec_cfg = None
-        if target_user:
-            try:
-                sec_cfg = target_user.library.security
-            except Exception:
-                sec_cfg = None
+        if action == "resend_otp" and pending:
+            user = User.objects.filter(pk=pending.get("user_id"), is_active=True).first()
+            if not user or not pending.get("identifier"):
+                request.session.pop(session_key, None)
+                messages.error(request, "Session expired. Please enter your Email or Institutional ID again.")
+                return redirect("accounts:signin")
+            otp_rec, _ = issue_otp(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["identifier"],
+                recipient_email=pending["identifier"],
+                user=user,
+                context_label=pending.get("context_label", "Dooars Granthika"),
+            )
+            pending["otp_id"] = otp_rec.pk
+            request.session[session_key] = pending
+            messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
+            return render(request, "accounts/sign_in.html", {"pending": pending})
 
-        ip_addr = request.META.get("REMOTE_ADDR", "unknown")
-        lock_key = f"login_fail:{username}:{ip_addr}"
-        if sec_cfg and sec_cfg.lock_after_failed_attempts:
-            fails = cache.get(lock_key, 0)
-            if fails >= sec_cfg.failed_login_attempts_limit:
-                messages.error(
-                    request,
-                    "Too many failed login attempts. Please wait 15 minutes or reset your password."
-                )
-                return render(request, "accounts/sign_in.html")
+        if action == "verify_otp":
+            if not pending:
+                messages.error(request, "Please enter your Email ID or Institutional ID first.")
+                return redirect("accounts:signin")
 
-        user = authenticate(request, username=username, password=password)
-        if user:
-            if not user.is_active:
-                messages.error(request, "Your account has been deactivated.")
-                return render(request, "accounts/sign_in.html")
+            otp_code = request.POST.get("otp_code", "").strip()
+            remember_me = request.POST.get("remember_me")
+            user = User.objects.filter(pk=pending.get("user_id")).first()
+            if not user or not user.is_active:
+                request.session.pop(session_key, None)
+                messages.error(request, "Account is inactive or not found.")
+                return redirect("accounts:signin")
 
-            cache.delete(lock_key)
-            login(request, user)
-            if remember_me:
-                request.session.set_expiry(timedelta(days=7))
-            else:
-                request.session.set_expiry(0)
+            ok, _, err = verify_otp(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["identifier"],
+                code=otp_code,
+                otp_id=pending.get("otp_id"),
+            )
+            if not ok:
+                messages.error(request, err)
+                return render(request, "accounts/sign_in.html", {"pending": pending})
+
+            request.session.pop(session_key, None)
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            request.session.set_expiry(timedelta(days=7) if remember_me else 0)
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
-        if sec_cfg and sec_cfg.lock_after_failed_attempts:
-            fails = cache.get(lock_key, 0) + 1
-            cache.set(lock_key, fails, timeout=900)
-        messages.error(request, "Invalid username or password.")
+        # Step 1: Resolve Email ID or Institutional/Provided ID and send OTP
+        identifier = request.POST.get("username", "").strip()
+        if not identifier:
+            messages.error(request, "Please enter your Email ID or Institutional / User ID.")
+            return render(request, "accounts/sign_in.html")
 
-    return render(request, "accounts/sign_in.html")
+        user, lib, email = resolve_library_account(identifier)
+        if user is None:
+            # Fallback: check if it matches a Member institutional ID
+            from members.models import Member
+            from django.db.models import Q
+            m = Member.objects.select_related("user", "owner__library").filter(
+                Q(member_id__iexact=identifier) | Q(email__iexact=identifier)
+            ).first()
+            if m and m.user:
+                user = m.user
+                email = m.email or m.user.email
+
+        if user is None:
+            messages.error(request, "No account found with that Email or Institutional ID.")
+            return render(request, "accounts/sign_in.html")
+
+        if not user.is_active:
+            messages.error(request, "Your account has been deactivated.")
+            return render(request, "accounts/sign_in.html")
+
+        if user.is_superuser:
+            messages.info(request, "Superuser accounts should sign in via Dooars-Granthika Login.")
+            return redirect("superuser:login")
+
+        if hasattr(user, "staff_profile"):
+            messages.info(request, "Company staff accounts must sign in on the Staff Login page.")
+            return redirect("superuser:staff_login")
+
+        recipient_email = (email or user.email or "").strip()
+        if not recipient_email:
+            messages.error(request, "No email address is registered on this account to send OTP.")
+            return render(request, "accounts/sign_in.html")
+
+        context_label = lib.library_name if lib else "Dooars Granthika"
+        otp_rec, _ = issue_otp(
+            scope=OTPVerification.SCOPE_LIBRARY,
+            purpose=OTPVerification.PURPOSE_LOGIN,
+            identifier=recipient_email,
+            recipient_email=recipient_email,
+            user=user,
+            context_label=context_label,
+        )
+        pending = {
+            "user_id": user.pk,
+            "identifier": recipient_email.lower(),
+            "display_identifier": identifier,
+            "masked_email": mask_email(recipient_email),
+            "context_label": context_label,
+            "otp_id": otp_rec.pk,
+        }
+        request.session[session_key] = pending
+        messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
+        return render(request, "accounts/sign_in.html", {"pending": pending})
+
+    return render(request, "accounts/sign_in.html", {"pending": pending})
 
 
 # ==========================================================
@@ -203,27 +280,134 @@ def view_logout(request):
 
 
 # ==========================================================
-# 📝 REGISTER LIBRARY
+# 📝 REGISTER LIBRARY (Email OTP)
 # ==========================================================
 def register_library(request):
-    if request.method == "POST":
-        p = request.POST
+    session_key = "lib_reg_pending"
+    pending = request.session.get(session_key)
 
-        library_name    = p.get("library_name",           "").strip()
-        institute_name  = p.get("institute_name",          "").strip()
-        institute_type  = p.get("institute_type",          "").strip()
-        institute_email = p.get("institute_email",         "").strip().lower()
-        phone_number    = p.get("phone_number",            "").strip()
-        address         = p.get("address",                 "").strip()
-        district        = p.get("district",                "").strip()
-        state           = p.get("state",                   "").strip()
-        country         = p.get("country",                 "").strip()
-        admin_full_name = p.get("admin_full_name",         "").strip()
-        password        = p.get("admin_password",          "")
-        confirm_pw      = p.get("admin_confirm_password",  "")
+    if request.method == "POST":
+        action = request.POST.get("action", "send_otp")
+
+        if action == "reset":
+            request.session.pop(session_key, None)
+            return redirect("accounts:signup")
+
+        if action == "resend_otp" and pending:
+            otp_rec, _ = issue_otp(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["institute_email"],
+                recipient_email=pending["institute_email"],
+                context_label=pending.get("library_name", "Library Registration"),
+            )
+            pending["otp_id"] = otp_rec.pk
+            request.session[session_key] = pending
+            messages.success(request, f"A fresh verification OTP has been sent to {pending['masked_email']}.")
+            return render(request, "accounts/sign_up.html", {"pending": pending})
+
+        if action == "verify_otp":
+            if not pending:
+                messages.error(request, "Please fill in the registration form first.")
+                return redirect("accounts:signup")
+
+            otp_code = request.POST.get("otp_code", "").strip()
+            ok, _, err = verify_otp(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["institute_email"],
+                code=otp_code,
+                otp_id=pending.get("otp_id"),
+            )
+            if not ok:
+                messages.error(request, err)
+                return render(request, "accounts/sign_up.html", {"pending": pending})
+
+            institute_email = pending["institute_email"]
+            if User.objects.filter(email__iexact=institute_email).exists() or Library.objects.filter(institute_email__iexact=institute_email).exists():
+                request.session.pop(session_key, None)
+                messages.error(request, "A library with this email is already registered.")
+                return redirect("accounts:signup")
+
+            name_parts = pending["admin_full_name"].split(maxsplit=1)
+            first_name = name_parts[0]
+            last_name  = name_parts[1] if len(name_parts) > 1 else ""
+
+            logo_data = None
+            logo_mime = pending.get("logo_mime")
+            if pending.get("logo_b64"):
+                logo_data = base64.b64decode(pending["logo_b64"])
+
+            try:
+                with transaction.atomic():
+                    username = generate_username()
+                    attempts = 0
+                    while User.objects.filter(username=username).exists():
+                        username = generate_username()
+                        attempts += 1
+                        if attempts > 20:
+                            raise RuntimeError("Could not generate a unique username.")
+
+                    user = User.objects.create_user(
+                        username=username,
+                        email=institute_email,
+                        password=None,
+                        first_name=first_name,
+                        last_name=last_name,
+                    )
+
+                    library = Library.objects.create(
+                        user=user,
+                        library_name=pending["library_name"],
+                        institute_name=pending["institute_name"],
+                        institute_type=pending["institute_type"],
+                        institute_email=institute_email,
+                        phone_number=pending.get("phone_number") or None,
+                        address=pending["address"],
+                        district=pending["district"],
+                        state=pending["state"],
+                        country=pending["country"],
+                        library_logo=logo_data,
+                        library_logo_mime=logo_mime,
+                    )
+            except IntegrityError:
+                request.session.pop(session_key, None)
+                messages.error(request, "A library with this email is already registered.")
+                return redirect("accounts:signup")
+            except Exception as e:
+                import traceback; traceback.print_exc()
+                messages.error(request, f"Registration failed: {e}")
+                return render(request, "accounts/sign_up.html", {"pending": pending})
+
+            request.session.pop(session_key, None)
+            _send_email(
+                "send_account_credentials",
+                institute_email,
+                "",
+                username,
+                library_code=library.library_code,
+            )
+
+            messages.success(
+                request,
+                f"✅ Library registered! Library Code: {library.library_code} | User ID: {username}. Sign in using Email OTP.",
+            )
+            return redirect("/authentication/sign_in/")
+
+        # Step 1: Validate registration fields and send Email OTP
+        p = request.POST
+        library_name    = p.get("library_name",    "").strip()
+        institute_name  = p.get("institute_name",  "").strip()
+        institute_type  = p.get("institute_type",  "").strip()
+        institute_email = p.get("institute_email", "").strip().lower()
+        phone_number    = p.get("phone_number",    "").strip()
+        address         = p.get("address",         "").strip()
+        district        = p.get("district",        "").strip()
+        state           = p.get("state",           "").strip()
+        country         = p.get("country",         "").strip()
+        admin_full_name = p.get("admin_full_name", "").strip()
         declaration     = p.get("declaration")
 
-        # ── Required field check ──────────────────────────────────
         required = {
             "Library name":       library_name,
             "Library type":       institute_type,
@@ -233,8 +417,6 @@ def register_library(request):
             "State":              state,
             "Country":            country,
             "Administrator name": admin_full_name,
-            "Password":           password,
-            "Confirm password":   confirm_pw,
         }
         missing = [label for label, val in required.items() if not val]
         if missing:
@@ -250,19 +432,11 @@ def register_library(request):
             messages.error(request, "Please enter a valid email address.")
             return render(request, "accounts/sign_up.html")
 
-        if len(password) < 8:
-            messages.error(request, "Password must be at least 8 characters.")
-            return render(request, "accounts/sign_up.html")
-
-        if password != confirm_pw:
-            messages.error(request, "Passwords do not match.")
-            return render(request, "accounts/sign_up.html")
-
-        if User.objects.filter(email=institute_email).exists():
+        if User.objects.filter(email__iexact=institute_email).exists():
             messages.error(request, "An account with this email already exists.")
             return render(request, "accounts/sign_up.html")
 
-        if Library.objects.filter(institute_email=institute_email).exists():
+        if Library.objects.filter(institute_email__iexact=institute_email).exists():
             messages.error(request, "A library with this email is already registered.")
             return render(request, "accounts/sign_up.html")
 
@@ -275,8 +449,7 @@ def register_library(request):
             messages.error(request, "Institution name is required for Institutional Libraries.")
             return render(request, "accounts/sign_up.html")
 
-        # ── Logo validation (optional) ────────────────────────────
-        logo_data = None
+        logo_b64 = None
         logo_mime = None
         if "library_logo" in request.FILES:
             logo_file = request.FILES["library_logo"]
@@ -286,66 +459,37 @@ def register_library(request):
             if logo_file.size > 2 * 1024 * 1024:
                 messages.error(request, "Logo file must be under 2 MB.")
                 return render(request, "accounts/sign_up.html")
-            logo_data = logo_file.read()
+            logo_b64 = base64.b64encode(logo_file.read()).decode("ascii")
             logo_mime = logo_file.content_type
 
-        name_parts = admin_full_name.split(maxsplit=1)
-        first_name = name_parts[0]
-        last_name  = name_parts[1] if len(name_parts) > 1 else ""
+        otp_rec, _ = issue_otp(
+            scope=OTPVerification.SCOPE_LIBRARY,
+            purpose=OTPVerification.PURPOSE_REGISTER,
+            identifier=institute_email,
+            recipient_email=institute_email,
+            context_label=library_name,
+        )
+        pending = {
+            "library_name": library_name,
+            "institute_name": institute_name,
+            "institute_type": institute_type,
+            "institute_email": institute_email,
+            "phone_number": phone_number,
+            "address": address,
+            "district": district,
+            "state": state,
+            "country": country,
+            "admin_full_name": admin_full_name,
+            "logo_b64": logo_b64,
+            "logo_mime": logo_mime,
+            "masked_email": mask_email(institute_email),
+            "otp_id": otp_rec.pk,
+        }
+        request.session[session_key] = pending
+        messages.success(request, f"A 6-digit verification OTP has been sent to {pending['masked_email']}.")
+        return render(request, "accounts/sign_up.html", {"pending": pending})
 
-        # ── Create user + library atomically ─────────────────────
-        try:
-            with transaction.atomic():
-                username = generate_username()
-                attempts = 0
-                while User.objects.filter(username=username).exists():
-                    username = generate_username()
-                    attempts += 1
-                    if attempts > 20:
-                        raise RuntimeError("Could not generate a unique username.")
-
-                user = User.objects.create_user(
-                    username=username,
-                    email=institute_email,
-                    password=password,
-                    first_name=first_name,
-                    last_name=last_name,
-                )
-
-                Library.objects.create(
-                    user=user,
-                    library_name=library_name,
-                    institute_name=institute_name,
-                    institute_type=institute_type,
-                    institute_email=institute_email,
-                    phone_number=phone_number or None,
-                    address=address,
-                    district=district,
-                    state=state,
-                    country=country,
-                    library_logo=logo_data,
-                    library_logo_mime=logo_mime,
-                )
-
-        except IntegrityError:
-            messages.error(request, "A library with this email is already registered.")
-            return render(request, "accounts/sign_up.html")
-        except Exception as e:
-            import traceback; traceback.print_exc()
-            messages.error(request, f"Registration failed: {e}")
-            return render(request, "accounts/sign_up.html")
-
-        # ── Email credentials to new admin ────────────────────────
-        _send_email("send_account_credentials", institute_email, password, username)
-
-        # ── WhatsApp credentials to new admin ─────────────────────
-        # if phone_number:
-        #     _send_whatsapp("send_account_credentials_whatsapp", phone_number, password, username)
-
-        messages.success(request, f"✅ Library registered! Your login username is: {username}")
-        return redirect("/authentication/sign_in/")
-
-    return render(request, "accounts/sign_up.html")
+    return render(request, "accounts/sign_up.html", {"pending": pending})
 
 
 # ==========================================================

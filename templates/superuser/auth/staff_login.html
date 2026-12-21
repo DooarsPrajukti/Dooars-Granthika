@@ -55,6 +55,13 @@
       color: var(--text-secondary);
       margin-bottom: 24px;
     }
+    .otp-input {
+      text-align: center;
+      letter-spacing: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 22px;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -69,8 +76,8 @@
       </div>
 
       <span class="staff-badge">Company Staff Portal</span>
-      <h1 class="auth-title">Staff Sign In</h1>
-      <p class="auth-sub">Sign in with your assigned Username, Employee ID, or Email. Access depends on permissions granted by the Superuser.</p>
+      <h1 class="auth-title">Staff OTP Sign In</h1>
+      <p class="auth-sub">Enter your Email ID or Staff / Employee ID to receive a 6-digit login OTP. Access depends on Superuser approval.</p>
 
       {% if messages %}
         {% for message in messages %}
@@ -81,32 +88,53 @@
         {% endfor %}
       {% endif %}
 
+      {% if pending %}
+      <div class="alert alert-info" style="margin-bottom:18px;">
+        <span class="alert-icon">✉</span>
+        <div class="alert-text">
+          OTP sent to <strong>{{ pending.masked_email }}</strong> for <code>{{ pending.display_identifier|default:pending.identifier }}</code>.
+        </div>
+      </div>
+
       <form method="post" action="{% url 'superuser:staff_login' %}">
         {% csrf_token %}
         {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="identifier">Employee ID / Username / Email <span class="required">*</span></label>
-          <input type="text" id="identifier" name="identifier" class="form-control" required autofocus placeholder="e.g. EMP-1A2B3C or DG12345678">
+          <label class="form-label" for="otp_code">Enter 6-Digit OTP <span class="required">*</span></label>
+          <input type="text" id="otp_code" name="otp_code" class="form-control otp-input" required autofocus maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="••••••">
         </div>
+
+        <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer; font-size:13px; margin-bottom:18px;">
+          <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
+          Keep me signed in for 7 days
+        </label>
+
+        <button type="submit" name="action" value="verify_otp" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
+          Verify OTP &amp; Sign In
+        </button>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change ID / Email</button>
+          <button type="submit" name="action" value="resend_otp" formnovalidate class="btn btn-secondary btn-sm">Resend OTP</button>
+        </div>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'superuser:staff_login' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="send_otp">
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="password">Password <span class="required">*</span></label>
-          <input type="password" id="password" name="password" class="form-control" required autocomplete="current-password" placeholder="Enter your password">
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; font-size:13px;">
-          <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer;">
-            <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
-            Keep me signed in
-          </label>
-          <a href="{% url 'accounts:forgetpassword' %}" style="font-size:12.5px;">Forgot password?</a>
+          <label class="form-label" for="identifier">Email ID or Employee / User ID <span class="required">*</span></label>
+          <input type="text" id="identifier" name="identifier" class="form-control" required autofocus placeholder="e.g. EMP-1A2B3C, DG12345678, or email">
         </div>
 
         <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
-          Sign In to Staff Portal
+          Send Staff Login OTP
         </button>
       </form>
+      {% endif %}
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:var(--text-secondary);">
         <a href="{% url 'home' %}" style="color:var(--text-muted);">← Back to Home</a>

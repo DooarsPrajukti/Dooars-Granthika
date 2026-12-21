@@ -6,9 +6,6 @@ from django.utils import timezone
 
 
 class ContactMessage(models.Model):
-
-
-class ContactMessage(models.Model):
     """Stores every contact form submission for admin review."""
 
     SUBJECT_CHOICES = [

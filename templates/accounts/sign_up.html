@@ -20,11 +20,11 @@
 
     <div class="header-section">
       <h2>Library Registration</h2>
-      <p class="subtitle">Register your library and start managing efficiently</p>
+      <p class="subtitle">Register your library and verify via Email OTP (no password needed)</p>
     </div>
 
     {% if messages %}
-      <div id="status-msg" class="status">
+      <div id="status-msg" class="status {% for message in messages %}{{ message.tags }}{% endfor %}">
         {% for message in messages %}
           {{ message }}
         {% endfor %}
@@ -33,8 +33,47 @@
       <div id="status-msg" class="status"></div>
     {% endif %}
 
+    {% if pending %}
+    <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:14px 16px; border-radius:12px; font-size:13.5px; margin-bottom:20px;">
+      We sent a 6-digit verification OTP to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.library_name }}</strong>.
+    </div>
+
+    <form method="post" id="otpVerifyRegistrationForm" novalidate>
+      {% csrf_token %}
+      <div class="form-section">
+        <div class="section-title">🔐 Email OTP Verification</div>
+        <div class="form-group">
+          <div class="input-wrapper">
+            <div class="input-icon">🔢</div>
+            <input
+              type="text"
+              id="otp_code"
+              name="otp_code"
+              placeholder="Enter 6-digit OTP"
+              maxlength="6"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              autofocus
+              required
+              style="letter-spacing:6px; font-weight:700; text-align:center;"
+            />
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" name="action" value="verify_otp" class="btn-register" id="verifyRegOtpBtn">
+        <span class="btn-text">Verify OTP &amp; Create Library Account</span>
+      </button>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; gap:10px;">
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Edit Registration Details</button>
+        <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:13px; font-weight:600; padding:7px 14px; border-radius:8px; cursor:pointer;">Resend OTP</button>
+      </div>
+    </form>
+    {% else %}
     <form method="post" id="registrationForm" novalidate enctype="multipart/form-data">
       {% csrf_token %}
+      <input type="hidden" name="action" value="send_otp" />
 
       <!-- Library Information Section -->
       <div class="form-section">
@@ -208,38 +247,14 @@
                 type="text"
                 id="adminFullName"
                 name="admin_full_name"
-                placeholder="Full Name"
+                placeholder="Administrator Full Name"
               />
             </div>
             <div class="error-message">Full name is required</div>
           </div>
 
-          <div class="form-group" id="adminPassword-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🔒</div>
-              <input
-                type="password"
-                id="adminPassword"
-                name="admin_password"
-                placeholder="Password"
-                autocomplete="new-password"
-              />
-            </div>
-            <div class="error-message">Password must be at least 8 characters</div>
-          </div>
-
-          <div class="form-group" id="adminConfirmPassword-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🔐</div>
-              <input
-                type="password"
-                id="adminConfirmPassword"
-                name="admin_confirm_password"
-                placeholder="Confirm Password"
-                autocomplete="new-password"
-              />
-            </div>
-            <div class="error-message">Passwords do not match</div>
+          <div class="form-group" style="display:flex; align-items:center; padding:10px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; font-size:13px; color:#1e40af;">
+            🔐 Passwordless Email OTP verification will be sent to your Official Email.
           </div>
 
         </div>
@@ -272,7 +287,7 @@
 
       <button type="submit" class="btn-register" id="registerBtn">
         <div class="loading-spinner"></div>
-        <span class="btn-text">Create Library Account</span>
+        <span class="btn-text">Send Verification OTP</span>
       </button>
 
       <h6 class='signup-text'>Already have an account?
@@ -280,6 +295,7 @@
       </h6>
 
     </form>
+    {% endif %}
   </div>
 </div>
 

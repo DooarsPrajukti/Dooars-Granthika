@@ -22,45 +22,22 @@ function showMessage(message, type = "success") {
 // ===========================
 async function login() {
   const usernameInput = document.getElementById("username");
-  const passwordInput = document.getElementById("password");
-  const savePasswordCheckbox = document.getElementById("savePassword");
   const loginBtn = document.getElementById("loginBtn");
   const btnText = loginBtn?.querySelector(".btn-text");
   const spinner = loginBtn?.querySelector(".loading-spinner");
 
-  const username = usernameInput.value.trim();
-  const password = passwordInput.value.trim();
-  const savePassword = savePasswordCheckbox?.checked ?? false;
+  const username = usernameInput ? usernameInput.value.trim() : "";
 
-  if (!username || !password) {
-    showMessage("⚠️ Please enter User ID and Password!", "warning");
+  if (!username) {
+    showMessage("⚠️ Please enter your Email ID or Institutional ID!", "warning");
     return;
   }
 
-  if (btnText) btnText.textContent = "Logging in...";
+  if (btnText) btnText.textContent = "Sending OTP...";
   if (spinner) spinner.style.display = "inline-block";
   if (loginBtn) loginBtn.disabled = true;
 
-  try {
-    if (window.pywebview?.api?.login) {
-      const response = await window.pywebview.api.login(username, password, savePassword);
-      if (response === true) {
-        showMessage("✅ Login Successful!", "success");
-      } else {
-        showMessage("❌ Login Failed: " + response, "error");
-      }
-    } else {
-      // Django fallback — submit form normally
-      document.getElementById("loginForm")?.submit();
-    }
-  } catch (error) {
-    console.error("Login error:", error);
-    showMessage("❌ Login Error: " + error.message, "error");
-  } finally {
-    if (btnText) btnText.textContent = "Sign In";
-    if (spinner) spinner.style.display = "none";
-    if (loginBtn) loginBtn.disabled = false;
-  }
+  document.getElementById("loginForm")?.submit();
 }
 
 // ===========================

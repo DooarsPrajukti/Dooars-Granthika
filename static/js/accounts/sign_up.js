@@ -136,9 +136,8 @@ function validateForm() {
   const main        = FIELD_IDS.every(id => validateField(id));
   const instName    = validateInstituteName();
   const name        = validateAdminFullName();
-  const pw          = validatePasswords();
   const declaration = validateDeclaration();
-  return main && instName && name && pw && declaration;
+  return main && instName && name && declaration;
 }
 
 // ===========================
@@ -150,7 +149,7 @@ function resetButton() {
   if (!btn) return;
   btn.disabled = false;
   btn.classList.remove("loading");
-  if (btnText) btnText.textContent = "Create Library Account";
+  if (btnText) btnText.textContent = "Send Verification OTP";
 }
 
 // ===========================
@@ -288,7 +287,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const btnText = btn?.querySelector(".btn-text");
       if (btn)     btn.disabled = true;
       if (btn)     btn.classList.add("loading");
-      if (btnText) btnText.textContent = "Registering...";
+      if (btnText) btnText.textContent = "Sending OTP...";
 
       // Native Django POST
       this.submit();

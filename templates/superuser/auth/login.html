@@ -53,6 +53,13 @@
       color: var(--text-secondary);
       margin-bottom: 24px;
     }
+    .otp-input {
+      text-align: center;
+      letter-spacing: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 22px;
+      font-weight: 700;
+    }
     .auth-links {
       margin-top: 22px;
       padding-top: 18px;
@@ -79,12 +86,12 @@
         <img src="{% static 'assets/img/logo2.png' %}" alt="Dooars Granthika">
         <div>
           <div style="font-family:'Syne',sans-serif; font-weight:700; font-size:16px; color:var(--text-primary);">Dooars Granthika</div>
-          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Platform Administration</div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Email OTP Authentication</div>
         </div>
       </div>
 
       <h1 class="auth-title">Dooars-Granthika Login</h1>
-      <p class="auth-sub">Sign in to manage libraries, subscriptions, and staff access.</p>
+      <p class="auth-sub">Sign in using your Email ID or User ID with a 6-digit Email OTP.</p>
 
       {% if messages %}
         {% for message in messages %}
@@ -95,32 +102,53 @@
         {% endfor %}
       {% endif %}
 
+      {% if pending %}
+      <div class="alert alert-info" style="margin-bottom:18px;">
+        <span class="alert-icon">✉</span>
+        <div class="alert-text">
+          OTP sent to <strong>{{ pending.masked_email }}</strong> for <code>{{ pending.display_identifier|default:pending.identifier }}</code>.
+        </div>
+      </div>
+
       <form method="post" action="{% url 'superuser:login' %}">
         {% csrf_token %}
         {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="username">Username or Email <span class="required">*</span></label>
-          <input type="text" id="username" name="username" class="form-control" required autofocus autocomplete="username" placeholder="Enter username or email">
+          <label class="form-label" for="otp_code">Enter 6-Digit OTP <span class="required">*</span></label>
+          <input type="text" id="otp_code" name="otp_code" class="form-control otp-input" required autofocus maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="••••••">
         </div>
+
+        <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer; font-size:13px; margin-bottom:18px;">
+          <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
+          Keep me signed in for 7 days
+        </label>
+
+        <button type="submit" name="action" value="verify_otp" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
+          Verify OTP &amp; Login
+        </button>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change ID / Email</button>
+          <button type="submit" name="action" value="resend_otp" formnovalidate class="btn btn-secondary btn-sm">Resend OTP</button>
+        </div>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'superuser:login' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="send_otp">
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="password">Password <span class="required">*</span></label>
-          <input type="password" id="password" name="password" class="form-control" required autocomplete="current-password" placeholder="Enter password">
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; font-size:13px;">
-          <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); cursor:pointer;">
-            <input type="checkbox" name="remember_me" style="accent-color:var(--accent);">
-            Remember me
-          </label>
-          <a href="{% url 'accounts:forgetpassword' %}" style="font-size:12.5px;">Forgot password?</a>
+          <label class="form-label" for="username">Email ID or User ID <span class="required">*</span></label>
+          <input type="text" id="username" name="username" class="form-control" required autofocus autocomplete="username" placeholder="Enter your Email ID or User ID">
         </div>
 
         <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">
-          Dooars-Granthika Login
+          Send Login OTP
         </button>
       </form>
+      {% endif %}
 
       <div class="auth-links">
         {% if not has_superuser %}
