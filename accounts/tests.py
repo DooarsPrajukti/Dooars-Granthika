@@ -446,3 +446,35 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             data={"title": "Bad URL", "material_type": "link", "external_url": "ftp://example.com/a"},
         )
         self.assertFalse(bad_url_form.is_valid())
+
+        # 6. member_edit with None academic FKs & general area_type MUST render 200 (no VariableDoesNotExist)
+        self.assertEqual(self.client.get(reverse("members:member_edit", args=[m.pk])).status_code, 200)
+        pub_u = User.objects.create_user(username="sec_pub", password=None)
+        pub_lib = Library.objects.create(
+            user=pub_u, library_name="Sec Pub", institute_name="Sec Pub",
+            institute_type="government_rural", institute_email="secpub@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        pub_lib.rules.is_setup_complete = True
+        pub_lib.rules.save()
+        gm = Member.objects.create(
+            owner=pub_u, role="general", member_id="GEN-EDIT-1",
+            first_name="Rina", last_name="Sen", email="genedit@example.com",
+            phone="9876500010", date_of_birth=date(1992, 5, 5), gender="F",
+            academic_notes="[Rural] Note",
+        )
+        self.client.force_login(pub_u)
+        self.assertEqual(self.client.get(reverse("members:member_edit", args=[gm.pk])).status_code, 200)
+
+        # 7. finance audit_log & receipt with fine=None (orphaned snapshot) MUST render 200
+        from finance.models import Payment
+        pay = Payment.objects.create(
+            library=lib, fine=None, amount=Decimal("25.00"),
+            method="cash", status=Payment.STATUS_SUCCESS,
+            receipt_number="RCT-ORPHAN-1", member_name="Test Orphan",
+            member_id_snapshot="SEC-STU-1", book_title="Sec Book",
+            transaction_id_snapshot="TXN-1", fine_id_snapshot="FN-1",
+        )
+        self.client.force_login(admin_user)
+        self.assertEqual(self.client.get(reverse("finance:audit_log")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("finance:payment_receipt", args=[pay.pk])).status_code, 200)

@@ -63,7 +63,7 @@
             <td><span class="fin-mono">{{ fine.fine_id }}</span></td>
             <td>
               <div style="font-size:13px;font-weight:500;color:var(--fin-ink-soft);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                {{ fine.book_title|default:fine.transaction.book.title|default:"—" }}
+                {% if fine.book_title %}{{ fine.book_title }}{% else %}{{ fine.transaction.book.title|default:"—" }}{% endif %}
               </div>
             </td>
             <td>

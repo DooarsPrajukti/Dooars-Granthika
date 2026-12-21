@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sign In — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
-  <link rel="stylesheet" href="{% static 'css/accounts/sign_in.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/accounts/sign_in.css' %}?v=20261221b" />
 </head>
 <body>
 <div class="auth-wrapper">
@@ -81,7 +81,7 @@
 
     {% if pending %}
     <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:16px;">
-      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.display_identifier|default:pending.identifier }}</strong>.
+      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{% if pending.display_identifier %}{{ pending.display_identifier }}{% else %}{{ pending.identifier|default:'' }}{% endif %}</strong>.
     </div>
 
     <form method="post" id="otpVerifyForm" novalidate>
@@ -155,6 +155,6 @@
   </div><!-- /login-container -->
 
 </div><!-- /auth-wrapper -->
-<script src="{% static 'js/accounts/sign_in.js' %}"></script>
+<script src="{% static 'js/accounts/sign_in.js' %}?v=20261221b"></script>
 </body>
 </html>

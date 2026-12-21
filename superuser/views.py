@@ -133,6 +133,19 @@ def _get_member_model():
 #  Access control
 # ─────────────────────────────────────────────
 
+def _generate_unique_employee_id(user_model=None):
+    """Return a unique auto-generated Employee ID (EMP-XXXXXX), or None if exhausted."""
+    User = user_model or get_user_model()
+    for _ in range(20):
+        candidate = StaffMember._generate_employee_id()
+        if (
+            not StaffMember.objects.filter(employee_id__iexact=candidate).exists()
+            and not User.objects.filter(username__iexact=candidate).exists()
+        ):
+            return candidate
+    return None
+
+
 def _is_superuser_or_staff(user):
     if not user.is_authenticated or not user.is_active:
         return False
@@ -618,7 +631,6 @@ def superuser_register(request):
 
         # Step 1: Validate registration fields and send OTP
         founder_title = request.POST.get('founder_title', 'CEO & Founder').strip() or 'CEO & Founder'
-        username = (request.POST.get('employee_id') or request.POST.get('username') or '').strip()
         email = request.POST.get('email', '').strip().lower()
         submitted_key = request.POST.get('registration_key', '').strip()
 
@@ -648,14 +660,9 @@ def superuser_register(request):
             messages.error(request, f'An account with email "{email}" already exists.')
             return render(request, 'superuser/auth/register.html', ctx)
 
+        username = _generate_unique_employee_id(User)
         if not username:
-            for _ in range(12):
-                cand = StaffMember._generate_employee_id()
-                if not User.objects.filter(username__iexact=cand).exists():
-                    username = cand
-                    break
-        elif User.objects.filter(username__iexact=username).exists() or StaffMember.objects.filter(employee_id__iexact=username).exists():
-            messages.error(request, f'Employee ID "{username}" is already taken.')
+            messages.error(request, 'Unable to generate a unique Employee ID right now. Please try again.')
             return render(request, 'superuser/auth/register.html', ctx)
 
         ok_rl, err_rl = check_otp_send_rate_limit(
@@ -2332,8 +2339,7 @@ def staff_add(request):
             messages.error(request, str(e))
             return redirect('superuser:staff_add')
 
-        # ── Collect form fields (Company staff use Employee ID, not User ID) ──
-        employee_id = request.POST.get('employee_id', '').strip().upper()
+        # ── Collect form fields (Employee ID is always auto-generated) ──
         email       = request.POST.get('email', '').strip()
         first_name  = request.POST.get('first_name', '').strip()
         last_name   = request.POST.get('last_name', '').strip()
@@ -2343,25 +2349,8 @@ def staff_add(request):
             messages.error(request, media_err)
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
-        # ── Auto-generate Employee ID if left blank ───────────────
-        User = get_user_model()
-        if not employee_id:
-            for _ in range(12):
-                candidate = StaffMember._generate_employee_id()
-                if (
-                    not StaffMember.objects.filter(employee_id__iexact=candidate).exists()
-                    and not User.objects.filter(username__iexact=candidate).exists()
-                ):
-                    employee_id = candidate
-                    break
-            else:
-                messages.error(request, 'Could not generate a unique Employee ID. Please enter one manually.')
-                return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
-
-        # ── Passwordless OTP auth — no password needed ─────────────
-        password = None
-
         # ── Basic validation ──────────────────────────────────────
+        User = get_user_model()
         if not email:
             messages.error(request, 'Email address is required.')
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
@@ -2370,16 +2359,17 @@ def staff_add(request):
             messages.error(request, f'"{email}" is not a valid email address.')
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
-        if (
-            StaffMember.objects.filter(employee_id__iexact=employee_id).exists()
-            or User.objects.filter(username__iexact=employee_id).exists()
-        ):
-            messages.error(request, f'Employee ID "{employee_id}" is already in use.')
-            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
-
         if User.objects.filter(email__iexact=email).exists():
             messages.error(request, f'A user with email "{email}" already exists.')
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
+
+        employee_id = _generate_unique_employee_id(User)
+        if not employee_id:
+            messages.error(request, 'Could not generate a unique Employee ID right now. Please try again.')
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
+
+        # ── Passwordless OTP auth — no password needed ─────────────
+        password = None
 
         with dj_tx.atomic():
             if request.user.is_superuser:

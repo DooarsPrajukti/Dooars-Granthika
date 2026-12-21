@@ -141,7 +141,7 @@
             <td>
               <div class="fin-member">
                 <div class="fin-member__avatar">
-                  {{ p.member_name|default:p.fine.transaction.member.first_name|first|upper }}
+                  {% if p.member_name %}{{ p.member_name|first|upper }}{% elif p.fine and p.fine.transaction and p.fine.transaction.member %}{{ p.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
                 </div>
                 <div>
                   <div class="fin-member__name">

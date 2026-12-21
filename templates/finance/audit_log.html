@@ -162,7 +162,7 @@
             <td>
               <div class="al-member">
                 <div class="al-member__avatar">
-                  {{ payment.member_name|first|upper|default:payment.fine.transaction.member.first_name|first|upper|default:"?" }}
+                  {% if payment.member_name %}{{ payment.member_name|first|upper }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}{{ payment.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
                 </div>
                 <div>
                   <div class="al-member__name">
@@ -174,15 +174,15 @@
                       —
                     {% endif %}
                   </div>
-                  <div class="al-member__id">{{ payment.member_id_snapshot|default:payment.fine.transaction.member.member_id|default:"—" }}</div>
+                  <div class="al-member__id">{% if payment.member_id_snapshot %}{{ payment.member_id_snapshot }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}{{ payment.fine.transaction.member.member_id|default:"—" }}{% else %}—{% endif %}</div>
                 </div>
               </div>
             </td>
             <td>
-              <div class="al-book-title" title="{{ payment.book_title|default:payment.fine.transaction.book.title|default:'' }}">
-                {{ payment.book_title|default:payment.fine.transaction.book.title|default:"—" }}
+              <div class="al-book-title" title="{% if payment.book_title %}{{ payment.book_title }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.book %}{{ payment.fine.transaction.book.title|default:'' }}{% endif %}">
+                {% if payment.book_title %}{{ payment.book_title }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.book %}{{ payment.fine.transaction.book.title|default:"—" }}{% else %}—{% endif %}
               </div>
-              <div class="al-txn-id">{{ payment.transaction_id_snapshot|default:payment.fine.transaction.transaction_id|default:"—" }}</div>
+              <div class="al-txn-id">{% if payment.transaction_id_snapshot %}{{ payment.transaction_id_snapshot }}{% elif payment.fine and payment.fine.transaction %}{{ payment.fine.transaction.transaction_id|default:"—" }}{% else %}—{% endif %}</div>
             </td>
             <td>
               {% if payment.method == 'online' %}

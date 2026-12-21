@@ -205,7 +205,7 @@
               <option value="">— Select existing department —</option>
               {% for dept in departments %}
               <option value="{{ dept.id }}"
-                      {% if form.department.value|default:member.department.id|stringformat:"s" == dept.id|stringformat:"s" %}selected{% endif %}>
+                      {% if form.department.value|default:member.department_id|default:''|stringformat:"s" == dept.id|stringformat:"s" %}selected{% endif %}>
                 {{ dept.name }}
               </option>
               {% endfor %}
@@ -236,7 +236,7 @@
               <option value="">— Select existing course —</option>
               {% for course in courses %}
               <option value="{{ course.id }}"
-                      {% if form.course.value|default:member.course.id|stringformat:"s" == course.id|stringformat:"s" %}selected{% endif %}>
+                      {% if form.course.value|default:member.course_id|default:''|stringformat:"s" == course.id|stringformat:"s" %}selected{% endif %}>
                 {{ course.name }}
               </option>
               {% endfor %}
@@ -265,7 +265,7 @@
               <option value="">— Select existing year —</option>
               {% for yr in academic_years %}
               <option value="{{ yr.id }}"
-                      {% if form.year.value|default:member.year.id|stringformat:"s" == yr.id|stringformat:"s" %}selected{% endif %}>
+                      {% if form.year.value|default:member.year_id|default:''|stringformat:"s" == yr.id|stringformat:"s" %}selected{% endif %}>
                 {{ yr.name }}
               </option>
               {% endfor %}
@@ -294,7 +294,7 @@
               <option value="">— Select existing semester —</option>
               {% for sem in semesters %}
               <option value="{{ sem.id }}"
-                      {% if form.semester.value|default:member.semester.id|stringformat:"s" == sem.id|stringformat:"s" %}selected{% endif %}>
+                      {% if form.semester.value|default:member.semester_id|default:''|stringformat:"s" == sem.id|stringformat:"s" %}selected{% endif %}>
                 {{ sem.name }}
               </option>
               {% endfor %}
@@ -326,10 +326,10 @@
             The form.__init__ parses it back out into self.fields["area_type"].initial.
             On a validation re-render, request.POST.area_type will be set.
           {% endcomment %}
-          <option value="urban"      {% if form.area_type.value|default:request.POST.area_type == 'urban'      %}selected{% endif %}>Urban</option>
-          <option value="rural"      {% if form.area_type.value|default:request.POST.area_type == 'rural'      %}selected{% endif %}>Rural</option>
-          <option value="peri_urban" {% if form.area_type.value|default:request.POST.area_type == 'peri_urban' %}selected{% endif %}>Peri-Urban</option>
-          <option value="other"      {% if form.area_type.value|default:request.POST.area_type == 'other'      %}selected{% endif %}>Other</option>
+          <option value="urban"      {% if form.area_type.value == 'urban'      or request.POST.area_type == 'urban'      %}selected{% endif %}>Urban</option>
+          <option value="rural"      {% if form.area_type.value == 'rural'      or request.POST.area_type == 'rural'      %}selected{% endif %}>Rural</option>
+          <option value="peri_urban" {% if form.area_type.value == 'peri_urban' or request.POST.area_type == 'peri_urban' %}selected{% endif %}>Peri-Urban</option>
+          <option value="other"      {% if form.area_type.value == 'other'      or request.POST.area_type == 'other'      %}selected{% endif %}>Other</option>
         </select>
         <small class="form-hint">Rural / Urban classification for community members.</small>
       </div>

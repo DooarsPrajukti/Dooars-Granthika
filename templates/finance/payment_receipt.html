@@ -115,16 +115,19 @@
               {{ payment.member_name|first|upper|default:"?" }}
             </span>
           {% else %}
-            {{ payment.member_name|first|upper|default:payment.fine.transaction.member.first_name|first|upper|default:"?" }}
+            {% if payment.member_name %}{{ payment.member_name|first|upper }}{% else %}{{ payment.fine.transaction.member.first_name|first|upper|default:"?" }}{% endif %}
           {% endif %}
         </div>
         <div>
           <div class="pr-member-name">
-            {{ payment.member_name|default:payment.fine.transaction.member.first_name }}
-            {% if not payment.member_name %}{{ payment.fine.transaction.member.last_name }}{% endif %}
+            {% if payment.member_name %}
+              {{ payment.member_name }}
+            {% else %}
+              {{ payment.fine.transaction.member.first_name|default:"" }} {{ payment.fine.transaction.member.last_name|default:"" }}
+            {% endif %}
           </div>
           <div class="pr-member-id">
-            {{ payment.member_id_snapshot|default:payment.fine.transaction.member.member_id|default:"—" }}
+            {% if payment.member_id_snapshot %}{{ payment.member_id_snapshot }}{% else %}{{ payment.fine.transaction.member.member_id|default:"—" }}{% endif %}
           </div>
         </div>
       </div>
@@ -136,34 +139,34 @@
         <div class="pr-row">
           <span class="pr-row__label">Book</span>
           <span class="pr-row__value">
-            {{ payment.book_title|default:payment.fine.transaction.book.title|default:"—" }}
+            {% if payment.book_title %}{{ payment.book_title }}{% else %}{{ payment.fine.transaction.book.title|default:"—" }}{% endif %}
           </span>
         </div>
         <div class="pr-row">
           <span class="pr-row__label">Transaction ID</span>
           <span class="pr-row__value pr-row__value--mono">
-            {{ payment.transaction_id_snapshot|default:payment.fine.transaction.transaction_id|default:"—" }}
+            {% if payment.transaction_id_snapshot %}{{ payment.transaction_id_snapshot }}{% else %}{{ payment.fine.transaction.transaction_id|default:"—" }}{% endif %}
           </span>
         </div>
         <div class="pr-row">
           <span class="pr-row__label">Fine ID</span>
           <span class="pr-row__value pr-row__value--mono">
-            {{ payment.fine_id_snapshot|default:payment.fine.fine_id|default:"—" }}
+            {% if payment.fine_id_snapshot %}{{ payment.fine_id_snapshot }}{% else %}{{ payment.fine.fine_id|default:"—" }}{% endif %}
           </span>
         </div>
-        {% if payment.fine.transaction.issue_date %}
+        {% if payment.fine.issue_date_snapshot or payment.fine.transaction.issue_date %}
         <div class="pr-row">
           <span class="pr-row__label">Issue Date</span>
           <span class="pr-row__value">
-            {{ payment.fine.issue_date_snapshot|default:payment.fine.transaction.issue_date|date:"d M Y" }}
+            {% if payment.fine.issue_date_snapshot %}{{ payment.fine.issue_date_snapshot|date:"d M Y" }}{% else %}{{ payment.fine.transaction.issue_date|date:"d M Y" }}{% endif %}
           </span>
         </div>
         {% endif %}
-        {% if payment.fine.transaction.due_date %}
+        {% if payment.fine.due_date_snapshot or payment.fine.transaction.due_date %}
         <div class="pr-row">
           <span class="pr-row__label">Due Date</span>
           <span class="pr-row__value">
-            {{ payment.fine.due_date_snapshot|default:payment.fine.transaction.due_date|date:"d M Y" }}
+            {% if payment.fine.due_date_snapshot %}{{ payment.fine.due_date_snapshot|date:"d M Y" }}{% else %}{{ payment.fine.transaction.due_date|date:"d M Y" }}{% endif %}
           </span>
         </div>
         {% endif %}
@@ -238,7 +241,7 @@
           <div class="pr-fine-item__left">
             <span class="pr-fine-item__type">{{ f.get_fine_type_display }}</span>
             <span class="pr-fine-item__book">
-              {{ f.book_title|default:f.transaction.book.title|truncatechars:40 }}
+              {% if f.book_title %}{{ f.book_title|truncatechars:40 }}{% else %}{{ f.transaction.book.title|default:"—"|truncatechars:40 }}{% endif %}
             </span>
           </div>
           <span class="pr-fine-item__amt">₹{{ f.amount }}</span>

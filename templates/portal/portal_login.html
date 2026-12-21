@@ -22,7 +22,7 @@
 
     {% if pending %}
     <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 12px; border-radius:10px; font-size:13px; margin-bottom:14px;">
-      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.display_identifier|default:pending.email }}</strong>.
+      OTP sent to <strong>{{ pending.masked_email }}</strong> for <strong>{% if pending.display_identifier %}{{ pending.display_identifier }}{% else %}{{ pending.email|default:'' }}{% endif %}</strong>.
     </div>
 
     <form method="post">

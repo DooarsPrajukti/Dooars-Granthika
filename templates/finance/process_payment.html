@@ -125,7 +125,7 @@
             </div>
             <div class="pp-detail-item">
               <span class="pp-detail-label">Book</span>
-              <span class="pp-detail-value">{{ fine.book_title|default:fine.transaction.book.title|default:"—" }}</span>
+              <span class="pp-detail-value">{% if fine.book_title %}{{ fine.book_title }}{% else %}{{ fine.transaction.book.title|default:"—" }}{% endif %}</span>
             </div>
             <div class="pp-detail-item">
               <span class="pp-detail-label">Transaction ID</span>

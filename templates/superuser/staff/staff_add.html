@@ -32,8 +32,10 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Employee ID <span style="color:var(--text-muted); font-weight:400;">(auto-generated if blank)</span></label>
-            <input type="text" name="employee_id" class="form-control" value="{{ post.employee_id|default:'' }}" placeholder="e.g. EMP-1A2B3C — leave blank to auto-generate">
+            <label class="form-label">Employee ID</label>
+            <div class="form-control" style="background:var(--bg-raised); color:var(--text-secondary); display:flex; align-items:center;">
+              🆔 Auto-generated on save (EMP-XXXXXX)
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Email <span class="required">*</span></label>

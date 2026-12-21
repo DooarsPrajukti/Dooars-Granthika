@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Library Registration — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
-  <link rel="stylesheet" href="{% static 'css/accounts/sign_up.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/accounts/sign_up.css' %}?v=20261221b" />
 </head>
 <body>
 
@@ -340,6 +340,8 @@
         </div>
       </div>
 
+      <div id="submit-error-hint" class="status error" style="display:none; margin-top:12px;"></div>
+
       <button type="submit" class="btn-register" id="registerBtn">
         <div class="loading-spinner"></div>
         <span class="btn-text">Send Verification OTP</span>
@@ -354,7 +356,7 @@
   </div>
 </div>
 
-<script src="{% static 'js/accounts/location_cascade.js' %}"></script>
-<script src="{% static 'js/accounts/sign_up.js' %}"></script>
+<script src="{% static 'js/accounts/location_cascade.js' %}?v=20261221b"></script>
+<script src="{% static 'js/accounts/sign_up.js' %}?v=20261221b"></script>
 </body>
 </html>

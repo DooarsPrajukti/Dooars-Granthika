@@ -501,8 +501,8 @@ def register_library(request):
 
         # Step 1: Validate registration fields and send Email OTP
         p = request.POST
-        library_name    = p.get("library_name",    "").strip()
-        institute_name  = p.get("institute_name",  "").strip()
+        library_name    = " ".join(p.get("library_name", "").split())
+        institute_name  = " ".join(p.get("institute_name", "").split())
         institute_type  = p.get("institute_type",  "").strip()
         institute_email = p.get("institute_email", "").strip().lower()
         phone_number    = p.get("phone_number",    "").strip()

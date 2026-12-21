@@ -93,7 +93,7 @@
       <div class="alert alert-info" style="margin-bottom:18px;">
         <span class="alert-icon">✉</span>
         <div class="alert-text">
-          OTP sent to <strong>{{ pending.masked_email }}</strong> for <code>{{ pending.display_identifier|default:pending.identifier }}</code>.
+          OTP sent to <strong>{{ pending.masked_email }}</strong> for <code>{% if pending.display_identifier %}{{ pending.display_identifier }}{% else %}{{ pending.identifier|default:'' }}{% endif %}</code>.
         </div>
       </div>
 

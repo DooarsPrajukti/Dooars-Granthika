@@ -4,12 +4,26 @@
  */
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const phoneRegex  = /^[+\d][\d\s\-().]{6,19}$/;
+const phoneRegex = /^[+\d][\d\s\-().]{6,19}$/;
 
 const FIELD_IDS = [
   "libraryName", "instituteType", "instituteEmail",
-  "phoneNumber", "address", "district", "state", "country"
+  "phoneNumber", "address", "country", "state", "district"
 ];
+
+const FIELD_LABELS = {
+  libraryName: "Library Name",
+  instituteType: "Library Type",
+  instituteName: "Institution Name",
+  instituteEmail: "Official Email",
+  phoneNumber: "Phone Number",
+  address: "Address",
+  country: "Country",
+  state: "State",
+  district: "District",
+  adminFullName: "Administrator Full Name",
+  declaration: "Required Declarations (Terms, Privacy Policy, Institutional Authority)"
+};
 
 // instituteName validated separately (conditional on instituteType)
 const OPTIONAL_FIELDS = ["phoneNumber"];
@@ -17,15 +31,31 @@ const OPTIONAL_FIELDS = ["phoneNumber"];
 // ===========================
 // Message Display
 // ===========================
-function showMessage(message, type = "success") {
+function showMessage(message, type = "success", autoHide = true) {
   const msgBox = document.getElementById("status-msg");
   if (!msgBox) return;
   msgBox.textContent = message;
   msgBox.className = `status ${type}`;
-  setTimeout(() => {
-    msgBox.textContent = "";
-    msgBox.className = "status";
-  }, type === "success" ? 8000 : 5000);
+  if (autoHide) {
+    setTimeout(() => {
+      if (msgBox.textContent === message) {
+        msgBox.textContent = "";
+        msgBox.className = "status";
+      }
+    }, type === "success" ? 8000 : 6000);
+  }
+}
+
+function setSubmitErrorHint(message) {
+  const hint = document.getElementById("submit-error-hint");
+  if (!hint) return;
+  if (!message) {
+    hint.textContent = "";
+    hint.style.display = "none";
+  } else {
+    hint.textContent = message;
+    hint.style.display = "block";
+  }
 }
 
 // ===========================
@@ -36,7 +66,7 @@ function validateField(fieldId) {
   const group = document.getElementById(fieldId + "-group");
   if (!field || !group) return true;
 
-  const value      = field.value.trim();
+  const value      = (field.value || "").trim();
   const isOptional = OPTIONAL_FIELDS.includes(fieldId);
   let   isValid    = true;
 
@@ -60,37 +90,6 @@ function validateField(fieldId) {
 }
 
 // ===========================
-// Password Validation
-// ===========================
-function validatePasswords() {
-  const pw   = document.getElementById("adminPassword");
-  const cpw  = document.getElementById("adminConfirmPassword");
-  const pwG  = document.getElementById("adminPassword-group");
-  const cpwG = document.getElementById("adminConfirmPassword-group");
-  let valid  = true;
-
-  if (!pw?.value || pw.value.length < 8) {
-    pwG?.classList.add("error");
-    pwG?.classList.remove("success");
-    valid = false;
-  } else {
-    pwG?.classList.remove("error");
-    pwG?.classList.add("success");
-  }
-
-  if (!cpw?.value || cpw.value !== pw?.value) {
-    cpwG?.classList.add("error");
-    cpwG?.classList.remove("success");
-    valid = false;
-  } else {
-    cpwG?.classList.remove("error");
-    cpwG?.classList.add("success");
-  }
-
-  return valid;
-}
-
-// ===========================
 // Admin Name Validation
 // ===========================
 function validateAdminFullName() {
@@ -105,13 +104,13 @@ function validateAdminFullName() {
 
 // ===========================
 // Institution Name Validation
-// (only when type === Institution)
+// (required for academic / institutional types)
 // ===========================
 function validateInstituteName() {
   const group = document.getElementById("instituteName-group");
   if (!group || group.style.display === "none") return true;
   const field   = document.getElementById("instituteName");
-  const isValid = field?.value.trim().length > 0;
+  const isValid = (field?.value || "").trim().length > 0;
   group.classList.toggle("error",   !isValid);
   group.classList.toggle("success",  isValid);
   return isValid;
@@ -139,14 +138,27 @@ function validateDeclaration() {
 }
 
 // ===========================
-// Full Form Validation
+// Full Form Validation (evaluates every field without short-circuiting)
 // ===========================
 function validateForm() {
-  const main        = FIELD_IDS.every(id => validateField(id));
-  const instName    = validateInstituteName();
-  const name        = validateAdminFullName();
-  const declaration = validateDeclaration();
-  return main && instName && name && declaration;
+  const invalidLabels = [];
+
+  FIELD_IDS.forEach(id => {
+    if (!validateField(id)) {
+      invalidLabels.push(FIELD_LABELS[id] || id);
+    }
+  });
+  if (!validateInstituteName()) {
+    invalidLabels.push(FIELD_LABELS.instituteName);
+  }
+  if (!validateAdminFullName()) {
+    invalidLabels.push(FIELD_LABELS.adminFullName);
+  }
+  if (!validateDeclaration()) {
+    invalidLabels.push(FIELD_LABELS.declaration);
+  }
+
+  return invalidLabels;
 }
 
 // ===========================
@@ -165,7 +177,7 @@ function resetButton() {
 // Init
 // ===========================
 document.addEventListener("DOMContentLoaded", function () {
-  console.log("sign_up.js loaded");
+  resetButton();
 
   // ── Logo upload: live preview + validation ────────────────────
   const logoInput    = document.getElementById("libraryLogo");
@@ -184,7 +196,6 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    // Validate type
     if (!["image/jpeg", "image/png"].includes(file.type)) {
       logoError.classList.add("visible");
       this.value = "";
@@ -193,7 +204,6 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    // Validate size (2 MB)
     if (file.size > 2 * 1024 * 1024) {
       logoError.classList.add("visible");
       this.value = "";
@@ -202,7 +212,6 @@ document.addEventListener("DOMContentLoaded", function () {
       return;
     }
 
-    // Show preview
     logoFileName.textContent = file.name;
     logoWrap.classList.add("has-upload");
     const reader = new FileReader();
@@ -216,42 +225,40 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!field) return;
     field.addEventListener("blur", () => validateField(fieldId));
     field.addEventListener("change", () => {
-      if (field.value.trim()) validateField(fieldId);
+      const group = document.getElementById(fieldId + "-group");
+      if (field.value.trim()) {
+        validateField(fieldId);
+      } else if (group) {
+        group.classList.remove("success");
+      }
+      setSubmitErrorHint("");
     });
     field.addEventListener("input", () => {
       if (document.getElementById(fieldId + "-group")?.classList.contains("error")) {
         validateField(fieldId);
       }
-    });
-  });
-
-  // ── Password fields ───────────────────────────────────────────
-  ["adminPassword", "adminConfirmPassword"].forEach(id => {
-    const field = document.getElementById(id);
-    field?.addEventListener("blur",  validatePasswords);
-    field?.addEventListener("input", () => {
-      if (document.getElementById(id + "-group")?.classList.contains("error")) {
-        validatePasswords();
-      }
+      setSubmitErrorHint("");
     });
   });
 
   // ── Admin full name ───────────────────────────────────────────
   const nameField = document.getElementById("adminFullName");
-  nameField?.addEventListener("blur",  validateAdminFullName);
+  nameField?.addEventListener("blur", validateAdminFullName);
   nameField?.addEventListener("input", () => {
     if (document.getElementById("adminFullName-group")?.classList.contains("error")) {
       validateAdminFullName();
     }
+    setSubmitErrorHint("");
   });
 
   // ── Institution name ──────────────────────────────────────────
   const instField = document.getElementById("instituteName");
-  instField?.addEventListener("blur",  validateInstituteName);
+  instField?.addEventListener("blur", validateInstituteName);
   instField?.addEventListener("input", () => {
     if (document.getElementById("instituteName-group")?.classList.contains("error")) {
       validateInstituteName();
     }
+    setSubmitErrorHint("");
   });
 
   // ── Declaration checkboxes ────────────────────────────────────
@@ -261,6 +268,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (document.getElementById("declaration-group")?.classList.contains("error")) {
           validateDeclaration();
         }
+        setSubmitErrorHint("");
       });
   });
 
@@ -296,21 +304,25 @@ document.addEventListener("DOMContentLoaded", function () {
     ?.addEventListener("submit", function (e) {
       e.preventDefault();
 
-      if (!validateForm()) {
-        showMessage("⚠️ Please fix the errors above before submitting.", "error");
+      const invalidLabels = validateForm();
+      if (invalidLabels.length > 0) {
+        const msg = "⚠️ Please complete or fix: " + invalidLabels.join(", ");
+        showMessage(msg, "error", false);
+        setSubmitErrorHint(msg);
         document.querySelector(".form-group.error")
           ?.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
       }
 
-      // Loading state
+      setSubmitErrorHint("");
       const btn     = document.getElementById("registerBtn");
       const btnText = btn?.querySelector(".btn-text");
       if (btn)     btn.disabled = true;
       if (btn)     btn.classList.add("loading");
       if (btnText) btnText.textContent = "Sending OTP...";
 
-      // Native Django POST
-      this.submit();
+      HTMLFormElement.prototype.submit.call(this);
     });
 });
+
+window.addEventListener("pageshow", resetButton);
