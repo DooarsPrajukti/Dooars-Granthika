@@ -620,8 +620,8 @@ class StaffMember(models.Model):
 
     @staticmethod
     def _generate_employee_id():
-        import uuid
-        return 'EMP-' + uuid.uuid4().hex[:6].upper()
+        from core.id_generator import generate_company_id
+        return generate_company_id()
 
     @property
     def full_name(self):

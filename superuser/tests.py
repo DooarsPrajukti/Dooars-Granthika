@@ -82,7 +82,7 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertEqual(bad_verify.status_code, 200)
         self.assertFalse(User.objects.filter(email='root@example.com').exists())
 
-        # Correct OTP creates superuser with auto-generated EMP-XXXXXX Employee ID and logs in
+        # Correct OTP creates superuser with auto-generated DPDGXXXXXX ID and logs in
         ok_verify = self.client.post(reverse('superuser:register'), {
             'action': 'verify_otp',
             'otp_code': reg_otp,
@@ -91,7 +91,7 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         su = User.objects.get(email='root@example.com')
         self.assertTrue(su.is_superuser)
         self.assertFalse(su.has_usable_password())
-        self.assertRegex(su.username, r'^EMP-[0-9A-F]{6}$')
+        self.assertRegex(su.username, r'^DPDG\d{6}$')
         self.assertNotEqual(su.username, 'CUSTOM-BAD-ID')
         # Registration confirmation email with Employee ID sent
         self.assertEqual(mail.outbox[-1].to, ['root@example.com'])
@@ -495,7 +495,7 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         })
         cf = StaffMember.objects.get(user__email='cofounder@example.com')
         self.assertRedirects(cf_resp, reverse('superuser:staff_detail', args=[cf.pk]))
-        self.assertRegex(cf.employee_id, r'^EMP-[0-9A-F]{6}$')
+        self.assertRegex(cf.employee_id, r'^DPDG\d{6}$')
         self.assertNotEqual(cf.employee_id, 'MANUAL-IGNORED')
         self.assertEqual(cf.user.username, cf.employee_id)
         self.assertEqual(cf.primary_role.slug, StaffMember.CO_FOUNDER_ROLE_SLUG)

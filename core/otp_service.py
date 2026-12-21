@@ -364,21 +364,21 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
 
         return None, None, ""
 
-    # User ID (`username`) lookup — or Teacher Member ID lookup on unified Sign In
+    # User ID (`username`) lookup — or Member / Student / Teacher ID lookup on unified Sign In
     user = User.objects.filter(username__iexact=clean).first()
     if not user and not admin_only:
-        teacher_matches = list(
+        member_matches = list(
             Member.objects.select_related("user", "owner", "owner__library")
-            .filter(role="teacher", member_id__iexact=clean, user__isnull=False)[:2]
+            .filter(member_id__iexact=clean, user__isnull=False)[:2]
         )
-        if len(teacher_matches) == 1:
-            t_member = teacher_matches[0]
+        if len(member_matches) == 1:
+            m_obj = member_matches[0]
             try:
-                lib = t_member.owner.library
+                lib = m_obj.owner.library
             except Exception:
                 lib = None
-            email = (t_member.email or t_member.user.email or "").strip()
-            return t_member.user, lib, email
+            email = (m_obj.email or m_obj.user.email or "").strip()
+            return m_obj.user, lib, email
     if not user:
         return None, None, ""
 
@@ -403,9 +403,9 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
 def resolve_portal_member(identifier: str, expected_role: str):
     """
     Find a portal Member:
-      - `student`: strictly by Student User ID (`user.username`) + Email OTP
-        (Email ID and Student ID / Roll Number are not accepted).
-      - `teacher` / `general`: by User ID (`user.username`) OR Email ID.
+      - `student`: strictly by Student ID (`user.username` / `member_id`) + Email OTP
+        (Email ID and Roll Number are not accepted).
+      - `teacher` / `general`: by Member / Teacher ID (`user.username` / `member_id`) OR Email ID.
     Returns (member, error_message).
     """
     from members.models import Member
@@ -413,18 +413,25 @@ def resolve_portal_member(identifier: str, expected_role: str):
     clean = (identifier or "").strip()
     if expected_role == "student":
         if not clean:
-            return None, "Please enter your Student User ID."
+            return None, "Please enter your Student ID."
         if "@" in clean:
-            return None, "Students must sign in using their Student User ID (not Email ID)."
+            return None, "Students must sign in using their Student ID (not Email ID)."
         member = (
             Member.objects.select_related("user", "owner", "owner__library")
             .filter(user__username__iexact=clean)
             .first()
         )
         if member is None:
-            if Member.objects.filter(Q(member_id__iexact=clean) | Q(roll_number__iexact=clean)).exists():
-                return None, "Student ID / Roll Number cannot be used to sign in. Please enter your Student User ID."
-            return None, "No student portal account found for that User ID."
+            student_matches = list(
+                Member.objects.select_related("user", "owner", "owner__library")
+                .filter(role="student", member_id__iexact=clean)[:2]
+            )
+            if len(student_matches) == 1:
+                member = student_matches[0]
+        if member is None:
+            if Member.objects.filter(roll_number__iexact=clean).exists():
+                return None, "Roll Number cannot be used to sign in. Please enter your Student ID."
+            return None, "No student portal account found for that Student ID."
         return member, ""
 
     if not clean:
@@ -461,18 +468,18 @@ def resolve_portal_member(identifier: str, expected_role: str):
         .filter(user__username__iexact=clean)
         .first()
     )
-    if member is None and expected_role == "teacher":
-        teacher_matches = list(
-            Member.objects.select_related("user", "owner", "owner__library")
-            .filter(role="teacher", member_id__iexact=clean)[:2]
-        )
-        if len(teacher_matches) == 1:
-            member = teacher_matches[0]
-        elif len(teacher_matches) > 1:
-            return None, "Multiple teacher accounts share this Member ID. Please sign in with your registered Email ID."
     if member is None:
-        if Member.objects.filter(Q(member_id__iexact=clean) | Q(roll_number__iexact=clean)).exists():
-            return None, "Student / General Member ID cannot be used to sign in. Please enter your User ID or registered Email ID."
-        return None, "No portal account found for that User ID."
+        role_matches = list(
+            Member.objects.select_related("user", "owner", "owner__library")
+            .filter(role=expected_role, member_id__iexact=clean)[:2]
+        )
+        if len(role_matches) == 1:
+            member = role_matches[0]
+        elif len(role_matches) > 1:
+            return None, "Multiple accounts share this Member ID. Please sign in with your registered Email ID."
+    if member is None:
+        if Member.objects.filter(roll_number__iexact=clean).exists():
+            return None, "Roll Number cannot be used to sign in. Please enter your Member ID or registered Email ID."
+        return None, "No portal account found for that ID."
 
     return member, ""

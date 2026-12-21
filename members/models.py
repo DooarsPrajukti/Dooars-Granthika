@@ -464,87 +464,44 @@ class Member(models.Model):
     @staticmethod
     def _generate_member_id(owner, role: str) -> str:
         """
-        Generate a unique member ID with the format:
-            DG<LIB3><TYPE><MM><YY><SERIAL>
+        Generate a unique unified Member / Login ID with the format:
+            DG<LIB3><ROLE><MM><YY><RRRR>
 
         Where:
-            DG      – fixed system prefix
-            LIB3    – first 3 characters of the library code (uppercased,
-                      padded with 'X' if shorter than 3 chars)
-            TYPE    – ST (student) | TC (teacher) | GM (general member)
-            MM      – zero-padded current month  (e.g. 03)
-            YY      – two-digit current year     (e.g. 26)
-            SERIAL  – 3-digit auto-increment that resets every month
+            DG    – fixed Dooars Granthika app prefix
+            LIB3  – first 3 letters of the library/institution name (uppercased)
+            ROLE  – ST (student) | TC (teacher) | MEM (general member)
+            MM    – zero-padded current month (e.g. 12)
+            YY    – last two digits of current year (e.g. 26)
+            RRRR  – 4 cryptographically-secure random digits
 
         Examples:
-            DGDGRST0326001   (student,  library code DGR, March 2026, first)
-            DGDGRTC0326001   (teacher,  library code DGR, March 2026, first)
-            DGDGRGM0326001   (general,  library code DGR, March 2026, first)
-
-        Race-condition safety:
-            The query-then-set pattern is NOT atomic by itself.  Add a
-            UNIQUE constraint on (owner, member_id) — already present in
-            Meta.unique_together — so that a duplicate save raises
-            IntegrityError, which the view layer can catch and retry.
+            DGABCST12264829   (student, library "abc", Dec 2026)
+            DGABCTC12267314   (teacher, library "abc", Dec 2026)
+            DGFALMEM12269041  (general member, library "Falakata", Dec 2026)
         """
-        from django.db import models as _dm
+        from core.id_generator import generate_role_id
 
-        # ── Library code ──────────────────────────────────────────────────────
-        # Derived from the first 3 characters of the library name (uppercased).
-        # The Library model has no dedicated `code` field — name is the source.
-        # If the library or name is unavailable, fall back to "LIB".
-        lib_code = "LIB"   # safe default
+        raw_name = ""
         try:
-            library  = owner.library   # accounts.Library OneToOneField
-            raw_name = (getattr(library, "library_name", "") or "").strip().upper()
-            if len(raw_name) >= 3:
-                lib_code = raw_name[:3]
-            elif raw_name:
-                lib_code = raw_name
+            library = owner.library  # accounts.Library OneToOneField
+            raw_name = (getattr(library, "library_name", "") or "").strip()
         except Exception:
             pass
+        if not raw_name:
+            raw_name = getattr(owner, "username", "") or "LIB"
 
-        # ── Role type code ────────────────────────────────────────────────────
-        type_map = {
-            "student": "ST",
-            "teacher": "TC",
-            "general": "GM",
-        }
-        type_code = type_map.get(role, "MB")
+        normalized_role = role if role in ("student", "teacher", "general") else "general"
 
-        # ── Date fragment ─────────────────────────────────────────────────────
-        now = timezone.now()
-        mm  = now.strftime("%m")   # e.g. "03"
-        yy  = now.strftime("%y")   # e.g. "26"
-
-        # ── Prefix for this owner + role + month/year ─────────────────────────
-        # Pattern: DG + lib_code + type_code + mm + yy
-        # We build the prefix to query existing IDs for this month
-        id_prefix = f"DG{lib_code}{type_code}{mm}{yy}"
-
-        # ── Find the highest existing serial for this owner + prefix ──────────
-        existing = (
-            Member.objects
-            .filter(owner=owner, member_id__startswith=id_prefix)
-            .values_list("member_id", flat=True)
+        return generate_role_id(
+            raw_name,
+            normalized_role,
+            when=timezone.now(),
+            exists_fn=lambda c: (
+                Member.objects.filter(member_id__iexact=c).exists()
+                or User.objects.filter(username__iexact=c).exists()
+            ),
         )
-        max_serial = 0
-        for mid in existing:
-            try:
-                serial_part = int(mid[len(id_prefix):])
-                if serial_part > max_serial:
-                    max_serial = serial_part
-            except (ValueError, IndexError):
-                pass
-
-        next_serial = max_serial + 1
-        if next_serial > 999:
-            # Safety: if somehow > 999 serials in one month, keep incrementing
-            serial_str = str(next_serial)
-        else:
-            serial_str = f"{next_serial:03d}"
-
-        return f"{id_prefix}{serial_str}"
 
     def save(self, *args, **kwargs):
         # Auto-generate member_id on first save if not provided

@@ -68,10 +68,10 @@
     <div class="header-section">
       {% if is_admin_mode %}
         <h2>Library Admin</h2>
-        <p class="subtitle">Sign in strictly using your Admin User ID — an OTP will be sent to your registered email</p>
+        <p class="subtitle">Sign in strictly using your Admin ID — an OTP will be sent to your registered email</p>
       {% else %}
         <h2>Welcome Back</h2>
-        <p class="subtitle">Sign in with your User ID (or Teacher Member ID) — an OTP will be sent to your email</p>
+        <p class="subtitle">Sign in with your Admin, Teacher, Student, or Member ID — an OTP will be sent to your email</p>
       {% endif %}
     </div>
 
@@ -133,14 +133,14 @@
       <input type="hidden" name="action" value="send_otp" />
 
       <div class="form-group">
-        <label for="username">{% if is_admin_mode %}Admin User ID{% else %}User ID / Teacher Member ID{% endif %}</label>
+        <label for="username">{% if is_admin_mode %}Admin ID{% else %}Login / Member ID{% endif %}</label>
         <div class="input-wrapper">
           <div class="input-icon">👤</div>
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="{% if is_admin_mode %}Enter Admin User ID (e.g. DG12345678){% else %}Enter User ID or Teacher Member ID{% endif %}"
+            placeholder="{% if is_admin_mode %}Enter Admin ID (e.g. DGABCAD12261234){% else %}Enter Admin / Teacher / Student / Member ID{% endif %}"
             required
             autofocus
             autocomplete="username"

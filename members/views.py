@@ -417,7 +417,12 @@ def member_add(request):
             except Exception:
                 pass
             if portal_created and member.user:
-                id_label = "Member ID (Portal Login ID)" if member.role == "teacher" else "Login User ID"
+                label_map = {
+                    "teacher": "Teacher ID (Portal Login ID)",
+                    "student": "Student ID (Portal Login ID)",
+                    "general": "Member ID (Portal Login ID)",
+                }
+                id_label = label_map.get(member.role, "Portal Login ID")
                 messages.success(
                     request,
                     f"Member {member.full_name} added! {id_label}: {member.user.username} (emailed to {member.email}).",
@@ -454,10 +459,10 @@ def member_edit(request, pk):
                 from portal.services import (
                     provision_portal_account,
                     sync_member_portal_status,
-                    sync_teacher_portal_username,
+                    sync_member_portal_username,
                 )
                 sync_member_portal_status(member)
-                sync_teacher_portal_username(member)
+                sync_member_portal_username(member)
                 if member.status == "active" and member.user is None:
                     provision_portal_account(
                         member, library=getattr(request.user, "library", None), send_email=True, request=request

@@ -477,13 +477,14 @@ def register_library(request):
 
             try:
                 with transaction.atomic():
-                    username = generate_username()
-                    attempts = 0
-                    while User.objects.filter(username=username).exists():
-                        username = generate_username()
-                        attempts += 1
-                        if attempts > 20:
-                            raise RuntimeError("Could not generate a unique username.")
+                    from core.id_generator import generate_role_id
+
+                    username = generate_role_id(
+                        pending["library_name"],
+                        "admin",
+                        when=timezone.now(),
+                        exists_fn=lambda c: User.objects.filter(username__iexact=c).exists(),
+                    )
 
                     user = User.objects.create_user(
                         username=username,

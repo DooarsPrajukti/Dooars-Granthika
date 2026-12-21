@@ -2221,27 +2221,27 @@ def send_portal_credentials_email(member, username, password, library, portal_ur
     subject = f"Your {portal_label} Access Details — {getattr(library, 'library_name', 'Dooars Granthika')}"
 
     if member.role == "student":
-        id_label = "User ID"
-        id_html_label = "User ID (For Login):"
-        signin_line = f"Sign in anytime using your Student User ID ({username}) with Email OTP verification."
+        id_label = "Student ID"
+        id_html_label = "Student ID (Login ID):"
+        signin_line = f"Sign in anytime using your Student ID ({username}) with Email OTP verification."
         signin_html = (
-            f'Sign in using your Student <strong>User ID ({escape(username)})</strong>'
+            f'Sign in using your <strong>Student ID ({escape(username)})</strong>'
             f' — a 6-digit OTP will be sent to this email.'
         )
     elif member.role == "teacher":
+        id_label = "Teacher ID"
+        id_html_label = "Teacher / Member ID (Login ID):"
+        signin_line = f"Sign in anytime using your Teacher ID ({username}) or registered Email ID with Email OTP verification."
+        signin_html = (
+            f'Sign in using your <strong>Teacher ID ({escape(username)})</strong>'
+            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
+        )
+    else:
         id_label = "Member ID"
         id_html_label = "Member ID (Login ID):"
         signin_line = f"Sign in anytime using your Member ID ({username}) or registered Email ID with Email OTP verification."
         signin_html = (
             f'Sign in using your <strong>Member ID ({escape(username)})</strong>'
-            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
-        )
-    else:
-        id_label = "User ID"
-        id_html_label = "User ID (For Login):"
-        signin_line = f"Sign in anytime using your User ID ({username}) or registered Email ID with Email OTP verification."
-        signin_html = (
-            f'Sign in using your <strong>User ID ({escape(username)})</strong>'
             f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
         )
 

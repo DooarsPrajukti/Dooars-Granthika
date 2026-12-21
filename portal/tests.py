@@ -174,12 +174,63 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         self.assertTrue(user.check_password(raw_pw))
         student.refresh_from_db()
         self.assertEqual(student.user_id, user.pk)
-        self.assertTrue(user.username.startswith("USR"))
-        self.assertNotEqual(user.username, student.member_id)
+        self.assertEqual(user.username, student.member_id)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(user.username, mail.outbox[0].body)
-        self.assertIn("User ID", mail.outbox[0].body)
+        self.assertIn("Student ID", mail.outbox[0].body)
         self.assertIn("Email OTP", mail.outbox[0].body)
+
+    def test_auto_generated_unified_ids_match_exact_format(self):
+        from django.utils import timezone
+        from core.id_generator import generate_company_id, generate_role_id
+
+        mmyy = timezone.now().strftime("%m%y")
+        admin_id = generate_role_id("Dooars College Library", "admin")
+        self.assertRegex(admin_id, rf"^DGDOOAD{mmyy}\d{{4}}$")
+
+        stu = Member.objects.create(
+            owner=self.inst_admin,
+            role="student",
+            first_name="Ayan",
+            last_name="Roy",
+            email="ayan.fmt@example.com",
+            phone="9876543281",
+            date_of_birth=date(2004, 1, 1),
+            gender="M",
+        )
+        tch = Member.objects.create(
+            owner=self.inst_admin,
+            role="teacher",
+            first_name="Rina",
+            last_name="Sen",
+            email="rina.fmt@example.com",
+            phone="9876543282",
+            date_of_birth=date(1985, 1, 1),
+            gender="F",
+        )
+        mem = Member.objects.create(
+            owner=self.rural_admin,
+            role="general",
+            first_name="Bapi",
+            last_name="Das",
+            email="bapi.fmt@example.com",
+            phone="9876543283",
+            date_of_birth=date(1992, 1, 1),
+            gender="M",
+        )
+        self.assertRegex(stu.member_id, rf"^DGDOOST{mmyy}\d{{4}}$")
+        self.assertRegex(tch.member_id, rf"^DGDOOTC{mmyy}\d{{4}}$")
+        self.assertRegex(mem.member_id, rf"^DGFALMEM{mmyy}\d{{4}}$")
+
+        s_user, _, _ = provision_portal_account(stu, library=self.inst_lib, send_email=False)
+        t_user, _, _ = provision_portal_account(tch, library=self.inst_lib, send_email=False)
+        m_user, _, _ = provision_portal_account(mem, library=self.rural_lib, send_email=False)
+        self.assertEqual(s_user.username, stu.member_id)
+        self.assertEqual(t_user.username, tch.member_id)
+        self.assertEqual(m_user.username, mem.member_id)
+
+        comp_id = generate_company_id()
+        self.assertRegex(comp_id, r"^DPDG\d{6}$")
 
     def test_teacher_portal_login_id_equals_member_id(self):
         from django.core import mail
@@ -187,7 +238,7 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         teacher = Member.objects.create(
             owner=self.inst_admin,
             role="teacher",
-            member_id="DGABCTC1226999",
+            member_id="DGABCTC12269999",
             first_name="Debashis",
             last_name="Ghosh",
             email="debashis@example.com",
@@ -200,17 +251,17 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
 
         self.assertTrue(created)
         self.assertIsNotNone(user)
-        self.assertEqual(user.username, "DGABCTC1226999")
+        self.assertEqual(user.username, "DGABCTC12269999")
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Member ID", mail.outbox[0].body)
-        self.assertIn("DGABCTC1226999", mail.outbox[0].body)
+        self.assertIn("Teacher ID", mail.outbox[0].body)
+        self.assertIn("DGABCTC12269999", mail.outbox[0].body)
 
         # Even if a teacher had an older USR... username, re-provisioning syncs it to member_id
         user.username = "USR99999999"
         user.save(update_fields=["username"])
         provision_portal_account(teacher, library=self.inst_lib, send_email=False)
         user.refresh_from_db()
-        self.assertEqual(user.username, "DGABCTC1226999")
+        self.assertEqual(user.username, "DGABCTC12269999")
 
     def test_teacher_classroom_enrollment_and_study_material_access(self):
         teacher = Member.objects.create(

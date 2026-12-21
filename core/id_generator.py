@@ -38,6 +38,7 @@ Design goals
 
 import re
 import secrets
+import string
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
@@ -48,12 +49,24 @@ from django.db import models
 # ─────────────────────────────────────────────────────────────────────────────
 
 BRAND_PREFIX = "DG"
+COMPANY_PREFIX = "DPDG"
+
+# Role codes for unified login / member IDs:
+#   DG<LIB3><ROLE><MM><YY><RRRR>
+ROLE_ID_CODES = {
+    "admin": "AD",
+    "teacher": "TC",
+    "student": "ST",
+    "general": "MEM",
+}
 
 # Supported module codes — extend here when adding new models.
 MODULE_CODES = {
     "BK": "Book",
     "ST": "Student",
     "TC": "Teacher",
+    "AD": "Admin",
+    "MEM": "Member",
     "GM": "General Member",
     "TR": "Transaction",
     "FN": "Fine",
@@ -236,30 +249,95 @@ def generate_compact_id(
 
 def get_module_code_for_member(role: str) -> str:
     """
-    Resolve the correct module code for a Member based on their role.
-
-    Parameters
-    ──────────
-    role : str
-        One of the Member.ROLE_CHOICES values: "student", "teacher", "general".
+    Resolve the correct role/module code for a Member or Admin.
 
     Returns
     ───────
-    str  —  "ST", "TC", or "GM"
-
-    Raises
-    ──────
-    ValidationError for unrecognised roles.
+    str  —  "ST", "TC", "AD", or "MEM"
     """
-    mapping = {
-        "student": "ST",
-        "teacher": "TC",
-        "general": "GM",
-    }
-    code = mapping.get(role)
+    code = ROLE_ID_CODES.get(role)
     if code is None:
         raise ValidationError(
             f"Unknown member role '{role}'. "
-            f"Expected one of: {', '.join(mapping.keys())}."
+            f"Expected one of: {', '.join(ROLE_ID_CODES.keys())}."
         )
     return code
+
+
+def extract_lib_code_3(library_name: str) -> str:
+    """
+    Return the 3-character uppercase prefix from a Library / Institution name.
+
+    Prefers alphabetic characters (`[A-Za-z]`); falls back to alphanumeric
+    (`[A-Za-z0-9]`) if fewer than 3 letters exist, pads with 'X' if still < 3,
+    or returns 'LIB' when completely empty.
+    """
+    raw = (library_name or "").strip()
+    letters = re.sub(r"[^A-Za-z]", "", raw)
+    if len(letters) >= MIN_LIB_PREFIX_LEN:
+        return letters[:3].upper()
+    alnum = re.sub(r"[^A-Za-z0-9]", "", raw)
+    if not alnum:
+        return "LIB"
+    return alnum[:3].upper().ljust(MIN_LIB_PREFIX_LEN, "X")
+
+
+def generate_role_id(
+    library_name: str,
+    role: str,
+    *,
+    when=None,
+    exists_fn=None,
+    max_retries: int = 40,
+) -> str:
+    """
+    Generate a unified Login / Member ID with format:
+        DG<LIB3><ROLE><MM><YY><RRRR>
+
+    Where:
+      • DG    = App prefix (Dooars Granthika)
+      • LIB3  = First 3 letters of library/institution name (uppercase)
+      • ROLE  = AD (admin) | TC (teacher) | ST (student) | MEM (general member)
+      • MM    = 2-digit month (01–12)
+      • YY    = Last 2 digits of year (e.g. 26)
+      • RRRR  = 4 cryptographically-secure random digits (0000–9999)
+    """
+    role_code = ROLE_ID_CODES.get((role or "").strip().lower())
+    if role_code is None:
+        raise ValidationError(
+            f"Unknown role '{role}'. Expected one of: {', '.join(ROLE_ID_CODES.keys())}."
+        )
+
+    lib3 = extract_lib_code_3(library_name)
+    dt = when or datetime.now()
+    mm = dt.strftime("%m")
+    yy = dt.strftime("%y")
+    prefix = f"{BRAND_PREFIX}{lib3}{role_code}{mm}{yy}"
+
+    for _ in range(max_retries):
+        rand4 = "".join(secrets.choice(string.digits) for _ in range(4))
+        candidate = f"{prefix}{rand4}"
+        if exists_fn is None or not exists_fn(candidate):
+            return candidate
+
+    raise RuntimeError(
+        f"Could not generate a unique {role_code} ID with prefix {prefix} after {max_retries} attempts."
+    )
+
+
+def generate_company_id(*, exists_fn=None, max_retries: int = 40) -> str:
+    """
+    Generate a Superuser / Company Staff ID with format:
+        DPDG<RRRRRR>
+
+    DPDG + 6 cryptographically-secure random digits.
+    """
+    for _ in range(max_retries):
+        rand6 = "".join(secrets.choice(string.digits) for _ in range(6))
+        candidate = f"{COMPANY_PREFIX}{rand6}"
+        if exists_fn is None or not exists_fn(candidate):
+            return candidate
+
+    raise RuntimeError(
+        f"Could not generate a unique {COMPANY_PREFIX} ID after {max_retries} attempts."
+    )

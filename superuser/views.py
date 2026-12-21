@@ -134,9 +134,9 @@ def _get_member_model():
 # ─────────────────────────────────────────────
 
 def _generate_unique_employee_id(user_model=None):
-    """Return a unique auto-generated Employee ID (EMP-XXXXXX), or None if exhausted."""
+    """Return a unique auto-generated Company/Staff ID (DPDGXXXXXX), or None if exhausted."""
     User = user_model or get_user_model()
-    for _ in range(20):
+    for _ in range(40):
         candidate = StaffMember._generate_employee_id()
         if (
             not StaffMember.objects.filter(employee_id__iexact=candidate).exists()
