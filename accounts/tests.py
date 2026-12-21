@@ -62,6 +62,10 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         lib = Library.objects.get(institute_email="libadmin@example.com")
         self.assertTrue(lib.library_code.startswith("DG-"))
         self.assertFalse(lib.user.has_usable_password())
+        self.assertEqual(mail.outbox[-1].to, ["libadmin@example.com"])
+        self.assertIn("Registration Confirmed", mail.outbox[-1].subject)
+        self.assertIn(lib.user.username, mail.outbox[-1].body)
+        self.assertIn(lib.library_code, mail.outbox[-1].body)
 
         # Login Option A: Using Email ID + OTP
         self.client.post(reverse("accounts:signin"), {
@@ -74,6 +78,9 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp_a,
         })
         self.assertRedirects(login_a, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.assertEqual(mail.outbox[-1].to, ["libadmin@example.com"])
+        self.assertIn("Login Confirmation", mail.outbox[-1].subject)
+        self.assertIn(lib.user.username, mail.outbox[-1].body)
         self.client.get(reverse("accounts:signout"))
 
         # Login Option B: Using Institutional Library Code (DG-XXXX) + OTP
@@ -156,6 +163,8 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp1,
         })
         self.assertRedirects(resp1, reverse("portal:student_dashboard"))
+        self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
+        self.assertIn("Login Confirmation", mail.outbox[-1].subject)
         self.client.get(reverse("portal:portal_logout"))
 
         # Login Option B: Email ID -> OTP

@@ -203,6 +203,14 @@ def view_signin(request):
             request.session.pop(session_key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             request.session.set_expiry(timedelta(days=7) if remember_me else 0)
+            _send_email(
+                "send_login_confirmation_email",
+                pending["identifier"],
+                username=user.username,
+                display_name=user.get_full_name() or pending.get("context_label", user.username),
+                account_label=pending.get("context_label", "Library Admin Portal"),
+                ip_address=request.META.get("REMOTE_ADDR", ""),
+            )
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 

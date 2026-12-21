@@ -79,6 +79,10 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         su = User.objects.get(username='rootadmin')
         self.assertTrue(su.is_superuser)
         self.assertFalse(su.has_usable_password())
+        # Registration confirmation email with User ID sent
+        self.assertEqual(mail.outbox[-1].to, ['root@example.com'])
+        self.assertIn('Registration Confirmed', mail.outbox[-1].subject)
+        self.assertIn('rootadmin', mail.outbox[-1].body)
 
         # Logout and verify unauthenticated user cannot register another superuser
         self.client.get(reverse('superuser:logout'))
@@ -115,6 +119,10 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             'otp_code': login_otp,
         })
         self.assertRedirects(verify_login, reverse('superuser:dashboard'))
+        # Login confirmation email sent to superuser email
+        self.assertEqual(mail.outbox[-1].to, ['root@example.com'])
+        self.assertIn('Login Confirmation', mail.outbox[-1].subject)
+        self.assertIn('rootadmin', mail.outbox[-1].body)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_separate_staff_otp_login_and_granular_permissions(self, _mock_mail):
@@ -181,6 +189,10 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             'otp_code': staff_otp,
         })
         self.assertRedirects(ok_resp, reverse('superuser:dashboard'))
+        # Login confirmation email sent to staff email
+        self.assertEqual(mail.outbox[-1].to, ['staff1@example.com'])
+        self.assertIn('Login Confirmation', mail.outbox[-1].subject)
+        self.assertIn('staff1', mail.outbox[-1].body)
 
         # Staff can access granted views
         self.assertEqual(self.client.get(reverse('superuser:libraries_list')).status_code, 200)

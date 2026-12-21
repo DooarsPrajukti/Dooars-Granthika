@@ -247,6 +247,16 @@ def _handle_role_login(request, expected_role: str):
             request.session.pop(session_key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             request.session.set_expiry(timedelta(days=7) if remember else 0)
+            try:
+                email_service.send_login_confirmation_email(
+                    pending["email"],
+                    username=user.username,
+                    display_name=member.full_name,
+                    account_label=role_meta["title"],
+                    ip_address=request.META.get("REMOTE_ADDR", ""),
+                )
+            except Exception:
+                pass
             messages.success(request, f"Welcome back, {member.full_name}!")
             return redirect(get_portal_home_url_name(member.role))
 

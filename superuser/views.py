@@ -281,6 +281,17 @@ def superuser_login(request):
             request.session.pop(session_key, None)
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             request.session.set_expiry(604800 if remember_me else 0)
+            try:
+                from core.email_service import send_login_confirmation_email
+                send_login_confirmation_email(
+                    user.email,
+                    username=user.username,
+                    display_name=user.get_full_name() or user.username,
+                    account_label='Dooars-Granthika Admin',
+                    ip_address=request.META.get('REMOTE_ADDR', ''),
+                )
+            except Exception:
+                pass
             messages.success(request, 'Signed in successfully.')
             next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
             return redirect(next_url or 'superuser:dashboard')
@@ -448,6 +459,16 @@ def superuser_register(request):
                 notes=f'{pending.get("founder_title", "CEO & Founder")} "{username}" registered via Email OTP',
             )
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            try:
+                from core.email_service import send_registration_confirmation_email
+                send_registration_confirmation_email(
+                    user.email,
+                    username=user.username,
+                    account_label=pending.get('founder_title', 'CEO & Founder'),
+                    extra_details={'Role': pending.get('founder_title', 'CEO & Founder')},
+                )
+            except Exception:
+                pass
             messages.success(request, f'Superuser account "{username}" verified and created! Your User ID is {username}.')
             return redirect('superuser:dashboard')
 
@@ -598,6 +619,17 @@ def staff_login(request):
             request.session.pop(session_key, None)
             login(request, staff.user, backend='django.contrib.auth.backends.ModelBackend')
             request.session.set_expiry(604800 if remember_me else 0)
+            try:
+                from core.email_service import send_login_confirmation_email
+                send_login_confirmation_email(
+                    staff.user.email,
+                    username=staff.user.username,
+                    display_name=staff.full_name,
+                    account_label='Company Staff Portal',
+                    ip_address=request.META.get('REMOTE_ADDR', ''),
+                )
+            except Exception:
+                pass
             messages.success(request, f'Welcome back, {staff.full_name}.')
             next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
             return redirect(next_url or 'superuser:dashboard')

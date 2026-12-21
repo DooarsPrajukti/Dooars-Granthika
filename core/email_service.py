@@ -494,7 +494,7 @@ def send_basic_email(subject, plain_message, html_message, recipient):
 # 1️⃣ Account Credentials Email
 # ==============================
 def send_account_credentials(email, password, Username, library_code=""):
-    subject = "Your Library Account Details — Dooars Granthika"
+    subject = "Registration Confirmed — Your Library Account Details | Dooars Granthika"
 
     code_line = f"\nInstitutional / Library Code: {library_code}" if library_code else ""
     plain_message = f"""
@@ -2304,4 +2304,129 @@ Dooars Granthika
     """
 
     html_message = build_html_email("Pre-Booked Book Available", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)
+
+
+# ==============================
+# Registration & Login Confirmation Emails
+# ==============================
+def send_registration_confirmation_email(
+    recipient,
+    *,
+    username,
+    account_label="Dooars Granthika Account",
+    extra_details=None,
+):
+    """Send registration confirmation email with the newly created User ID."""
+    if not recipient:
+        return False
+
+    from django.utils.html import escape
+
+    safe_user = escape(str(username))
+    safe_label = escape(str(account_label))
+    safe_email = escape(str(recipient))
+    extra_details = extra_details or {}
+
+    extra_plain = "".join(f"\n{k:<16}: {v}" for k, v in extra_details.items() if v)
+    extra_html = "".join(
+        f"<p><strong>{escape(str(k))}:</strong> <span>{escape(str(v))}</span></p>"
+        for k, v in extra_details.items() if v
+    )
+
+    subject = f"Registration Confirmed — Your {account_label} User ID | Dooars Granthika"
+
+    plain_message = f"""
+Hello,
+
+Your registration for {account_label} on Dooars Granthika is confirmed.
+
+Account Details
+───────────────
+User ID         : {username}
+Registered Email: {recipient}{extra_plain}
+
+You can sign in anytime using Email OTP verification.
+
+Dooars Granthika
+"""
+
+    body_content = f"""
+        <p class="greeting">Registration Confirmed</p>
+        <p>Your <span class="highlight">{safe_label}</span> has been registered successfully on Dooars Granthika. Keep your User ID below for future logins:</p>
+
+        <div class="credential-box">
+            <p><strong>User ID:</strong> <span>{safe_user}</span></p>
+            <p><strong>Email:</strong>   <span>{safe_email}</span></p>
+            {extra_html}
+        </div>
+
+        <div class="success-box">
+            Your account is active and protected with passwordless Email OTP login.
+        </div>
+    """
+
+    html_message = build_html_email("Registration Confirmed", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)
+
+
+def send_login_confirmation_email(
+    recipient,
+    *,
+    username,
+    display_name="",
+    account_label="Dooars Granthika",
+    ip_address="",
+):
+    """Send login confirmation email to the authenticated account's email."""
+    if not recipient:
+        return False
+
+    from django.utils.html import escape
+
+    login_time = timezone.now().strftime("%d %b %Y, %I:%M %p UTC")
+    greeting_name = display_name or username
+    safe_name = escape(str(greeting_name))
+    safe_user = escape(str(username))
+    safe_label = escape(str(account_label))
+    safe_ip = escape(str(ip_address)) if ip_address else ""
+
+    subject = f"Login Confirmation — {account_label} | Dooars Granthika"
+
+    ip_plain = f"\nIP Address   : {ip_address}" if ip_address else ""
+    ip_html = f"<p><strong>IP Address:</strong> <span>{safe_ip}</span></p>" if ip_address else ""
+
+    plain_message = f"""
+Hello {greeting_name},
+
+Your {account_label} account was just signed in on Dooars Granthika.
+
+Sign-In Summary
+───────────────
+User ID      : {username}
+Account      : {account_label}
+Time         : {login_time}{ip_plain}
+
+If this was you, no action is needed. If you did not authorize this sign-in, please contact your administrator immediately.
+
+Dooars Granthika
+"""
+
+    body_content = f"""
+        <p class="greeting">Login Confirmed</p>
+        <p>Hello <span class="highlight">{safe_name}</span>, your account has just signed in to <strong>{safe_label}</strong>.</p>
+
+        <div class="credential-box">
+            <p><strong>User ID:</strong> <span>{safe_user}</span></p>
+            <p><strong>Portal:</strong>  <span>{safe_label}</span></p>
+            <p><strong>Time:</strong>    <span>{escape(login_time)}</span></p>
+            {ip_html}
+        </div>
+
+        <div class="warning-box">
+            If this sign-in was not performed by you, please contact your administrator immediately.
+        </div>
+    """
+
+    html_message = build_html_email("Login Confirmation", body_content)
     return send_basic_email(subject, plain_message, html_message, recipient)
