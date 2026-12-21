@@ -26,42 +26,58 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 | Module | Highlights |
 |---|---|
 | 🏛 Library Management | Multi-tenant, onboarding wizard, auto-generated library codes |
+| 🔐 Passwordless OTP Auth | Email-OTP registration & login across Library, Superuser, Staff, and Member portals (extensible `OTPVerification` channel architecture) |
+| 👑 Superuser & Staff Control | CEO / Founder self-registration, separate Company Staff login (`/staff/login/`), and granular permission flags (`can_access_portal`, `can_view_technical`, role presets) |
+| 🎨 Branding & Content CMS | Main-admin control over app name, version, uploaded logo (`/site-logo/`), and Home / About / Contact copy (`SiteSettings`) |
 | 📖 Book Catalogue | ISBN tracking, cover images, multi-language, Excel import/export |
 | 📦 Copy Tracking | Physical copy IDs, borrow/return lifecycle, stock dashboard |
-| 🧑‍🎓 Members | Student / Teacher / General roles, photo, clearance workflow |
+| 🧑‍🎓 Members & Portals | Student / Teacher / General portals, classrooms, study materials, book pre-booking, photo, clearance workflow |
 | 📤 Transactions | Issue, return, renew, lost-book marking, full audit trail |
 | 💰 Fines | Auto-calculated, background sync, payment tracking |
 | 📊 Reports | 13 tenant-scoped report functions, CSV/Excel export |
 | 📜 Clearance PDF | ReportLab-generated clearance certificate per member |
-| 📧 Notifications | 19 email events + WhatsApp Business mirroring |
-| 💳 Subscriptions | Basic → Enterprise plans, 30-day trial, SaaS superuser panel |
+| 📧 Notifications | 25 transactional email functions with anti-spam domain validation & aligned headers + WhatsApp Business mirroring |
+| 💳 Subscriptions | Basic → Enterprise plans, 30-day trial, SaaS superuser panel & Razorpay checkout support |
+| 🖥 Desktop Wrapper | Optional Electron desktop runtime (`package.json` / `electron/`) |
 
 ---
 
 ## 🔄 Core Workflows
 
-### 1. Library Registration & Onboarding
+### 1. Passwordless OTP Registration, Login & Onboarding
 
-When a new library signs up, the system walks through a structured onboarding flow before the dashboard becomes accessible.
+All accounts across the platform authenticate using **Email OTP** (one-time verification code via `core.otp_service`, stored hashed in `core.OTPVerification`), removing plaintext-password login exposure while leaving the channel model extensible for future SMS delivery.
 
 ```
-Visit /authentication/sign_up/
+Library Registration (/authentication/sign_up/)
         │
         ▼
-Fill registration form
-(library name, institute type, email, address)
+Fill registration form (library name, institute type, email, address)
         │
         ▼
-Account created → credentials emailed automatically
+Request & verify 6-digit Email OTP
         │
         ▼
-First login → redirected to /authentication/library_setup/
+Account created → Library Code (DG-XXXX) & User ID generated
+→ Registration Confirmation Email sent to registered email
+        │
+        ▼
+First login (/authentication/sign_in/ via Email OR Library Code / Username + Email OTP)
+→ Login Confirmation Email sent → Redirected to /authentication/library_setup/
         │
         ├── Step 1: Configure borrowing rules (fine rate, loan period, grace period)
         ├── Step 2: Set member borrow limits (student / teacher / general)
         ├── Step 3: Choose timezone and working days
         └── Step 4: Setup complete → Dashboard unlocked
 ```
+
+Additional passwordless authentication flows:
+
+- **Dooars-Granthika Login (`/superuser/login/` & `/superuser/register/`)**: Accessible from the `Dooars-Granthika Login` button in the Contact section of the footer. Supports CEO / Founder self-registration (`CEO / Founder` role selection, User ID, and Email verified via OTP) and signs in strictly using **User ID only + Email OTP** (email login is disabled on this endpoint).
+- **Company Staff Login (`/staff/login/` or `/superuser/staff/login/`)**: Dedicated staff sign-in accepting **Email ID or Staff ID + Email OTP**, enforcing per-staff portal access (`can_access_portal`) and granular feature permissions (`access_permissions`).
+- **Role Portals (`/portal/`)**: Separate **Student**, **Teacher**, and **Member** logins accepting **Email ID or Institutional / Member ID + Email OTP**.
+
+Every successful registration sends a confirmation email containing the account's **User ID** (plus Library Code for libraries), and every successful login sends a **Login Confirmation Email** to the account email address.
 
 A unique library code (`DG-XXXX`) is auto-generated at registration and can be regenerated via AJAX from the setup page. All settings sub-records — rules, member config, security, notifications, appearance, and subscription — are created automatically the moment the library account is saved.
 
@@ -251,29 +267,37 @@ The random component uses Python's `secrets.randbelow()` (CSPRNG — cryptograph
 
 ## 🗂 Project Structure
 
-**Installed apps:** `core`, `accounts`, `books`, `dashboards`, `members`, `transactions`, `reports`, `finance`, `subscriptions`, `superuser`
-*(A `staff` app is scaffolded but currently disabled.)*
+**Installed apps:** `core`, `accounts`, `books`, `dashboards`, `members`, `transactions`, `reports`, `finance`, `subscriptions`, `superuser`, `portal`
+*(A `staff` directory exists in the workspace template structure, while `portal` and `superuser` handle live user portals and company staff management.)*
 
 ```
-LMS/
+Dooars-Granthika/
 ├── config/
 │   ├── settings.py              Django 6.0.2 settings
-│   │                            (MySQL default, PostgreSQL optional, SQLite commented)
-│   └── urls.py                  Root URL dispatcher — wires all 10 app URL modules
+│   │                            (SQLite active default via SQLITE_PATH/db.sqlite3;
+│   │                             PostgreSQL & MySQL blocks ready for production)
+│   └── urls.py                  Root URL dispatcher — mounts all 11 active app URLs + /staff/login/
 │
-├── core/                        Public website & shared services
-│   ├── models.py                ContactMessage (stores contact form submissions)
-│   ├── views.py                 home, about, pricing, contact, privacy, terms
+├── core/                        Public website, CMS settings, OTP & messaging services
+│   ├── models.py                ContactMessage, OTPVerification, SiteSettings
+│   ├── views.py                 home, about, pricing, contact, privacy, terms, site_logo_view
+│   ├── context_processors.py    site_settings (`site_cfg` global template context)
+│   ├── otp_service.py           Channel-based OTP issuer, verifier & account resolvers
 │   ├── id_generator.py          Centralised CSPRNG compact ID generator
-│   ├── email_service.py         19 transactional email functions (background-threaded)
+│   ├── email_service.py         25 transactional email functions (anti-spam checks, background-threaded)
 │   └── whatsapp_service.py      WhatsApp Business API (Meta Cloud API)
 │
 ├── accounts/                    Library accounts & all settings
 │   ├── models.py                Library, LibraryRuleSettings, MemberSettings,
 │   │                            SecuritySettings, NotificationSettings,
 │   │                            AppearanceSettings, Subscription
-│   ├── views.py                 Sign-in, sign-up, onboarding wizard, settings
-│   └── utils.py                 Secure password + username generation helpers
+│   ├── views.py                 Email-OTP sign-in/sign-up, onboarding wizard, settings
+│   └── utils.py                 Username & token generation helpers
+│
+├── portal/                      Member / Student / Teacher self-service portals
+│   ├── models.py                Classroom, ClassroomEnrollment, StudyMaterial,
+│   │                            BookPreBooking, PortalNotification
+│   └── views.py                 Role OTP logins, dashboards, classrooms, materials, pre-bookings
 │
 ├── books/                       Book catalogue & physical copy management
 │   ├── models.py                Category, Book, BookCopy
@@ -302,12 +326,19 @@ LMS/
 ├── subscriptions/               SaaS plan definitions
 │   └── models.py                Plan (feature flags, limits), Subscription
 │
-├── superuser/                   Platform-level admin panel
-│   └── models.py                Plan, Invoice, BillingTransaction
+├── superuser/                   Platform-level admin, Branding CMS, Staff & Technical Console
+│   ├── models.py                Invoice, BillingTransaction, ActivityLog,
+│   │                            StaffRole, StaffMember, StaffTask
+│   ├── context_processors.py    staff_permissions (`staff_perms`, `staff_member`, `is_main_admin`)
+│   └── views.py                 User-ID OTP auth, Staff OTP login, Branding CMS,
+│                                Technical overview, granular staff access control
 │
 ├── dashboards/                  Library portal dashboard
-├── templates/                   All HTML templates
+├── electron/                    Desktop wrapper (main.js, preload.js, launcher.py, splash.html)
+├── templates/                   All HTML templates (Porcelain & Emerald-Teal Superuser/Staff UI)
 ├── static/                      CSS, JS, images
+├── package.json                 Electron desktop scripts (`npm start`, `npm run build`)
+├── pyrefly.toml                 Static type-check configuration
 └── .env                         Environment configuration (never commit this)
 ```
 
@@ -317,16 +348,18 @@ LMS/
 
 | URL prefix | App | Purpose |
 |---|---|---|
-| `/` | `core` | Public website — home, about, pricing, contact, privacy, terms |
-| `/authentication/` | `accounts` | Sign-in, sign-up, password reset, settings, onboarding wizard |
+| `/` | `core` | Public website — home, about, pricing, contact, privacy, terms, `/site-logo/` |
+| `/authentication/` | `accounts` | Email-OTP sign-in, sign-up, password/OTP recovery, settings, onboarding wizard |
 | `/dashboard/` | `dashboards` | Library admin dashboard |
 | `/books/` | `books` | Catalogue, borrow/return, stock dashboard, import/export |
 | `/members/` | `members` | Member CRUD, clearance, ID card download |
 | `/transactions/` | `transactions` | Issue, return, renew, mark lost, fine payment |
 | `/finance/` | `finance` | Fine listing, waiver, payment recording |
 | `/reports/` | `reports` | All analytics reports and CSV/Excel exports |
-| `/subscriptions/` | `subscriptions` | Plan management |
-| `/superuser/` | `superuser` | SaaS platform admin — libraries, billing, invoices |
+| `/subscriptions/` | `subscriptions` | Plan management & checkout |
+| `/portal/` | `portal` | Student, Teacher, and Member OTP logins, classrooms, study materials, pre-bookings |
+| `/staff/login/` | `superuser` | Dedicated Company Staff Email-OTP login |
+| `/superuser/` | `superuser` | SaaS platform admin (`login/`, `register/`), libraries, billing, invoices, `branding-cms/`, `technical/`, staff & access control |
 | `/admin/` | Django admin | Raw model admin panel |
 
 ---
@@ -412,15 +445,19 @@ All 13 reports are strictly tenant-scoped — a library can never see another li
 
 ## 📧 Email Notifications
 
-All emails dispatch in a background thread so they never delay a view response. WhatsApp Business mirrors the same events. Both channels use exception-swallowing wrappers — a notification failure never causes a server error.
+All emails dispatch in a background thread so they never delay a view response. Before sending, `core.email_service` validates recipient addresses/domains (`is_deliverable_recipient`) and applies aligned `From` / `Reply-To` headers without dead placeholder links to minimize spam flagging. WhatsApp Business mirrors key library events, and both channels use exception-swallowing wrappers so a notification failure never causes a server error.
 
 | Event | Notification |
 |---|---|
-| Library registered | Credentials (username + password) sent to librarian |
+| Email OTP request | 6-digit verification code sent for registration or sign-in |
+| Account registered (all roles) | Registration confirmation email containing the account **User ID** (and Library Code for libraries) |
+| Account login (all roles) | Login confirmation alert sent to the signed-in account email |
+| Library registered (OTP-verified) | Passwordless onboarding summary & Library Code sent to librarian |
 | First login | Welcome email |
-| Password reset | New password delivered by email |
+| Password / account recovery | Recovery notice or reset link delivered by email |
 | Member added / approved | Confirmation to member |
 | Member reactivated | Reactivation notice to member |
+| Member blocked | Block alert to member |
 | Member cleared | Clearance confirmation to member |
 | Overdue (manual trigger) | Overdue reminder to member |
 | Member deleted | Deletion notice to member |
@@ -429,12 +466,14 @@ All emails dispatch in a background thread so they never delay a view response. 
 | Book renewed | Renewal confirmation |
 | Book marked lost | Lost notice to member |
 | Book recovered | Recovery notice to member |
+| Book pre-booking available | Availability alert when a reserved book returns |
 | Fine created | Fine notice to member |
 | Fine payment recorded | Payment confirmation |
 | Fine marked paid (admin) | Receipt to member |
 | Daily fine reminder (auto) | Sent once per day per library, 11 AM–11 PM only |
 | Membership nearing expiry | Renewal reminder |
-| Staff account created | Credentials to new staff member |
+| Company staff onboarded | Passwordless onboarding notice (login via Email ID or Staff ID + OTP; no plaintext password sent) |
+| Portal member onboarded | Role portal access summary (login via Email ID or Member ID + OTP) |
 
 ---
 
@@ -469,24 +508,29 @@ Plans control limits including max books, max members, max copies, staff seats, 
 ## 🛠 Installation & Setup
 
 ### Prerequisites
-- Python 3.10+
-- MySQL 8+ (default) or PostgreSQL 14+
-- pip
+- Python 3.10+ (verified on Python 3.14)
+- SQLite 3 (active local default), or PostgreSQL 14+ / MySQL 8+ for production
+- `pip` or `uv`
+- Node.js (optional, only for running/building the Electron desktop wrapper)
 
 ### Key Python Dependencies
 - `django` 6.0.2
 - `python-decouple` and `python-dotenv` — environment variable loading from `.env`
-- `mysqlclient` or `psycopg2` — database driver
+- `cryptography` — encrypted secrets/tokens
+- `mysqlclient` and `psycopg2-binary` — optional MySQL / PostgreSQL drivers
 - `whitenoise` — static file serving with compression
 - `reportlab` — clearance certificate PDF generation
+- `openpyxl` and `pillow` — Excel import/export and image handling
+- `razorpay` — SaaS billing checkout integration
 
 ### Setup Steps
-1. Clone the repository and create a virtual environment.
-2. Install all dependencies via `pip install -r requirements.txt`.
-3. Copy `.env.example` to `.env` and populate database credentials, email SMTP settings, and WhatsApp API keys.
-4. Run `python manage.py migrate` to apply all database migrations.
-5. Run `python manage.py createsuperuser` to create the Django admin account.
-6. Start the development server with `python manage.py runserver`.
+1. Clone the repository and create/activate a virtual environment (`.venv`).
+2. Install Python dependencies via `pip install -r requirements.txt` (or `uv pip install -r requirements.txt`).
+3. Create `.env` in the project root with your Django secret key, SMTP credentials, and optional billing/WhatsApp keys.
+4. Run `python manage.py migrate` to apply all database migrations (creates `db.sqlite3` by default unless `SQLITE_PATH` or an external DB backend is configured).
+5. Start the development server with `python manage.py runserver`.
+6. Self-register the main platform admin (`CEO / Founder`) at `/superuser/register/` (or create one via `python manage.py createsuperuser`).
+7. *(Optional Desktop Mode)* Run `npm install` and `npm start` to launch the Electron desktop wrapper (`electron/main.js`).
 
 The fine sync daemon starts automatically in the background when the server boots — no separate process, Celery worker, or cron job is needed.
 
@@ -496,12 +540,15 @@ The fine sync daemon starts automatically in the background when the server boot
 
 | Variable | Description |
 |---|---|
-| `SK` | Django secret key |
+| `SECRET_KEY` / `SK` | Django secret key |
 | `DEBUG` | `True` for development, `False` for production |
 | `ALLOWED_HOSTS` | Comma-separated list of allowed hostnames |
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | Database connection details |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Gmail SMTP credentials |
+| `SQLITE_PATH` | Optional custom path for the active SQLite database file |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | Database connection details (when enabling PostgreSQL or MySQL in `config/settings.py`) |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | SMTP server credentials for Email OTP, confirmation, and notification emails |
 | `DEFAULT_FROM_EMAIL` | Sender address for all outgoing emails |
+| `SUPERUSER_REGISTRATION_KEY` | Optional shared key protecting `/superuser/register/` when set |
+| `DG_OFFLINE_MODE`, `ALLOW_DEMO_CHECKOUT` | Offline desktop mode and demo subscription checkout flags |
 | `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN` | WhatsApp Business API credentials |
 | `FINE_SYNC_INTERVAL` | Seconds between fine sync cycles (default: 60) |
 | `FINE_DAILY_REMINDER` | Set to `False` to disable daily fine reminder emails globally |
@@ -512,15 +559,15 @@ The fine sync daemon starts automatically in the background when the server boot
 
 ## 🚢 Deployment
 
-The project is deployed on **Render** at `dooars-granthika.onrender.com`.
+The project is configured for **Render** (`dooars-granthika.onrender.com`) or standard WSGI (`gunicorn`) hosting.
 
 For any production deployment:
 
-- Set `DEBUG = False` and add your domain to `ALLOWED_HOSTS`.
-- Switch the database block in `settings.py` from MySQL to PostgreSQL (the config is already present, commented out).
+- Set `DEBUG = False` and add your domain to `ALLOWED_HOSTS` (with `SESSION_COOKIE_SECURE` / `CSRF_COOKIE_SECURE` enabled).
+- Switch the `DATABASES` block in `config/settings.py` from the default SQLite setup to PostgreSQL or MySQL (both configuration blocks are present in `config/settings.py`).
+- Configure valid SMTP credentials (`EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`) so Email OTP verification and confirmation emails deliver reliably.
 - WhiteNoise handles static file serving — no separate nginx config is needed for static assets.
 - The fine sync daemon runs inside the Django process — no worker dyno or task queue required.
-- SQLite is available in `settings.py` for quick local testing but should not be used in production.
 
 ---
 
@@ -528,7 +575,7 @@ For any production deployment:
 
 Run the test suite per app using Django's standard test runner:
 
-- `python manage.py test accounts`
+- `python manage.py test superuser accounts portal`
 - `python manage.py test books`
 - `python manage.py test members`
 - `python manage.py test transactions`
