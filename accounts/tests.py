@@ -235,3 +235,44 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         )
         self.assertTrue(school_lib.is_academic_institution)
         self.assertEqual(school_lib.get_institute_type_display(), "School Library")
+
+    def test_terms_privacy_and_registration_declaration_acknowledgements(self):
+        terms_resp = self.client.get(reverse("terms"))
+        self.assertEqual(terms_resp.status_code, 200)
+        terms_html = terms_resp.content.decode("utf-8")
+        self.assertIn("Version 1.0", terms_html)
+        self.assertIn("21 December 2026", terms_html)
+        self.assertIn("16. Contact and grievances", terms_html)
+        self.assertNotIn("[INSERT", terms_html)
+
+        privacy_resp = self.client.get(reverse("privacy"))
+        self.assertEqual(privacy_resp.status_code, 200)
+        privacy_html = privacy_resp.content.decode("utf-8")
+        self.assertIn("Version 1.0", privacy_html)
+        self.assertIn("15. Privacy contact and grievance details", privacy_html)
+        self.assertIn("DPDP", privacy_html)
+        self.assertNotIn("[INSERT", privacy_html)
+
+        signup_html = self.client.get(reverse("accounts:signup")).content.decode("utf-8")
+        self.assertIn('name="declaration_terms"', signup_html)
+        self.assertIn('name="declaration_privacy"', signup_html)
+        self.assertIn('name="declaration_authority"', signup_html)
+        self.assertIn('name="marketing_opt_in"', signup_html)
+        self.assertNotIn("Owner Pre-Publication Checklist", signup_html)
+
+        # Incomplete required checkboxes must be rejected
+        bad_resp = self.client.post(reverse("accounts:signup"), {
+            "action": "send_otp",
+            "library_name": "Test Legal Library",
+            "institute_type": "public_library",
+            "institute_email": "legal@example.com",
+            "address": "Main St",
+            "district": "Alipurduar",
+            "state": "West Bengal",
+            "country": "India",
+            "admin_full_name": "Test Admin",
+            "declaration_terms": "accepted",
+            "declaration_privacy": "accepted",
+        })
+        self.assertEqual(bad_resp.status_code, 200)
+        self.assertFalse(Library.objects.filter(institute_email="legal@example.com").exists())

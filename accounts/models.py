@@ -169,6 +169,10 @@ class Library(models.Model):
     state    = models.CharField(max_length=100)
     country  = models.CharField(max_length=100)
 
+    terms_accepted_version      = models.CharField(max_length=20, blank=True, default="")
+    terms_accepted_at           = models.DateTimeField(null=True, blank=True)
+    declaration_acknowledgements = models.JSONField(default=dict, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

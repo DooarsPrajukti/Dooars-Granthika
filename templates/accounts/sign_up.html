@@ -270,28 +270,65 @@
         </div>
       </div>
 
-      <!-- Declaration Section -->
+      <!-- Library Registration Declaration Section (Part A · v1.0) -->
       <div class="form-section">
-        <div class="section-title">📋 Declaration</div>
+        <div class="section-title">📋 Library Registration Declaration <span style="font-size:12px; font-weight:500; color:#64748b;">(Version 1.0)</span></div>
+
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px 16px; margin-bottom:14px; font-size:13px; color:#334155; line-height:1.6;">
+          <p style="font-weight:700; color:#0f172a; margin:0 0 8px;">Declaration by the registering library representative:</p>
+          <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px;">
+            <li>I am at least 18 years old and am authorised by the library, institution or organisation named in this application to create and administer its {{ site_cfg.site_name }} account, accept the Terms of Service on its behalf, and provide accurate registration details.</li>
+            <li>The library name, library type, email address, location and other details supplied by me are accurate, current and not misleading, and I will promptly update information that changes.</li>
+            <li>I will use the library account, Library Code, User ID and Email OTP only for authorised purposes, protect access to the registered email account and never share OTPs with unauthorised persons.</li>
+            <li>I am authorised to add library staff and members and manage their information, and the library will provide notices and obtain all required consents (including parent/guardian authorisation where required by law) before collecting or uploading personal data, photos, ID documents or academic records.</li>
+            <li>The library will collect only information reasonably necessary for library administration, circulation, communication and fee/fine administration, avoiding unnecessary Aadhaar numbers, financial credentials, health or biometric data.</li>
+            <li>The library is responsible for borrowing rules, due dates, grace periods, borrow limits, fine rates, lost/damaged-book charges, working days, time zone, notification settings and its institutional compliance and decisions.</li>
+          </ul>
+        </div>
+
         <div class="form-group" id="declaration-group">
-          <div class="declaration-box">
-            <label class="declaration-label" for="declaration">
-              <input
-                type="checkbox"
-                id="declaration"
-                name="declaration"
-                value="accepted"
-              />
+          <div class="declaration-box" style="display:flex; flex-direction:column; gap:10px;">
+            <label class="declaration-label" for="declaration_terms">
+              <input type="checkbox" id="declaration_terms" name="declaration_terms" value="accepted" />
               <span class="declaration-checkmark"></span>
               <span class="declaration-text">
-                I hereby declare that all the information provided above is accurate and complete to the best of my knowledge.
-                I confirm that I am authorised to register this library on the Dooars Granthika platform and agree to the
-                <a href="#" class="declaration-link">Terms of Service</a> and
-                <a href="#" class="declaration-link">Privacy Policy</a>.
+                I have read and agree to the {{ site_cfg.site_name }}
+                <a href="{% url 'terms' %}" target="_blank" rel="noopener" class="declaration-link">Terms of Service</a>,
+                including the responsibilities of the registering library. <span style="color:#dc2626;">*</span>
+              </span>
+            </label>
+
+            <label class="declaration-label" for="declaration_privacy">
+              <input type="checkbox" id="declaration_privacy" name="declaration_privacy" value="accepted" />
+              <span class="declaration-checkmark"></span>
+              <span class="declaration-text">
+                I have read and understood the {{ site_cfg.site_name }}
+                <a href="{% url 'privacy' %}" target="_blank" rel="noopener" class="declaration-link">Privacy Policy</a>,
+                including how account and service information may be handled. <span style="color:#dc2626;">*</span>
+              </span>
+            </label>
+
+            <label class="declaration-label" for="declaration_authority">
+              <input type="checkbox" id="declaration_authority" name="declaration_authority" value="accepted" />
+              <span class="declaration-checkmark"></span>
+              <span class="declaration-text">
+                I confirm that I am authorised to register this library and that the declarations above are true to the best of my knowledge. <span style="color:#dc2626;">*</span>
               </span>
             </label>
           </div>
-          <div class="error-message">You must accept the declaration to proceed</div>
+          <div class="error-message">Please accept all three required registration acknowledgements to proceed</div>
+        </div>
+
+        <div class="form-group" style="margin-top:10px; margin-bottom:0;">
+          <div class="declaration-box" style="background:#f8fafc; border-style:dashed;">
+            <label class="declaration-label" for="marketing_opt_in">
+              <input type="checkbox" id="marketing_opt_in" name="marketing_opt_in" value="accepted" />
+              <span class="declaration-checkmark"></span>
+              <span class="declaration-text" style="font-size:12.5px; color:#475569;">
+                <strong>Optional communication preference</strong> (not a condition of registration): I would like to receive product announcements and non-essential promotional updates. I can withdraw this preference later.
+              </span>
+            </label>
+          </div>
         </div>
       </div>
 

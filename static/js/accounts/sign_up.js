@@ -118,13 +118,22 @@ function validateInstituteName() {
 }
 
 // ===========================
-// Declaration Validation
+// Declaration Validation (3 separate required acknowledgements)
 // ===========================
+const REQUIRED_DECLARATION_IDS = [
+  "declaration_terms",
+  "declaration_privacy",
+  "declaration_authority"
+];
+
 function validateDeclaration() {
-  const checkbox = document.getElementById("declaration");
-  const box      = document.getElementById("declaration-group");
-  if (!checkbox || !box) return true;
-  const isChecked = checkbox.checked;
+  const box = document.getElementById("declaration-group");
+  if (!box) return true;
+  const boxes = REQUIRED_DECLARATION_IDS
+    .map(id => document.getElementById(id))
+    .filter(Boolean);
+  if (!boxes.length) return true;
+  const isChecked = boxes.every(cb => cb.checked);
   box.classList.toggle("error", !isChecked);
   return isChecked;
 }
@@ -245,13 +254,15 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  // ── Declaration checkbox ──────────────────────────────────────
-  document.getElementById("declaration")
-    ?.addEventListener("change", () => {
-      if (document.getElementById("declaration-group")?.classList.contains("error")) {
-        validateDeclaration();
-      }
-    });
+  // ── Declaration checkboxes ────────────────────────────────────
+  REQUIRED_DECLARATION_IDS.forEach(id => {
+    document.getElementById(id)
+      ?.addEventListener("change", () => {
+        if (document.getElementById("declaration-group")?.classList.contains("error")) {
+          validateDeclaration();
+        }
+      });
+  });
 
   // ── Institute type → show / hide institution name ─────────────
   const instituteType      = document.getElementById("instituteType");

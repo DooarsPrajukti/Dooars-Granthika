@@ -358,6 +358,13 @@ def register_library(request):
                         last_name=last_name,
                     )
 
+                    accepted_at = pending.get("accepted_at")
+                    try:
+                        from datetime import datetime
+                        parsed_accepted_at = datetime.fromisoformat(accepted_at) if accepted_at else timezone.now()
+                    except Exception:
+                        parsed_accepted_at = timezone.now()
+
                     library = Library.objects.create(
                         user=user,
                         library_name=pending["library_name"],
@@ -371,6 +378,9 @@ def register_library(request):
                         country=pending["country"],
                         library_logo=logo_data,
                         library_logo_mime=logo_mime,
+                        terms_accepted_version=pending.get("terms_version", "1.0"),
+                        terms_accepted_at=parsed_accepted_at,
+                        declaration_acknowledgements=pending.get("acknowledgements") or {},
                     )
             except IntegrityError:
                 request.session.pop(session_key, None)
@@ -407,8 +417,12 @@ def register_library(request):
         district        = p.get("district",        "").strip()
         state           = p.get("state",           "").strip()
         country         = p.get("country",         "").strip()
-        admin_full_name = p.get("admin_full_name", "").strip()
-        declaration     = p.get("declaration")
+        admin_full_name       = p.get("admin_full_name", "").strip()
+        legacy_decl           = p.get("declaration")
+        ack_terms             = (p.get("declaration_terms") == "accepted") or bool(legacy_decl)
+        ack_privacy           = (p.get("declaration_privacy") == "accepted") or bool(legacy_decl)
+        ack_authority         = (p.get("declaration_authority") == "accepted") or bool(legacy_decl)
+        marketing_opt_in      = p.get("marketing_opt_in") == "accepted"
 
         required = {
             "Library name":       library_name,
@@ -425,8 +439,11 @@ def register_library(request):
             messages.error(request, f"Please fill in: {', '.join(missing)}.")
             return render(request, "accounts/sign_up.html", base_ctx)
 
-        if not declaration:
-            messages.error(request, "You must accept the declaration to register.")
+        if not (ack_terms and ack_privacy and ack_authority):
+            messages.error(
+                request,
+                "Please accept all three required registration acknowledgements (Terms of Service, Privacy Policy, and Institutional Authority Declaration).",
+            )
             return render(request, "accounts/sign_up.html", base_ctx)
 
         import re
@@ -482,6 +499,14 @@ def register_library(request):
             "state": state,
             "country": country,
             "admin_full_name": admin_full_name,
+            "terms_version": "1.0",
+            "accepted_at": timezone.now().isoformat(),
+            "acknowledgements": {
+                "terms": ack_terms,
+                "privacy": ack_privacy,
+                "authority": ack_authority,
+                "marketing_opt_in": marketing_opt_in,
+            },
             "logo_b64": logo_b64,
             "logo_mime": logo_mime,
             "masked_email": mask_email(institute_email),

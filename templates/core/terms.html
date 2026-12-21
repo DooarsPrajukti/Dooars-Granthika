@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}Terms of Service - Dooars Granthika{% endblock %}
+{% block title %}Terms of Service - {{ site_cfg.site_name }}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/core/legal.css' %}" />
@@ -11,184 +11,272 @@
 <!-- Page Header -->
 <section class="page-header">
   <h1>Terms of Service</h1>
-  <p>Last updated: {% now "F d, Y" %}</p>
+  <p>Effective date: 21 December 2026 &nbsp;|&nbsp; Version 1.0</p>
 </section>
 
 <!-- Terms Content -->
 <section class="legal-content">
   <div class="legal-container">
-    
-    <div class="legal-section" id="section-1" style="--section-index: 0">
-      <h2>1. Agreement to Terms</h2>
+
+    <div class="legal-section" id="section-0" style="--section-index: 0">
       <p>
-        These Terms of Service ("Terms") constitute a legally binding agreement between you and Dooars Granthika ("we," "us," or "our") concerning your access to and use of our library management system and related services.
-      </p>
-      <p>
-        By accessing or using our services, you agree to be bound by these Terms. If you do not agree to these Terms, you may not access or use our services.
+        These Terms of Service ("Terms") govern access to and use of {{ site_cfg.site_name }}, a library management
+        software service operated under the {{ site_cfg.company_name }} name ("Provider", "we", "us" or "our").
+        By registering a library, selecting the required acceptance boxes, accessing the platform or using it on
+        behalf of an institution, the registering institution and its authorised users agree to these Terms.
+        If you do not agree, do not register or use the service.
       </p>
     </div>
-    
-    <div class="legal-section" id="section-2" style="--section-index: 1">
-      <h2>2. Use License</h2>
-      <h3>2.1 Grant of License</h3>
+
+    <div class="legal-section" id="section-1" style="--section-index: 1">
+      <h2>1. Parties, definitions and scope</h2>
       <p>
-        Subject to your compliance with these Terms, we grant you a limited, non-exclusive, non-transferable, revocable license to access and use our services for your internal library management purposes.
+        "Library Customer" means the school, college, university, public library, institutional library,
+        government/rural/urban library or other organisation that registers a library account. "Authorised User" means
+        a person permitted by the Library Customer to use the relevant dashboard or portal, including library
+        administrators, staff, students, teachers and general members. "Library Data" means books, copies, member
+        profiles, staff information, academic details, issue/return records, fines, clearance records, uploaded files
+        and other information entered or generated for a Library Customer. "Platform Account Data" means information
+        used to register, secure, bill, support and administer the Provider relationship.
       </p>
-      
-      <h3>2.2 License Restrictions</h3>
-      <p>You agree not to:</p>
+      <p>
+        These Terms apply to the public website, library registration and setup, library dashboards, book catalogue
+        and copy tracking, member portals, issue/return/renewal workflows, fines, reports, clearance PDFs,
+        notifications, subscription features and any optional desktop wrapper made available as part of
+        {{ site_cfg.site_name }}.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-2" style="--section-index: 2">
+      <h2>2. Eligibility and authority</h2>
       <ul>
-        <li>Modify, copy, or create derivative works of our services</li>
-        <li>Reverse engineer, decompile, or disassemble our services</li>
-        <li>Remove, alter, or obscure any proprietary notices</li>
-        <li>Use our services for any illegal or unauthorized purpose</li>
-        <li>Interfere with or disrupt the integrity or performance of our services</li>
-        <li>Access our services to build a competitive product or service</li>
-        <li>Share your account credentials with unauthorized users</li>
+        <li>The person creating a Library Customer account must be at least 18 years old and authorised to act for the institution. The institution is responsible for ensuring that its acceptance of these Terms is properly approved.</li>
+        <li>Student and other minor members may use a portal only under the supervision and arrangements of the relevant library or institution. The Library Customer must meet all applicable child-protection, education, notice and parent/guardian authorisation requirements.</li>
+        <li>You must not create an account using false, misleading, impersonated or unauthorised information, or register an institution you do not represent.</li>
       </ul>
     </div>
-    
-    <div class="legal-section" id="section-3" style="--section-index: 2">
-      <h2>3. User Accounts</h2>
-      <h3>3.1 Account Creation</h3>
+
+    <div class="legal-section" id="section-3" style="--section-index: 3">
+      <h2>3. Registration, IDs and Email OTP security</h2>
       <p>
-        To use certain features of our services, you must create an account. You agree to provide accurate, current, and complete information during registration and to update such information to keep it accurate, current, and complete.
-      </p>
-      
-      <h3>3.2 Account Security</h3>
-      <p>
-        You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to immediately notify us of any unauthorized use of your account.
-      </p>
-      
-      <h3>3.3 Account Termination</h3>
-      <p>
-        We reserve the right to suspend or terminate your account at any time if you violate these Terms or engage in conduct that we deem inappropriate or harmful to our services or other users.
-      </p>
-    </div>
-    
-    <div class="legal-section" id="section-4" style="--section-index: 3">
-      <h2>4. Payment Terms</h2>
-      <h3>4.1 Subscription Fees</h3>
-      <p>
-        Access to certain features of our services requires payment of subscription fees. All fees are stated in Indian Rupees (INR) and are subject to applicable taxes.
-      </p>
-      
-      <h3>4.2 Billing</h3>
-      <p>
-        Subscription fees are billed in advance on a monthly or annual basis, depending on your selected plan. Payment is due upon receipt of invoice.
-      </p>
-      
-      <h3>4.3 Auto-Renewal</h3>
-      <p>
-        Your subscription will automatically renew at the end of each billing period unless you cancel before the renewal date. You authorize us to charge your payment method for the renewal fees.
-      </p>
-      
-      <h3>4.4 Refunds</h3>
-      <p>
-        Fees are non-refundable except as required by law or as expressly stated in these Terms. We may offer refunds on a case-by-case basis at our sole discretion.
-      </p>
-    </div>
-    
-    <div class="legal-section" id="section-5" style="--section-index: 4">
-      <h2>5. Intellectual Property</h2>
-      <h3>5.1 Our Ownership</h3>
-      <p>
-        All content, features, and functionality of our services, including but not limited to text, graphics, logos, icons, images, audio clips, video clips, data compilations, and software, are owned by Dooars Granthika or our licensors and are protected by copyright, trademark, and other intellectual property laws.
-      </p>
-      
-      <h3>5.2 Your Content</h3>
-      <p>
-        You retain all rights to the content you upload or submit to our services ("User Content"). By uploading or submitting User Content, you grant us a worldwide, non-exclusive, royalty-free license to use, copy, modify, and display such content as necessary to provide our services.
-      </p>
-    </div>
-    
-    <div class="legal-section" id="section-6" style="--section-index: 5">
-      <h2>6. Prohibited Conduct</h2>
-      <p>You agree not to engage in any of the following prohibited activities:</p>
-      <ul>
-        <li>Violating any applicable laws or regulations</li>
-        <li>Infringing on the intellectual property rights of others</li>
-        <li>Transmitting any viruses, malware, or other harmful code</li>
-        <li>Attempting to gain unauthorized access to our systems or networks</li>
-        <li>Interfering with other users' use of our services</li>
-        <li>Collecting or harvesting personal information of other users</li>
-        <li>Using our services for any fraudulent or malicious purpose</li>
-        <li>Impersonating any person or entity</li>
-      </ul>
-    </div>
-    
-    <div class="legal-section" id="section-7" style="--section-index: 6">
-      <h2>7. Disclaimer of Warranties</h2>
-      <p>
-        OUR SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
-      </p>
-      <p>
-        We do not warrant that our services will be uninterrupted, error-free, or completely secure. We do not warrant the accuracy, completeness, or reliability of any content on our services.
-      </p>
-    </div>
-    
-    <div class="legal-section" id="section-8" style="--section-index: 7">
-      <h2>8. Limitation of Liability</h2>
-      <p>
-        TO THE MAXIMUM EXTENT PERMITTED BY LAW, Dooars Granthika SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS OR REVENUES, WHETHER INCURRED DIRECTLY OR INDIRECTLY, OR ANY LOSS OF DATA, USE, GOODWILL, OR OTHER INTANGIBLE LOSSES.
-      </p>
-      <p>
-        OUR TOTAL LIABILITY TO YOU FOR ALL CLAIMS ARISING OUT OF OR RELATED TO THESE TERMS OR OUR SERVICES SHALL NOT EXCEED THE AMOUNT YOU PAID US IN THE TWELVE (12) MONTHS PRIOR TO THE EVENT GIVING RISE TO LIABILITY.
-      </p>
-    </div>
-    
-    <div class="legal-section" id="section-9" style="--section-index: 8">
-      <h2>9. Indemnification</h2>
-      <p>
-        You agree to indemnify, defend, and hold harmless Dooars Granthika and its officers, directors, employees, and agents from and against any claims, liabilities, damages, losses, and expenses arising out of or in any way connected with:
+        Library registration uses email verification by a six-digit one-time password (OTP). The system generates a
+        Library Code (for example, DG-XXXX) and a User ID for library account access. Library and portal users sign in
+        using their User ID and Email OTP. Company/board staff accounts use an Employee ID and Email OTP. The
+        Provider may send registration and login confirmation messages to the registered email address. The OTP
+        mechanism is passwordless; users must keep control of their email account and must never share an OTP with
+        another person.
       </p>
       <ul>
-        <li>Your access to or use of our services</li>
-        <li>Your violation of these Terms</li>
-        <li>Your violation of any third-party rights</li>
-        <li>Any User Content you submit or share</li>
+        <li>You must provide an email address that you are authorised to use and can access. You are responsible for maintaining the security of that mailbox and for promptly reporting suspected unauthorised access.</li>
+        <li>You must not share, sell, transfer or lend a Library Code, User ID, Employee ID, staff credential or OTP except where the platform expressly supports authorised role-based access.</li>
+        <li>The Library Customer must promptly deactivate staff or member access when a person no longer needs it and must configure permissions according to the person's duties.</li>
+        <li>The Provider may require additional verification, restrict access or suspend an account where fraud, compromise, misuse or a security risk is reasonably suspected.</li>
       </ul>
     </div>
-    
-    <div class="legal-section" id="section-10" style="--section-index: 9">
-      <h2>10. Modifications to Services</h2>
+
+    <div class="legal-section" id="section-4" style="--section-index: 4">
+      <h2>4. Library setup and configurable rules</h2>
       <p>
-        We reserve the right to modify, suspend, or discontinue our services (or any part thereof) at any time with or without notice. We shall not be liable to you or any third party for any modification, suspension, or discontinuation of our services.
+        After first library login, the account administrator may be asked to complete setup, including borrowing period,
+        fine rate, grace period, renewal limit, member borrow limits by role, time zone and working days. Other
+        settings may include member validity, self-registration and approval, security controls, notifications and
+        appearance. The Library Customer is responsible for reviewing these settings before using the system and
+        whenever they change.
+      </p>
+      <p>
+        The system may calculate overdue amounts, apply damage or lost-book charges, change transaction/member
+        statuses, block members with overdue loans, create reminders and generate clearance certificates according
+        to the active configuration and recorded data. For example, automatic lost-book handling may be available for
+        transactions overdue by more than 60 days when the relevant setting is enabled. These are administrative
+        tools, not a substitute for the library's own review, rules, due process or applicable law.
       </p>
     </div>
-    
-    <div class="legal-section" id="section-11" style="--section-index: 10">
-      <h2>11. Governing Law</h2>
+
+    <div class="legal-section" id="section-5" style="--section-index: 5">
+      <h2>5. Library Customer responsibilities</h2>
+      <ul>
+        <li>The Library Customer is responsible for the legality, accuracy, relevance and updating of Library Data, including member names, User IDs, email addresses, photos, ID proofs, department/course/year/semester details, staff records and circulation histories.</li>
+        <li>The Library Customer must give individuals appropriate privacy information and obtain/record any consent, authorisation or other lawful permission required before collecting, uploading, disclosing or using their information. This includes parent/guardian steps for children wherever required by applicable law.</li>
+        <li>The Library Customer must ensure that only authorised personnel can view or change member records, staff records, ID documents, financial/fine records, reports and configuration settings. It must periodically review roles and access permissions.</li>
+        <li>The Library Customer must establish and communicate its own borrowing rules, fine and waiver policy, lost/damaged-book procedures, membership conditions, retention schedule and grievance route. The software does not decide whether a fine is legally or institutionally appropriate.</li>
+        <li>The Library Customer must not upload content it has no right to use, including copyrighted books, photographs, study materials, personal documents or third-party databases. It must respond to member requests and complaints concerning its library operations and records.</li>
+        <li>The Library Customer must use exports, reports and clearance certificates carefully, protect downloaded files and avoid sending another person's personal information to an unauthorised recipient.</li>
+      </ul>
+    </div>
+
+    <div class="legal-section" id="section-6" style="--section-index: 6">
+      <h2>6. Permitted use and restrictions</h2>
+      <p>You may use the service only for lawful library administration and the features made available to your account. You must not:</p>
+      <ul>
+        <li>attempt to access another library tenant, another user's account or any system, database, file or endpoint without permission;</li>
+        <li>interfere with platform security, probe or overload infrastructure, introduce malware, scrape or harvest data at scale, or bypass usage limits or access controls;</li>
+        <li>reverse engineer, decompile, copy or create a competing product from the software except to the extent applicable law expressly permits;</li>
+        <li>use the service to send unlawful, deceptive, harassing, discriminatory or unsolicited communications, or to store content that infringes rights or violates law;</li>
+        <li>misuse reports, exports, ID proofs, photographs, OTPs, personal data or payment-related information.</li>
+      </ul>
       <p>
-        These Terms shall be governed by and construed in accordance with the laws of India, without regard to its conflict of law provisions.
-      </p>
-      <p>
-        Any disputes arising out of or related to these Terms or our services shall be resolved in the courts of West Bengal, India.
+        We may investigate suspected misuse and take proportionate steps, including warnings, access restrictions,
+        suspension or termination, subject to applicable law and any institutional agreement.
       </p>
     </div>
-    
-    <div class="legal-section" id="section-12" style="--section-index: 11">
-      <h2>12. Changes to Terms</h2>
+
+    <div class="legal-section" id="section-7" style="--section-index: 7">
+      <h2>7. Library Data, reports and system outputs</h2>
       <p>
-        We may update these Terms from time to time. We will notify you of any material changes by posting the new Terms on this page and updating the "Last updated" date.
+        As between the Library Customer and the Provider, the Library Customer retains its rights in Library Data. The
+        Library Customer grants the Provider a limited, non-exclusive permission to host, store, transmit, back up
+        where configured, display and otherwise process Library Data only as needed to operate, secure, support and
+        improve the service, comply with law, and perform the agreed service. This permission ends when the
+        relevant data is deleted, subject to legal retention, backups and the agreed exit process.
       </p>
       <p>
-        Your continued use of our services after any changes to these Terms constitutes your acceptance of the new Terms.
+        Reports, fine calculations, overdue flags, inventory summaries, member status indicators and clearance
+        certificates are generated from the data and settings supplied to the platform. The Library Customer must
+        check their accuracy and suitability before relying on them for institutional, financial, academic or legal
+        decisions. The Provider does not independently verify every library record or transaction.
       </p>
     </div>
-    
-    <div class="legal-section" id="section-13" style="--section-index: 12">
-      <h2>13. Contact Information</h2>
-      <p>If you have any questions about these Terms, please contact us:</p>
+
+    <div class="legal-section" id="section-8" style="--section-index: 8">
+      <h2>8. Notifications and third-party services</h2>
+      <p>
+        The service may send OTPs, registration and login confirmations, issue/return/renewal messages, overdue and
+        fine reminders, membership notices, clearance confirmations and other transactional messages by email and,
+        where enabled and configured, WhatsApp Business. Delivery depends on the accuracy of contact information,
+        network availability and third-party providers. The Library Customer must configure channels lawfully and
+        ensure recipients are properly informed.
+      </p>
+      <p>
+        Certain features may rely on third-party services such as cloud hosting, email delivery, WhatsApp
+        Business/Meta and Razorpay checkout when enabled. Those providers operate under their own terms and
+        privacy practices. We are not responsible for outages, decisions or acts of a third party outside our
+        reasonable control, but will take reasonable steps to manage providers used to deliver the platform.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-9" style="--section-index: 9">
+      <h2>9. Intellectual property and customer content</h2>
+      <p>
+        {{ site_cfg.site_name }} and its software, source code, interface, design, branding, documentation and related
+        intellectual property are proprietary to the Provider or its licensors and are protected by applicable law.
+        All rights are reserved. No ownership is transferred to a Library Customer. Subject to these Terms and any
+        applicable subscription, the Provider grants a limited, non-exclusive, non-transferable, revocable right to
+        use the service for the Library Customer's internal library operations.
+      </p>
+      <p>
+        The Library Customer remains responsible for obtaining rights and permissions for content it uploads. It grants
+        the Provider only the limited permissions needed to host, display, transmit and process that content for the
+        service.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-10" style="--section-index: 10">
+      <h2>10. Trial, subscriptions, fees and payments</h2>
+      <p>
+        The platform supports a 30-day trial subscription created at registration and subscription plans such as
+        Basic, Silver, Gold, Pro and Enterprise, subject to publication and configuration by the Provider. At launch,
+        customer features may remain unrestricted while no company plans have been published; strict feature and quota
+        limits apply after plans are published. This does not create a promise of permanent free access or unlimited usage.
+      </p>
+      <ul>
+        <li>The current plan, price, billing period, limits, included features, taxes and renewal terms will be shown in the applicable plan page, order, invoice or checkout before payment. The in-app/checkout disclosure for the relevant purchase will control where it is more specific.</li>
+        <li>Razorpay checkout may be used where enabled. Payment credentials are handled through the payment provider interface. The Provider may receive payment status, amount, transaction reference, invoice and billing details needed to administer the subscription; do not send card PINs, banking passwords or payment OTPs to the Provider.</li>
+        <li>A recurring payment or automatic renewal will apply only where it is clearly disclosed and separately authorised through the payment method or mandate. Any cancellation process, renewal date, refund or credit terms applicable to a plan are displayed at checkout or in the relevant order/plan terms.</li>
+        <li>Unless applicable law or the applicable order requires otherwise, cancellation of a subscription stops future renewal but does not automatically refund charges already incurred for a period that has begun. This clause does not limit mandatory consumer rights or a refund expressly promised in an order.</li>
+        <li>We may change plans, pricing, quotas or features prospectively. We will provide reasonable notice for material paid-plan changes where practicable and will not retroactively change a period already paid for except where permitted by law or agreed by the customer.</li>
+      </ul>
+    </div>
+
+    <div class="legal-section" id="section-11" style="--section-index: 11">
+      <h2>11. Availability, maintenance and backups</h2>
+      <p>
+        We aim to keep the service operational, but do not promise uninterrupted or error-free availability unless a
+        separate written service-level agreement says otherwise. Maintenance, upgrades, internet failures, hosting or
+        email-provider outages, force majeure events and security responses may affect availability. The Library
+        Customer remains responsible for maintaining accurate source records and keeping any exports or backups it
+        needs. Any backup feature, frequency or retention must be checked in the account configuration or a separate
+        written agreement; no particular backup recovery time is promised by these Terms.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-12" style="--section-index: 12">
+      <h2>12. Suspension and termination</h2>
+      <p>
+        A Library Customer may stop using the service and request account closure through the designated
+        support/contact channel. We may suspend or terminate access where required by law, where charges remain
+        unpaid after notice, where the account is compromised, where there is a material breach, or where continued
+        use presents a material security, legal or operational risk. Where reasonably practicable, we will give notice
+        and an opportunity to address the issue, except where immediate action is required.
+      </p>
+      <p>
+        Before closure, the Library Customer should export the Library Data it needs and resolve outstanding
+        subscription, member and institutional matters. After closure, data may be retained for a limited period to
+        support export, legal compliance, dispute resolution, security and backup cycles, and then deleted or
+        anonymised in accordance with the Privacy Policy and any separate agreement.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-13" style="--section-index: 13">
+      <h2>13. Disclaimers and limitation of responsibility</h2>
+      <p>
+        The service is provided as a software tool to assist library operations. To the maximum extent permitted by
+        law, we do not warrant that the service will meet every institution-specific requirement, that every message
+        will be delivered, that every record entered by a user will be accurate, or that system outputs will be free from
+        error. The Library Customer must independently verify important records, charges, notices, certificates,
+        reports and decisions.
+      </p>
+      <p>
+        Nothing in these Terms excludes or limits liability that cannot lawfully be excluded or limited, including liability
+        arising from fraud, wilful misconduct or other non-excludable statutory obligations. Subject to that rule and
+        applicable law, neither party will be liable to the other for indirect or consequential loss, loss of profits,
+        goodwill or anticipated savings arising from ordinary use of the service. Any further allocation or cap on
+        liability should be set out in a separately negotiated institutional agreement.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-14" style="--section-index: 14">
+      <h2>14. Indemnity by the Library Customer</h2>
+      <p>
+        To the extent permitted by law, the Library Customer will cooperate with the Provider and be responsible for
+        third-party claims, losses and reasonable costs arising from its unlawful or unauthorised Library Data, its
+        failure to provide required notices or obtain required permissions, its breach of these Terms, its infringement
+        of third-party rights, or its misuse of the platform. This does not require the Library Customer to indemnify the
+        Provider for the Provider's own unlawful conduct, negligence or breach of applicable law.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-15" style="--section-index: 15">
+      <h2>15. Changes, governing law and disputes</h2>
+      <p>
+        We may update these Terms to reflect product, operational or legal changes. The updated version will show a
+        new effective date and will be made available through the website or application. Material changes may be
+        notified to the registered library email or in-app notice. Continued use after the effective date of an update
+        constitutes acceptance where legally permitted; if the Library Customer does not agree, it should stop using
+        the affected service and contact us about closure/export.
+      </p>
+      <p>
+        These Terms are governed by the laws of India. Disputes will be subject to the courts having jurisdiction under
+        applicable Indian law, without excluding any mandatory consumer or statutory forum available to a user. A
+        separate written agreement may set out a different lawful dispute-resolution mechanism.
+      </p>
+    </div>
+
+    <div class="legal-section" id="section-16" style="--section-index: 16">
+      <h2>16. Contact and grievances</h2>
+      <p>
+        For account, service, subscription or Terms-related concerns, contact {{ site_cfg.company_name }} using the details set out in
+        <a href="{% url 'privacy' %}#section-15">Privacy Policy — Section 15 (Privacy contact and grievance details)</a>.
+      </p>
       <div class="contact-box">
         <ul>
-          <li><strong>Email:</strong> <a href="mailto:dooarsprajukti@gmail.com">dooarsprajukti@gmail.com</a></li>
-          <li><strong>Email:</strong> <a href="mailto:dooarsprajukti@gmail.com">dooarsprajukti@gmail.com</a></li>
-          <li><strong>Phone:</strong> +91-XXXX-XXXXXX</li>
+          <li><strong>Operator:</strong> {{ site_cfg.company_name }}</li>
+          <li><strong>Support &amp; Grievance Email:</strong> <a href="mailto:{{ site_cfg.support_email }}">{{ site_cfg.support_email }}</a></li>
+          <li><strong>Phone:</strong> {{ site_cfg.support_phone }}</li>
+          <li><strong>Address:</strong> {{ site_cfg.office_address|linebreaksbr }}</li>
         </ul>
       </div>
     </div>
-    
+
   </div>
 </section>
 {% endblock %}
