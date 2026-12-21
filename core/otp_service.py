@@ -179,15 +179,13 @@ def verify_otp(*, scope: str, purpose: str, identifier: str, code: str, otp_id: 
 # ─────────────────────────────────────────────────────────────────────────────
 
 def resolve_superuser_account(identifier: str):
-    """Find a User by email or username (provided User ID)."""
+    """Find a User strictly by username (User ID) — email login is not allowed."""
     clean = (identifier or "").strip()
-    if not clean:
+    if not clean or "@" in clean:
         return None
     User = get_user_model()
     return (
-        User.objects.filter(
-            Q(username__iexact=clean) | Q(email__iexact=clean)
-        )
+        User.objects.filter(username__iexact=clean)
         .order_by("-is_superuser", "id")
         .first()
     )

@@ -231,7 +231,7 @@ def superuser_login(request):
             user = User.objects.filter(pk=pending.get('user_id'), is_superuser=True, is_active=True).first()
             if not user or not user.email:
                 request.session.pop(session_key, None)
-                messages.error(request, 'Session expired. Please enter your Email or User ID again.')
+                messages.error(request, 'Session expired. Please enter your User ID again.')
                 return redirect('superuser:login')
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_SUPERUSER,
@@ -285,15 +285,19 @@ def superuser_login(request):
             next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
             return redirect(next_url or 'superuser:dashboard')
 
-        # Step 1: Resolve Email or User ID and send OTP
+        # Step 1: Resolve User ID only (no email login) and send OTP to registered email
         identifier = request.POST.get('username', '').strip()
         if not identifier:
-            messages.error(request, 'Please enter your Email ID or User ID.')
+            messages.error(request, 'Please enter your User ID.')
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
+
+        if '@' in identifier:
+            messages.error(request, 'Please sign in using your User ID only (email login is disabled).')
             return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
 
         candidate = resolve_superuser_account(identifier)
         if candidate is None:
-            messages.error(request, 'No account found with that Email or User ID.')
+            messages.error(request, 'No account found with that User ID.')
             return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
 
         if not candidate.is_active:
@@ -2185,10 +2189,13 @@ def staff_deactivate(request, pk):
 @superuser_only
 def roles_list(request):
     """Only true superuser manages roles."""
-    roles = StaffRole.objects.annotate(
+    import json
+    roles = list(StaffRole.objects.annotate(
         primary_count=Count('primary_staff', distinct=True),
         secondary_count=Count('secondary_staff', distinct=True),
-    ).order_by('level')
+    ).order_by('level'))
+    for role in roles:
+        role.permissions_json = json.dumps(role.permissions or {})
     return render(request, 'superuser/staff/roles_list.html', {
         'roles': roles,
         'dept_choices': StaffRole.DEPT_CHOICES,

@@ -10,12 +10,19 @@ def staff_permissions(request):
     if not user or not user.is_authenticated:
         return {}
 
+    presets_json = {
+        pkey: [k for k, v in pdata['perms'].items() if v]
+        for pkey, pdata in STAFF_ACCESS_PRESETS.items()
+    }
+    presets_json['none'] = []
+
     if user.is_superuser:
         return {
             'requesting_staff': None,
             'staff_perms': {k: True for k in STAFF_PERMISSION_KEYS},
             'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
             'staff_access_presets': STAFF_ACCESS_PRESETS,
+            'staff_access_presets_json': presets_json,
         }
 
     staff = getattr(user, 'staff_profile', None)
@@ -25,6 +32,7 @@ def staff_permissions(request):
             'staff_perms': staff.effective_permissions,
             'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
             'staff_access_presets': STAFF_ACCESS_PRESETS,
+            'staff_access_presets_json': presets_json,
         }
 
     return {
@@ -32,4 +40,5 @@ def staff_permissions(request):
         'staff_perms': {k: False for k in STAFF_PERMISSION_KEYS},
         'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
         'staff_access_presets': STAFF_ACCESS_PRESETS,
+        'staff_access_presets_json': presets_json,
     }

@@ -1,3 +1,20 @@
 {
-    "workbench.colorTheme": "Default Dark Modern"
+    "workbench.colorTheme": "Default Dark Modern",
+    "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}\\.venv\\Lib\\site-packages"
+    ],
+    "python.analysis.exclude": [
+        "**/.venv/**",
+        "**/node_modules/**",
+        "**/Dooars-Granthika/**",
+        "**/Dooars Granthika Offline Version/**"
+    ],
+    "html.validate.scripts": false,
+    "html.validate.styles": false,
+    "css.lint.unknownAtRules": "ignore",
+    "files.exclude": {
+        "**/__pycache__": true
+    }
 }

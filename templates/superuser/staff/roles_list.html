@@ -32,7 +32,17 @@
           <td><span class="badge badge-{% if role.is_active %}active{% else %}neutral{% endif %}">{% if role.is_active %}Active{% else %}Inactive{% endif %}</span></td>
           <td>
             <div class="td-actions">
-              <button class="btn btn-secondary btn-sm" data-perms='{{ role.permissions|default:"{}" }}' onclick="openRoleModal({{ role.pk }}, '{{ role.name|escapejs }}', {{ role.level }}, '{{ role.department }}', '{{ role.description|escapejs }}', {{ role.is_active|lower }}, this)">Edit</button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm edit-role-btn"
+                data-pk="{{ role.pk }}"
+                data-name="{{ role.name }}"
+                data-level="{{ role.level }}"
+                data-dept="{{ role.department }}"
+                data-desc="{{ role.description }}"
+                data-active="{{ role.is_active|lower }}"
+                data-perms="{{ role.permissions_json }}"
+              >Edit</button>
               <form method="post" action="{% url 'superuser:role_delete' role.pk %}" style="display:inline;" onsubmit="return confirm('Delete role {{ role.name }}?')">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-ghost btn-sm btn-icon" {% if role.primary_count > 0 %}disabled title="Has active staff"{% endif %}>
@@ -118,7 +128,7 @@
 {% block extra_js %}
 <script>
 const modal = document.getElementById('role-modal');
-function openRoleModal(pk, name, level, dept, desc, active, btn) {
+function openRoleModal(pk, name, level, dept, desc, active, permsJson) {
   document.getElementById('modal-title').textContent = pk ? 'Edit Role' : 'Add Role';
   document.getElementById('role-form').action = pk
     ? `/superuser/roles/${pk}/save/`
@@ -130,14 +140,27 @@ function openRoleModal(pk, name, level, dept, desc, active, btn) {
   if (dept) document.getElementById('role-dept').value = dept;
 
   let perms = {};
-  if (btn && btn.dataset.perms) {
-    try { perms = JSON.parse(btn.dataset.perms.replace(/'/g, '"').replace(/True/g, 'true').replace(/False/g, 'false')); } catch (e) {}
+  if (permsJson) {
+    try { perms = JSON.parse(permsJson); } catch (e) {}
   }
   document.querySelectorAll('.role-perm-cb').forEach(cb => {
     cb.checked = !!perms[cb.dataset.perm];
   });
   modal.style.display = 'flex';
 }
+document.querySelectorAll('.edit-role-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    openRoleModal(
+      btn.dataset.pk,
+      btn.dataset.name,
+      btn.dataset.level,
+      btn.dataset.dept,
+      btn.dataset.desc,
+      btn.dataset.active !== 'false',
+      btn.dataset.perms
+    );
+  });
+});
 function closeRoleModal() { modal.style.display = 'none'; }
 modal.addEventListener('click', e => { if (e.target === modal) closeRoleModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRoleModal(); });

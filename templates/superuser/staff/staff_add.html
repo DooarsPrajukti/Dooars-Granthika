@@ -199,13 +199,10 @@
 
 {% block extra_js %}
 {% if request.user.is_superuser %}
+{{ staff_access_presets_json|json_script:"access-presets-data" }}
 <script>
-const ACCESS_PRESETS = {
-  {% for pkey, pdata in staff_access_presets.items %}
-  "{{ pkey }}": [{% for k, v in pdata.perms.items %}{% if v %}"{{ k }}"{% if not forloop.last %},{% endif %}{% endif %}{% endfor %}],
-  {% endfor %}
-  "none": []
-};
+const presetsEl = document.getElementById('access-presets-data');
+const ACCESS_PRESETS = presetsEl ? JSON.parse(presetsEl.textContent) : {};
 document.querySelectorAll('.preset-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const allowed = new Set(ACCESS_PRESETS[btn.dataset.preset] || []);
