@@ -91,36 +91,31 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertRedirects(resp2, reverse('superuser:login'))
         self.assertFalse(User.objects.filter(username='attacker').exists())
 
-        # Superuser login via Email ID + OTP
+        # Superuser login page works and renders Dooars-Granthika Login
         login_page = self.client.get(reverse('superuser:login'))
         self.assertEqual(login_page.status_code, 200)
         self.assertIn('Dooars-Granthika Login', login_page.content.decode('utf-8'))
 
-        req_otp = self.client.post(reverse('superuser:login'), {
+        # Email login MUST be rejected on Dooars-Granthika Login (User ID only)
+        before_count = len(mail.outbox)
+        email_attempt = self.client.post(reverse('superuser:login'), {
             'action': 'send_otp',
             'username': 'root@example.com',
         })
-        self.assertEqual(req_otp.status_code, 200)
-        login_otp = _extract_otp_from_mail(mail.outbox[-1])
+        self.assertEqual(email_attempt.status_code, 200)
+        self.assertEqual(len(mail.outbox), before_count)
 
+        # Login via User ID (username) + OTP succeeds
+        self.client.post(reverse('superuser:login'), {
+            'action': 'send_otp',
+            'username': 'rootadmin',
+        })
+        login_otp = _extract_otp_from_mail(mail.outbox[-1])
         verify_login = self.client.post(reverse('superuser:login'), {
             'action': 'verify_otp',
             'otp_code': login_otp,
         })
         self.assertRedirects(verify_login, reverse('superuser:dashboard'))
-
-        # Also verify login via User ID (username) + OTP
-        self.client.get(reverse('superuser:logout'))
-        self.client.post(reverse('superuser:login'), {
-            'action': 'send_otp',
-            'username': 'rootadmin',
-        })
-        login_otp2 = _extract_otp_from_mail(mail.outbox[-1])
-        verify_login2 = self.client.post(reverse('superuser:login'), {
-            'action': 'verify_otp',
-            'otp_code': login_otp2,
-        })
-        self.assertRedirects(verify_login2, reverse('superuser:dashboard'))
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_separate_staff_otp_login_and_granular_permissions(self, _mock_mail):
@@ -165,10 +160,10 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertTrue(staff.can_access_portal)
         self.client.logout()
 
-        # Staff cannot request OTP on Superuser login page
+        # Staff cannot request OTP on Superuser login page even with User ID
         su_login_attempt = self.client.post(reverse('superuser:login'), {
             'action': 'send_otp',
-            'username': 'staff1@example.com',
+            'username': 'staff1',
         })
         self.assertEqual(su_login_attempt.status_code, 200)
         self.assertEqual(len(mail.outbox), 0)
