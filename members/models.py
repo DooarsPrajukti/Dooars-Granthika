@@ -205,6 +205,7 @@ class Member(models.Model):
     STATUS_CHOICES = [
         ("active", "Active"),
         ("inactive", "Inactive"),
+        ("blocked", "Blocked"),
         ("passout", "Pass Out"),
     ]
 

@@ -229,19 +229,19 @@
                     type="text"
                     name="member_id"
                     id="memberIdInput"
-                    class="id-field-input{% if form.member_id.errors %} id-field-input--error{% endif %}"
+                    class="id-field-input{% if form.member.errors %} id-field-input--error{% endif %}"
                     placeholder="e.g. DGDGRST0326001"
                     autocomplete="off"
                     spellcheck="false"
                     autofocus
-                    value="{{ form.member_id.value|default:'' }}"
+                    value="{{ request.POST.member_id|default:'' }}"
                   >
                   <span class="id-field-status" id="memberIdStatus"></span>
                 </div>
-                {% if form.member_id.errors %}
+                {% if form.member.errors %}
                 <p class="form-error" id="memberIdError">
                   <svg viewBox="0 0 16 16" fill="none" style="width:13px;height:13px;flex-shrink:0"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 5v3.5M8 10.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                  {{ form.member_id.errors.0 }}
+                  {{ form.member.errors.0 }}
                 </p>
                 {% else %}
                 <p class="form-error is-hidden" id="memberIdError"></p>
@@ -311,18 +311,18 @@
                     type="text"
                     name="book_copy_id"
                     id="bookCopyIdInput"
-                    class="id-field-input{% if form.book_copy_id.errors %} id-field-input--error{% endif %}"
+                    class="id-field-input{% if form.book_copy.errors %} id-field-input--error{% endif %}"
                     placeholder="e.g. BK-001"
                     autocomplete="off"
                     spellcheck="false"
-                    value="{{ form.book_copy_id.value|default:'' }}"
+                    value="{{ request.POST.book_copy_id|default:'' }}"
                   >
                   <span class="id-field-status" id="bookCopyIdStatus"></span>
                 </div>
-                {% if form.book_copy_id.errors %}
+                {% if form.book_copy.errors %}
                 <p class="form-error" id="bookCopyIdError">
                   <svg viewBox="0 0 16 16" fill="none" style="width:13px;height:13px;flex-shrink:0"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 5v3.5M8 10.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                  {{ form.book_copy_id.errors.0 }}
+                  {{ form.book_copy.errors.0 }}
                 </p>
                 {% else %}
                 <p class="form-error is-hidden" id="bookCopyIdError"></p>

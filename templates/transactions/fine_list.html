@@ -183,7 +183,11 @@
               <span class="fine-id">#F{{ fine.id|stringformat:"04d" }}</span>
             </td>
             <td class="td-id">
+              {% if fine.transaction %}
               <a href="{% url 'transactions:transaction_detail' fine.transaction.id %}" class="txn-id-link">#{{ fine.transaction.id }}</a>
+              {% else %}
+              <span class="txn-id-link">—</span>
+              {% endif %}
             </td>
             <td class="td-member">
               <div class="member-cell">

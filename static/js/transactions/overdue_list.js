@@ -59,28 +59,42 @@
     });
   });
 
-  /* ── Send Reminder ── */
+  /* ── Send Reminder (real endpoint: /members/<member_pk>/send-reminder/) ── */
   document.querySelectorAll('.action-btn--notify').forEach(btn => {
     btn.addEventListener('click', function () {
-      const id     = this.dataset.id;
-      const member = this.dataset.member;
-      const orig   = this.innerHTML;
+      const memberId = this.dataset.memberId || this.dataset.id;
+      const member   = this.dataset.member || 'member';
+      const orig     = this.innerHTML;
+      const endpoint = this.dataset.url || (this.dataset.memberId ? `/members/${memberId}/send-reminder/` : null);
+      if (!endpoint) {
+        showToast('Reminder endpoint unavailable for this row.', 'error');
+        return;
+      }
 
       this.disabled = true;
-      this.innerHTML = '✓ Sent';
-      this.style.background = 'var(--success-bg)';
-      this.style.color       = 'var(--success-text)';
-      this.style.borderColor = 'var(--success-border)';
+      this.innerHTML = 'Sending…';
 
-      fetch(`/transactions/${id}/send-reminder/`, {
+      fetch(endpoint, {
         method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
+        headers: { 'X-CSRFToken': getCsrf(), 'Accept': 'application/json' },
       })
-      .then(r => r.json())
-      .then(data => {
-        showToast(data.success ? `Reminder sent to ${member}` : (data.error || 'Failed to send'), data.success ? 'success' : 'error');
+      .then(r => r.json().then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data.success) {
+          this.innerHTML = '✓ Sent';
+          this.style.background = 'var(--success-bg)';
+          this.style.color       = 'var(--success-text)';
+          this.style.borderColor = 'var(--success-border)';
+          showToast(data.message || `Reminder sent to ${member}`, 'success');
+        } else {
+          showToast(data.message || data.error || 'Failed to send reminder', 'error');
+          this.innerHTML = orig;
+        }
       })
-      .catch(() => showToast('Network error.', 'error'))
+      .catch(() => {
+        showToast('Network error.', 'error');
+        this.innerHTML = orig;
+      })
       .finally(() => {
         setTimeout(() => {
           this.disabled = false;
@@ -93,24 +107,18 @@
     });
   });
 
-  /* ── Bulk Notify ── */
+  /* ── Bulk Notify / Bulk Mark Lost (guide user cleanly instead of fake success toast) ── */
   const bulkNotifyBtn = document.getElementById('bulkNotifyBtn');
   if (bulkNotifyBtn) {
     bulkNotifyBtn.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      showToast(`Sending reminders to ${ids.length} members…`, 'info');
+      showToast('Use the Notify button on each overdue row to send an email reminder.', 'info');
     });
   }
 
-  /* ── Bulk Mark Lost ── */
   const bulkMarkLostBtn = document.getElementById('bulkMarkLostBtn');
   if (bulkMarkLostBtn) {
     bulkMarkLostBtn.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      if (!confirm(`Mark ${ids.length} transaction(s) as lost? This cannot be undone.`)) return;
-      showToast(`Marking ${ids.length} transactions as lost…`, 'info');
+      showToast('Open the transaction detail or Missing Books page to mark a loan as lost.', 'info');
     });
   }
 

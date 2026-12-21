@@ -67,17 +67,27 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn(lib.user.username, mail.outbox[-1].body)
         self.assertIn(lib.library_code, mail.outbox[-1].body)
 
-        # Email ID & Library Code are rejected on Library Sign-In (User ID + OTP only)
+        # Library Code is rejected on Library Sign-In, while Email ID & User ID MUST work
         before_count = len(mail.outbox)
-        self.client.post(reverse("accounts:signin"), {
-            "action": "send_otp",
-            "username": "libadmin@example.com",
-        })
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": lib.library_code,
         })
         self.assertEqual(len(mail.outbox), before_count)
+
+        # Login using Email ID + OTP succeeds
+        self.client.post(reverse("accounts:signin"), {
+            "action": "send_otp",
+            "username": "libadmin@example.com",
+        })
+        self.assertEqual(len(mail.outbox), before_count + 1)
+        otp_email = _extract_otp(mail.outbox[-1])
+        login_email = self.client.post(reverse("accounts:signin"), {
+            "action": "verify_otp",
+            "otp_code": otp_email,
+        })
+        self.assertRedirects(login_email, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.client.post(reverse("accounts:signout"))
 
         # Login using Provided User ID (username) + OTP succeeds
         self.client.post(reverse("accounts:signin"), {
@@ -142,23 +152,35 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertTrue(portal_user.username.startswith("USR"))
         self.assertNotEqual(portal_user.username, student.member_id)
 
-        # Student ID & Email ID are rejected on Student Portal login (User ID + OTP only)
+        # Student ID is rejected on Student Portal login, while Email ID & User ID MUST work
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": "INST-STU-007",
         })
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Login using Email ID -> OTP sent to student email
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": "ananya@example.com",
         })
-        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
+        otp_email = _extract_otp(mail.outbox[-1])
+        resp_email = self.client.post(reverse("portal:student_login"), {
+            "action": "verify_otp",
+            "otp_code": otp_email,
+        })
+        self.assertRedirects(resp_email, reverse("portal:student_dashboard"))
+        self.client.post(reverse("portal:portal_logout"))
 
-        # Login strictly using User ID -> OTP sent to student email
+        # Login using User ID -> OTP sent to student email
+        before = len(mail.outbox)
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": portal_user.username,
         })
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox), before + 1)
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         otp1 = _extract_otp(mail.outbox[-1])
         resp1 = self.client.post(reverse("portal:student_login"), {
@@ -276,3 +298,151 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         })
         self.assertEqual(bad_resp.status_code, 200)
         self.assertFalse(Library.objects.filter(institute_email="legal@example.com").exists())
+
+    def test_otp_delivery_failure_does_not_fake_success(self):
+        from core.models import OTPVerification
+        with patch("core.email_service.send_otp_email", return_value=False):
+            resp = self.client.post(reverse("accounts:signup"), {
+                "action": "send_otp",
+                "library_name": "SMTP Fail Library",
+                "institute_type": "public_library",
+                "institute_email": "smtpfail@example.com",
+                "address": "Road",
+                "district": "Alipurduar",
+                "state": "West Bengal",
+                "country": "India",
+                "admin_full_name": "Test Admin",
+                "declaration": "accepted",
+            })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Unable to send verification OTP email")
+        # OTP record must be invalidated on failed delivery
+        self.assertFalse(
+            OTPVerification.objects.filter(recipient_email="smtpfail@example.com", is_used=False).exists()
+        )
+
+    def test_teacher_and_member_email_otp_login(self):
+        plan = Plan.objects.create(
+            name="Pro All",
+            slug="pro-all",
+            tier=Plan.TIER_PRO,
+            price=999,
+            duration_days=30,
+            allow_teacher_portal=True,
+            allow_member_portal=True,
+        )
+        # Teacher (academic library)
+        inst_admin = User.objects.create_user(username="inst_e1", password=None)
+        inst_lib = Library.objects.create(
+            user=inst_admin, library_name="Inst E1", institute_name="College E1",
+            institute_type="college_library", institute_email="inste1@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        Subscription.objects.create(
+            library=inst_lib, plan=plan, status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(), expiry_date=date.today() + timedelta(days=30),
+        )
+        teacher = Member.objects.create(
+            owner=inst_admin, role="teacher", member_id="TCH-E1",
+            first_name="Suman", last_name="Sen", email="teacher.e1@example.com",
+            phone="9876500001", date_of_birth=date(1986, 3, 1), gender="M",
+        )
+        # Rural general member
+        pub_admin = User.objects.create_user(username="pub_e1", password=None)
+        pub_lib = Library.objects.create(
+            user=pub_admin, library_name="Pub E1", institute_name="Village Library",
+            institute_type="government_rural", institute_email="pube1@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        Subscription.objects.create(
+            library=pub_lib, plan=plan, status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(), expiry_date=date.today() + timedelta(days=30),
+        )
+        gen = Member.objects.create(
+            owner=pub_admin, role="general", member_id="MEM-E1",
+            first_name="Bikash", last_name="Das", email="member.e1@example.com",
+            phone="9876500002", date_of_birth=date(1993, 6, 1), gender="M",
+        )
+        from portal.services import provision_portal_account
+        provision_portal_account(teacher, library=inst_lib, send_email=False)
+        provision_portal_account(gen, library=pub_lib, send_email=False)
+
+        # Teacher login with Email ID
+        self.client.post(reverse("portal:teacher_login"), {"action": "send_otp", "username": "teacher.e1@example.com"})
+        t_otp = _extract_otp(mail.outbox[-1])
+        t_resp = self.client.post(reverse("portal:teacher_login"), {"action": "verify_otp", "otp_code": t_otp})
+        self.assertRedirects(t_resp, reverse("portal:teacher_dashboard"))
+        self.client.post(reverse("portal:portal_logout"))
+
+        # General member login with Email ID
+        self.client.post(reverse("portal:member_login"), {"action": "send_otp", "username": "member.e1@example.com"})
+        m_otp = _extract_otp(mail.outbox[-1])
+        m_resp = self.client.post(reverse("portal:member_login"), {"action": "verify_otp", "otp_code": m_otp})
+        self.assertRedirects(m_resp, reverse("portal:member_dashboard"))
+
+    def test_security_regression_clearance_xss_webhook_and_uploads(self):
+        from decimal import Decimal
+        from books.models import Book, Category
+        from finance.models import Fine, PaymentSettings
+        from transactions.models import Transaction
+        from portal.forms import StudyMaterialForm
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        admin_user = User.objects.create_user(username="sec_lib", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Sec Library", institute_name="Sec Inst",
+            institute_type="Institution", institute_email="sec@example.com",
+            address="Main Road", district="Alipurduar", state="WB", country="India",
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+
+        # 1. Clearance MUST block member with active loan & unpaid finance.Fine
+        m = Member.objects.create(
+            owner=admin_user, role="student", member_id="SEC-STU-1",
+            first_name="Test", last_name="Due", email="due@example.com",
+            phone="9876500009", date_of_birth=date(2004, 1, 1), gender="M",
+        )
+        cat = Category.objects.create(owner=admin_user, name="</script><script>alert(1)</script>", slug="xss-cat")
+        b = Book.objects.create(owner=admin_user, isbn="SEC-ISBN-1", title="Sec Book", author="Author", category=cat)
+        txn = Transaction.objects.create(
+            library=lib, member=m, book=b,
+            issue_date=date.today() - timedelta(days=20),
+            due_date=date.today() - timedelta(days=5),
+            status=Transaction.STATUS_OVERDUE,
+        )
+        Fine.objects.create(library=lib, transaction=txn, fine_type=Fine.TYPE_OVERDUE, amount=Decimal("50.00"))
+        self.client.force_login(admin_user)
+        cc = self.client.post(reverse("members:clearance_check"), {"member_id": "SEC-STU-1"}).json()
+        self.assertTrue(cc["success"])
+        self.assertFalse(cc["data"]["is_cleared"])
+        self.assertEqual(cc["data"]["pending_books"], 1)
+        self.assertEqual(cc["data"]["pending_fines"], 50.0)
+
+        # 2. Dashboard MUST escape </script> inside category JSON (json_script)
+        dash_html = self.client.get(reverse("accounts:admin_dashboard")).content.decode("utf-8")
+        self.assertNotIn("</script><script>alert(1)</script>", dash_html)
+        self.assertIn("\\u003C/script\\u003E", dash_html)
+
+        # 3. Razorpay webhook MUST fail closed (403) when webhook_secret is unset
+        PaymentSettings.objects.create(library=lib, key_id="rzp_test_123", is_active=True, webhook_secret="")
+        wh = self.client.post(
+            reverse("finance:razorpay_webhook", args=[lib.pk]),
+            data='{"event":"payment.captured"}',
+            content_type="application/json",
+        )
+        self.assertEqual(wh.status_code, 403)
+
+        # 4. Razorpay payment_success MUST reject GET (405)
+        self.assertEqual(self.client.get(reverse("finance:payment_success")).status_code, 405)
+
+        # 5. StudyMaterialForm MUST reject .html / .svg uploads and ftp:// URLs
+        bad_html_form = StudyMaterialForm(
+            data={"title": "Bad", "material_type": "note"},
+            files={"upload_file": SimpleUploadedFile("evil.html", b"<script>alert(1)</script>", content_type="text/html")},
+        )
+        self.assertFalse(bad_html_form.is_valid())
+        bad_url_form = StudyMaterialForm(
+            data={"title": "Bad URL", "material_type": "link", "external_url": "ftp://example.com/a"},
+        )
+        self.assertFalse(bad_url_form.is_valid())

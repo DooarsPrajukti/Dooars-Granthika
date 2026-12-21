@@ -85,8 +85,8 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertIn('Employee ID', mail.outbox[-1].body)
         self.assertIn('EMP-CEO001', mail.outbox[-1].body)
 
-        # Logout and verify unauthenticated user cannot register another superuser
-        self.client.get(reverse('superuser:logout'))
+        # Logout (POST-only for CSRF protection) and verify unauthenticated user cannot register another superuser
+        self.client.post(reverse('superuser:logout'))
         resp2 = self.client.post(reverse('superuser:register'), {
             'action': 'send_otp',
             'employee_id': 'EMP-ATTACK',
@@ -282,7 +282,11 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.client.force_login(superuser)
         self.assertEqual(self.client.get(reverse('superuser:branding_cms')).status_code, 200)
 
-        fake_png = SimpleUploadedFile('logo.png', b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR', content_type='image/png')
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4), color='blue').save(buf, format='PNG')
+        fake_png = SimpleUploadedFile('logo.png', buf.getvalue(), content_type='image/png')
         self.client.post(reverse('superuser:branding_cms'), {
             'cms_section': 'branding',
             'site_name': 'Granthika Pro',
@@ -448,7 +452,11 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertFalse(StaffMember.objects.filter(user__username='extrafounder').exists())
 
         # Adding Co-Founder / Director creates a counted StaffMember with Employee ID, photo & ID proof
-        photo_upload = SimpleUploadedFile('photo.png', b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR', content_type='image/png')
+        import io
+        from PIL import Image
+        pbuf = io.BytesIO()
+        Image.new('RGB', (4, 4), color='green').save(pbuf, format='PNG')
+        photo_upload = SimpleUploadedFile('photo.png', pbuf.getvalue(), content_type='image/png')
         id_upload = SimpleUploadedFile('pan_card.pdf', b'%PDF-1.4 sample', content_type='application/pdf')
 
         cf_resp = self.client.post(reverse('superuser:staff_add'), {

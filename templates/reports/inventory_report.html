@@ -71,7 +71,7 @@
         <tbody>
           {% for b in books %}
           <tr>
-            <td><span class="rpt-book-id">{{ b.book_id }}</span></td>
+            <td><span class="rpt-book-id">#{{ b.pk }}</span></td>
             <td><div class="rpt-cell-name">{{ b.title }}</div><div class="rpt-cell-sub">{{ b.author }}</div></td>
             <td class="rpt-cell-muted">{{ b.category.name|default:"—" }}</td>
             <td class="rpt-cell-mono rpt-cell-muted" style="font-size:.71rem">{{ b.isbn }}</td>

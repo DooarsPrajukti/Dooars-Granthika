@@ -479,7 +479,7 @@
 
       buildItems(items, q) {
         return items.map(m => {
-          const initial  = (m.name || '?')[0].toUpperCase();
+          const initial  = esc((m.name || '?')[0].toUpperCase());
           const due      = parseFloat(m.total_due || '0');
           const isActive = m.status === 'active';
 
@@ -488,7 +488,7 @@
           let badgeLabel = 'Active';
           if (!isActive) {
             badgeCls   = 'suggest-item__badge suggest-item__badge--full';
-            badgeLabel = m.status || 'Inactive';
+            badgeLabel = esc(m.status || 'Inactive');
           } else if (due > 0) {
             badgeCls   = 'suggest-item__badge suggest-item__badge--warn';
             badgeLabel = '₹' + due.toFixed(0) + ' due';

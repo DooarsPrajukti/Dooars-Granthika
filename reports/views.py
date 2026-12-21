@@ -186,7 +186,8 @@ def book_report(request):
 
     from books.models import Category
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
-    category_id = request.GET.get("category", "").strip()
+    raw_cat = request.GET.get("category", "").strip()
+    category_id = raw_cat if raw_cat.isdigit() else ""
 
     books        = get_book_report(library, date_from, date_to, category_id or None)
     least_borrow = get_least_borrowed_books(library, limit=10)
@@ -320,7 +321,8 @@ def inventory_report(request):
         return guard
 
     from books.models import Category
-    category_id = request.GET.get("category", "").strip()
+    raw_cat = request.GET.get("category", "").strip()
+    category_id = raw_cat if raw_cat.isdigit() else ""
 
     books      = get_inventory_report(library, category_id or None)
     stock      = get_stock_summary(library)
@@ -383,7 +385,8 @@ def export_books(request):
     if guard:
         return guard
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
-    category_id = request.GET.get("category", "").strip()
+    raw_cat = request.GET.get("category", "").strip()
+    category_id = raw_cat if raw_cat.isdigit() else ""
 
     books = get_book_report(library, date_from, date_to, category_id or None)
 
@@ -539,7 +542,8 @@ def export_inventory(request):
     guard = _require_reports_feature(request, library, "export", "Data Export")
     if guard:
         return guard
-    category_id = request.GET.get("category", "").strip()
+    raw_cat = request.GET.get("category", "").strip()
+    category_id = raw_cat if raw_cat.isdigit() else ""
 
     qs = get_inventory_report(library, category_id or None)
 

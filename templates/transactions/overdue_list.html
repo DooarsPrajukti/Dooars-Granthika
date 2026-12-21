@@ -7,6 +7,7 @@
 
 {% block content %}
 <div class="page-wrapper">
+{% csrf_token %}
 
   <!-- Page Header -->
   <div class="page-header">
@@ -188,7 +189,9 @@
                   type="button"
                   title="Send Reminder"
                   data-id="{{ txn.id }}"
-                  data-member="{{ txn.member.email|default:'' }}">
+                  data-member-id="{{ txn.member.pk }}"
+                  data-url="{% url 'members:send_reminder' txn.member.pk %}"
+                  data-member="{{ txn.member.email|default:txn.member.first_name }}">
                   <svg viewBox="0 0 20 20" fill="none"><path d="M5 9A5 5 0 0 1 15 9v2l2 3H3l2-3V9z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 16a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.5"/></svg>
                 </button>
               </div>

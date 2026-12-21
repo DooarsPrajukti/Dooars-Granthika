@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}Audit Log — Dooars Granthika{% endblock %}
-{% block nav_reports %}active{% endblock %}
+{% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/finance/audit_log.css' %}">
@@ -166,7 +166,13 @@
                 </div>
                 <div>
                   <div class="al-member__name">
-                    {{ payment.member_name|default:payment.fine.transaction.member.first_name|add:" "|add:payment.fine.transaction.member.last_name|default:"—" }}
+                    {% if payment.member_name %}
+                      {{ payment.member_name }}
+                    {% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}
+                      {{ payment.fine.transaction.member.first_name }} {{ payment.fine.transaction.member.last_name }}
+                    {% else %}
+                      —
+                    {% endif %}
                   </div>
                   <div class="al-member__id">{{ payment.member_id_snapshot|default:payment.fine.transaction.member.member_id|default:"—" }}</div>
                 </div>

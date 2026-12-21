@@ -347,7 +347,7 @@
     document.querySelectorAll('.pp-method-option').forEach(el => {
       el.classList.toggle('pp-method-option--selected', el.dataset.method === val);
     });
-    const names = { cash:'Cash', upi:'UPI', card:'Card', other:'Other' };
+    const names = { cash:'Cash', online:'Online', upi:'UPI', card:'Card', other:'Other' };
     const el = document.getElementById('confirm-method');
     if (el) el.textContent = names[val] || val;
   };

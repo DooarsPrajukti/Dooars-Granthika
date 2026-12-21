@@ -54,40 +54,18 @@
     });
   });
 
-  /* ── Bulk Mark Paid ── */
+  /* ── Bulk Mark Paid / Bulk Waive (hide unsupported stubs cleanly) ── */
   const bulkMarkPaid = document.getElementById('bulkMarkPaidBtn');
   if (bulkMarkPaid) {
     bulkMarkPaid.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      if (!confirm(`Mark ${ids.length} fine(s) as paid?`)) return;
-
-      fetch('/transactions/fines/bulk-mark-paid/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          showToast(`${ids.length} fine(s) marked as paid.`, 'success');
-          setTimeout(() => window.location.reload(), 1000);
-        } else {
-          showToast(data.error || 'Error occurred.', 'error');
-        }
-      })
-      .catch(() => showToast('Network error.', 'error'));
+      showToast('Use the Collect button on each fine row to record payment.', 'info');
     });
   }
 
-  /* ── Bulk Waive ── */
   const bulkWaive = document.getElementById('bulkWaiveBtn');
   if (bulkWaive) {
     bulkWaive.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      if (!confirm(`Waive ${ids.length} fine(s)? This cannot be undone.`)) return;
-      showToast(`Waiving ${ids.length} fine(s)…`, 'info');
+      showToast('Use the Waive button on each fine row to waive a fine.', 'info');
     });
   }
 
@@ -117,37 +95,12 @@
     el?.addEventListener('click', () => closeModal(markPaidModal));
   });
 
-  /* ── Waive individual fine ── */
-  document.querySelectorAll('.action-btn--waive').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const id = this.dataset.id;
-      if (!confirm('Waive this fine? This action cannot be undone.')) return;
-
-      this.disabled = true;
-      this.textContent = 'Waiving…';
-
-      fetch(`/transactions/fines/${id}/waive/`, {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
-      })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          showToast('Fine waived successfully.', 'success');
-          const row = this.closest('tr');
-          row.style.opacity = '0.4';
-          setTimeout(() => window.location.reload(), 900);
-        } else {
-          showToast(data.error || 'Error.', 'error');
-          this.disabled = false;
-          this.textContent = 'Waive';
-        }
-      })
-      .catch(() => {
-        showToast('Network error.', 'error');
-        this.disabled = false;
-        this.textContent = 'Waive';
-      });
+  /* ── Waive individual fine (let native CSRF form POST handle it) ── */
+  document.querySelectorAll('form .action-btn--waive').forEach(btn => {
+    btn.closest('form')?.addEventListener('submit', function (e) {
+      if (!confirm('Waive this fine? This action cannot be undone.')) {
+        e.preventDefault();
+      }
     });
   });
 
