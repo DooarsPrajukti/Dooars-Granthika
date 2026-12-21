@@ -166,11 +166,11 @@ def _handle_role_login(request, expected_role: str):
         },
         "teacher": {
             "title": "Teacher Portal",
-            "subtitle": "Institution Faculty — Sign in with your User ID or Email ID & Email OTP",
+            "subtitle": "Institution Faculty — Sign in with your Member ID or Email ID & Email OTP",
             "badge": "Institution Teacher",
-            "id_label": "User ID or Email ID",
-            "id_placeholder": "Enter User ID (e.g. USR12345678) or Email ID",
-            "change_label": "← Change User ID / Email",
+            "id_label": "Member ID or Email ID",
+            "id_placeholder": "Enter Member ID (e.g. DGABCTC1226001) or Email ID",
+            "change_label": "← Change Member ID / Email",
         },
         "general": {
             "title": "Member Portal",

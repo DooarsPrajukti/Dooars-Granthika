@@ -181,6 +181,37 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         self.assertIn("User ID", mail.outbox[0].body)
         self.assertIn("Email OTP", mail.outbox[0].body)
 
+    def test_teacher_portal_login_id_equals_member_id(self):
+        from django.core import mail
+
+        teacher = Member.objects.create(
+            owner=self.inst_admin,
+            role="teacher",
+            member_id="DGABCTC1226999",
+            first_name="Debashis",
+            last_name="Ghosh",
+            email="debashis@example.com",
+            phone="9876543299",
+            date_of_birth=date(1984, 3, 15),
+            gender="M",
+        )
+        with patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email):
+            user, _, created = provision_portal_account(teacher, library=self.inst_lib, send_email=True)
+
+        self.assertTrue(created)
+        self.assertIsNotNone(user)
+        self.assertEqual(user.username, "DGABCTC1226999")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Member ID", mail.outbox[0].body)
+        self.assertIn("DGABCTC1226999", mail.outbox[0].body)
+
+        # Even if a teacher had an older USR... username, re-provisioning syncs it to member_id
+        user.username = "USR99999999"
+        user.save(update_fields=["username"])
+        provision_portal_account(teacher, library=self.inst_lib, send_email=False)
+        user.refresh_from_db()
+        self.assertEqual(user.username, "DGABCTC1226999")
+
     def test_teacher_classroom_enrollment_and_study_material_access(self):
         teacher = Member.objects.create(
             owner=self.inst_admin,

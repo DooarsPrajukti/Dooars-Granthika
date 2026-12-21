@@ -407,8 +407,9 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         t_user, _, _ = provision_portal_account(teacher, library=inst_lib, send_email=False)
         m_user, _, _ = provision_portal_account(gen, library=pub_lib, send_email=False)
 
-        # Teacher login through unified Sign In (User ID -> teacher_dashboard)
-        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": t_user.username})
+        # Teacher login through unified Sign In (Member ID -> teacher_dashboard)
+        self.assertEqual(t_user.username, teacher.member_id)
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": teacher.member_id})
         t_otp = _extract_otp(mail.outbox[-1])
         t_resp = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": t_otp})
         self.assertRedirects(t_resp, reverse("portal:teacher_dashboard"))

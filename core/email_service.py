@@ -2221,9 +2221,29 @@ def send_portal_credentials_email(member, username, password, library, portal_ur
     subject = f"Your {portal_label} Access Details — {getattr(library, 'library_name', 'Dooars Granthika')}"
 
     if member.role == "student":
+        id_label = "User ID"
+        id_html_label = "User ID (For Login):"
         signin_line = f"Sign in anytime using your Student User ID ({username}) with Email OTP verification."
+        signin_html = (
+            f'Sign in using your Student <strong>User ID ({escape(username)})</strong>'
+            f' — a 6-digit OTP will be sent to this email.'
+        )
+    elif member.role == "teacher":
+        id_label = "Member ID"
+        id_html_label = "Member ID (Login ID):"
+        signin_line = f"Sign in anytime using your Member ID ({username}) or registered Email ID with Email OTP verification."
+        signin_html = (
+            f'Sign in using your <strong>Member ID ({escape(username)})</strong>'
+            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
+        )
     else:
+        id_label = "User ID"
+        id_html_label = "User ID (For Login):"
         signin_line = f"Sign in anytime using your User ID ({username}) or registered Email ID with Email OTP verification."
+        signin_html = (
+            f'Sign in using your <strong>User ID ({escape(username)})</strong>'
+            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
+        )
 
     plain_message = f"""
 Hello {member.full_name},
@@ -2233,7 +2253,7 @@ Your {portal_label} account has been created by {getattr(library, 'library_name'
 Portal Access Details
 ─────────────────────
 Role             : {member.get_role_display()}
-User ID          : {username}  (use this User ID to sign in)
+{id_label:<16} : {username}  (use this {id_label} to sign in)
 Email            : {recipient}{login_note}
 
 {signin_line}
@@ -2248,17 +2268,6 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         if portal_url else ""
     )
 
-    if member.role == "student":
-        signin_html = (
-            f'Sign in using your Student <strong>User ID ({escape(username)})</strong>'
-            f' — a 6-digit OTP will be sent to this email.'
-        )
-    else:
-        signin_html = (
-            f'Sign in using your <strong>User ID ({escape(username)})</strong>'
-            f' or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.'
-        )
-
     body_content = f"""
         <p class="greeting">Welcome to {escape(portal_label)}! 🎓</p>
         <p>Hello <span class="highlight">{full_name}</span>, your <strong>{role_label}</strong>
@@ -2266,7 +2275,7 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
 
         <div class="credential-box">
             <p><strong>Portal:</strong>             <span>{escape(portal_label)}</span></p>
-            <p><strong>User ID (For Login):</strong><span>{escape(username)}</span></p>
+            <p><strong>{id_html_label}</strong><span>{escape(username)}</span></p>
             <p><strong>Email (OTP Delivery):</strong><span>{escape(recipient)}</span></p>
         </div>
 

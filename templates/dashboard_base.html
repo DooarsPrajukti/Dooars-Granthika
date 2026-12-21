@@ -13,13 +13,13 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
 
   <!-- Base dashboard layout & component styles -->
-  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261221c" />
 
   <!-- Admin-specific styles (stats, charts, overdue, members table, etc.) -->
   {% block page_css %}{% endblock %}
 
   <!-- Notification bar styles -->
-  <link rel="stylesheet" href="{% static 'css/notification.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/notification.css' %}?v=20261221c" />
 
   <!-- Per-page extra CSS -->
   {% block extra_css %}{% endblock %}
@@ -32,12 +32,11 @@
 ════════════════════════════════════════════ -->
 {% if site_notification %}
 <div class="site-notif-bar site-notif-bar--{{ site_notification.level|default:'info' }}"
-     role="alert" id="siteNotifBar">
-  <span class="site-notif-bar__icon">
-    <i class="fas fa-{% if site_notification.level == 'warning' %}exclamation-triangle
-                     {% elif site_notification.level == 'error' %}exclamation-circle
-                     {% elif site_notification.level == 'success' %}check-circle
-                     {% else %}info-circle{% endif %}"></i>
+     role="alert"
+     id="siteNotifBar"
+     data-notif-key="{{ site_notification.message|slugify }}">
+  <span class="site-notif-bar__icon" aria-hidden="true">
+    <i class="fas {% if site_notification.level == 'warning' %}fa-exclamation-triangle{% elif site_notification.level == 'error' %}fa-exclamation-circle{% elif site_notification.level == 'success' %}fa-check-circle{% else %}fa-bell{% endif %}"></i>
   </span>
   <span class="site-notif-bar__msg">{{ site_notification.message }}</span>
   {% if site_notification.link %}
@@ -45,9 +44,10 @@
       {{ site_notification.link_text|default:"View →" }}
     </a>
   {% endif %}
-  <button class="site-notif-bar__close"
-          onclick="document.getElementById('siteNotifBar').remove()"
-          aria-label="Dismiss">
+  <button type="button"
+          class="site-notif-bar__close"
+          id="siteNotifClose"
+          aria-label="Dismiss notification">
     <i class="fas fa-times"></i>
   </button>
 </div>
@@ -162,12 +162,9 @@
     <div class="messages-container">
       {% for message in messages %}
       <div class="message message--{{ message.tags }}">
-        <i class="fas fa-{% if message.tags == 'success' %}check-circle
-                         {% elif message.tags == 'error' %}exclamation-circle
-                         {% elif message.tags == 'warning' %}exclamation-triangle
-                         {% else %}info-circle{% endif %}"></i>
-        {{ message }}
-        <button class="message-close" onclick="this.parentElement.remove()">
+        <i class="fas {% if 'success' in message.tags %}fa-check-circle{% elif 'error' in message.tags %}fa-exclamation-circle{% elif 'warning' in message.tags %}fa-exclamation-triangle{% else %}fa-info-circle{% endif %}"></i>
+        <span class="message-text">{{ message }}</span>
+        <button type="button" class="message-close" aria-label="Close message">
           <i class="fas fa-times"></i>
         </button>
       </div>
@@ -187,8 +184,8 @@
      SCRIPTS
 ════════════════════════════════════════ -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/notifications.js' %}"></script>
-<script src="{% static 'js/dashboard_base.js' %}"></script>
+<script src="{% static 'js/notifications.js' %}?v=20261221c"></script>
+<script src="{% static 'js/dashboard_base.js' %}?v=20261221c"></script>
 {% block extra_js %}{% endblock %}
 
 </body>

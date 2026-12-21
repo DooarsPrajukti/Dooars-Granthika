@@ -6,7 +6,7 @@
 {% block nav_dashboard %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/dashboards/admin_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/dashboards/admin_dashboard.css' %}?v=20261221c" />
 {% endblock %}
 
 {% block topbar %}
@@ -65,7 +65,8 @@
             </div>
           </a>
           {% empty %}
-          <div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">
+          <div class="notif-dropdown__empty">
+            <i class="fas fa-bell-slash"></i>
             No notifications yet. Student, Teacher &amp; Member pre-bookings appear here.
           </div>
           {% endfor %}
@@ -220,7 +221,7 @@
             <th>Book</th>
             <th>Status</th>
             <th>Requested</th>
-            <th>Actions</th>
+            <th data-no-sort>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -229,9 +230,9 @@
             <td>
               <div class="member-info">
                 <span class="member-name">{{ pb.member.full_name }}</span>
-                <span class="member-id">
+                <span class="pb-member-meta">
                   <span class="pb-pill pb-pill--{{ pb.member.role|default:'general' }}">{{ pb.member.get_role_display }}</span>
-                  &nbsp;ID: {{ pb.member.member_id }}
+                  <span>ID: {{ pb.member.member_id }}</span>
                 </span>
               </div>
             </td>
@@ -279,8 +280,9 @@
       </table>
     </div>
     {% else %}
-    <div style="padding:18px 8px; color:#64748b; font-size:14px;">
-      No active pre-bookings from students, teachers, or members right now.
+    <div class="notif-empty-state">
+      <i class="fas fa-bookmark"></i>
+      <p>No active pre-bookings from students, teachers, or members right now.</p>
     </div>
     {% endif %}
   </div>
@@ -357,8 +359,8 @@
             {{ overdue_count|add:due_today_count|add:active_prebookings_count }} Alert{{ overdue_count|add:due_today_count|add:active_prebookings_count|pluralize }}
           </span>
         </div>
-        <div class="notifications-scroll">
-          <div class="notifications-list" id="notificationsList">
+        <div class="notifications-scroll notifications-scroll--static">
+          <div class="notifications-list notifications-list--static" id="notificationsList">
 
             {% if active_prebookings_count > 0 %}
             <div class="notification-item">
@@ -366,7 +368,7 @@
               <div class="notification-text">
                 <strong>{{ active_prebookings_count }}</strong> active book pre-booking{{ active_prebookings_count|pluralize }} from students / teachers / members
               </div>
-              <div class="notification-time"><a href="#prebookings-section" style="color:inherit;text-decoration:underline;">View</a></div>
+              <div class="notification-time"><a href="#prebookings-section" class="notification-pill-link">View →</a></div>
             </div>
             {% endif %}
 
@@ -376,7 +378,7 @@
               <div class="notification-text">
                 <strong>{{ overdue_count }}</strong> book{{ overdue_count|pluralize }} overdue — Immediate action required
               </div>
-              <div class="notification-time">Now</div>
+              <div class="notification-time"><a href="#overdue-section" class="notification-pill-link">Now →</a></div>
             </div>
             {% endif %}
 
@@ -396,38 +398,7 @@
               <div class="notification-text">
                 <strong>₹{{ total_fines_pending|floatformat:2 }}</strong> in pending fines to collect
               </div>
-              <div class="notification-time">Pending</div>
-            </div>
-            {% endif %}
-
-            {# Duplicate items for seamless scroll loop #}
-            {% if overdue_count > 0 %}
-            <div class="notification-item">
-              <div class="notification-icon"><i class="fas fa-exclamation-triangle"></i></div>
-              <div class="notification-text">
-                <strong>{{ overdue_count }}</strong> book{{ overdue_count|pluralize }} overdue — Immediate action required
-              </div>
-              <div class="notification-time">Now</div>
-            </div>
-            {% endif %}
-
-            {% if due_today_count > 0 %}
-            <div class="notification-item">
-              <div class="notification-icon"><i class="fas fa-clock"></i></div>
-              <div class="notification-text">
-                <strong>{{ due_today_count }}</strong> book{{ due_today_count|pluralize }} due today — Send reminders
-              </div>
-              <div class="notification-time">Today</div>
-            </div>
-            {% endif %}
-
-            {% if total_fines_pending > 0 %}
-            <div class="notification-item">
-              <div class="notification-icon"><i class="fas fa-rupee-sign"></i></div>
-              <div class="notification-text">
-                <strong>₹{{ total_fines_pending|floatformat:2 }}</strong> in pending fines to collect
-              </div>
-              <div class="notification-time">Pending</div>
+              <div class="notification-time"><a href="{% url 'finance:overview' %}" class="notification-pill-link">Collect →</a></div>
             </div>
             {% endif %}
 
@@ -527,7 +498,7 @@
             <th>Due Date</th>
             <th>Days Overdue</th>
             <th>Fine Amount</th>
-            <th>Action</th>
+            <th data-no-sort>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -588,5 +559,5 @@
   const categoryLabels    = JSON.parse(document.getElementById('category-labels').textContent || '[]');
   const categoryData      = JSON.parse(document.getElementById('category-data').textContent || '[]');
 </script>
-<script src="{% static 'js/dashboards/admin_dashboard.js' %}"></script>
+<script src="{% static 'js/dashboards/admin_dashboard.js' %}?v=20261221c"></script>
 {% endblock %}

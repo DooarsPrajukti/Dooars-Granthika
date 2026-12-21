@@ -38,15 +38,45 @@ def get_portal_home_url_name(role: str) -> str:
 
 
 def _unique_portal_username(member) -> str:
-    """Generate a guaranteed-unique User ID (`USR...`) distinct from Student/Member ID."""
+    """
+    Generate a portal login username for *member*:
+      - Teachers use their Member ID directly as the Portal Login ID.
+      - Students and general members use a unique `USR...` User ID.
+    """
     from accounts.utils import generate_username
 
     existing_pk = getattr(member.user, "pk", None)
+    if getattr(member, "role", None) == "teacher":
+        member_id = (getattr(member, "member_id", "") or "").strip()
+        if member_id and len(member_id) <= 150:
+            if not User.objects.filter(username__iexact=member_id).exclude(pk=existing_pk).exists():
+                return member_id
+
     for _ in range(12):
         candidate = generate_username(prefix="USR")
         if not User.objects.filter(username__iexact=candidate).exclude(pk=existing_pk).exists():
             return candidate
     return f"USR{member.pk:06d}"
+
+
+def sync_teacher_portal_username(member) -> bool:
+    """Ensure a teacher's linked portal User.username stays equal to member.member_id."""
+    if getattr(member, "role", None) != "teacher" or not getattr(member, "user_id", None):
+        return False
+    member_id = (getattr(member, "member_id", "") or "").strip()
+    if not member_id or len(member_id) > 150:
+        return False
+    try:
+        user = member.user
+        if user.username == member_id:
+            return False
+        if User.objects.filter(username__iexact=member_id).exclude(pk=user.pk).exists():
+            return False
+        user.username = member_id
+        user.save(update_fields=["username"])
+        return True
+    except Exception:
+        return False
 
 
 def provision_portal_account(
@@ -80,6 +110,16 @@ def provision_portal_account(
     if member.user is not None:
         user = member.user
         changed = False
+        if member.role == "teacher":
+            member_id = (getattr(member, "member_id", "") or "").strip()
+            if (
+                member_id
+                and len(member_id) <= 150
+                and user.username != member_id
+                and not User.objects.filter(username__iexact=member_id).exclude(pk=user.pk).exists()
+            ):
+                user.username = member_id
+                changed = True
         if not user.is_active:
             user.is_active = True
             changed = True

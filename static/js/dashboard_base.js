@@ -154,152 +154,52 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ═══════════════════════════════════════════════
   // 2. ACTIVE NAV ITEM HIGHLIGHTING
+  //    Only runs when no server-side template marked an item active.
   // ═══════════════════════════════════════════════
-  
-  const currentPath = window.location.pathname;
-  
-  navItems.forEach(item => {
-    const href = item.getAttribute('href');
-    if (href && currentPath.includes(href)) {
-      item.classList.add('active');
-    }
-  });
 
-  // ═══════════════════════════════════════════════
-  // 3. AUTO-DISMISS MESSAGES
-  // ═══════════════════════════════════════════════
-  
-  const messages = document.querySelectorAll('.message');
-  
-  messages.forEach(message => {
-    const closeBtn = message.querySelector('.message-close');
-    
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function() {
-        message.style.animation = 'slideOutRight 0.3s ease-out';
-        setTimeout(() => {
-          message.remove();
-        }, 300);
-      });
-    }
-    
-    // Auto-dismiss after 8 seconds
-    setTimeout(() => {
-      if (message.parentElement) {
-        message.style.animation = 'slideOutRight 0.3s ease-out';
-        setTimeout(() => {
-          message.remove();
-        }, 300);
+  const hasActiveNav = Array.from(navItems).some(item => item.classList.contains('active'));
+  if (!hasActiveNav) {
+    const currentPath = window.location.pathname;
+    let bestMatch = null;
+    navItems.forEach(item => {
+      const href = item.getAttribute('href');
+      if (href && href !== '/' && currentPath.startsWith(href)) {
+        if (!bestMatch || href.length > (bestMatch.getAttribute('href') || '').length) {
+          bestMatch = item;
+        }
       }
-    }, 8000);
-  });
-
-  // ═══════════════════════════════════════════════
-  // 4. NOTIFICATION BAR AUTO-DISMISS
-  // ═══════════════════════════════════════════════
-  
-  const notifBar = document.getElementById('siteNotifBar');
-  
-  if (notifBar) {
-    const closeBtn = notifBar.querySelector('.site-notif-bar__close');
-    
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function() {
-        notifBar.style.animation = 'slideOutTop 0.3s ease-out';
-        setTimeout(() => {
-          notifBar.remove();
-        }, 300);
-      });
-    }
-  }
-
-  // // ═══════════════════════════════════════════════
-  // // 5. SMOOTH SCROLL TO TOP
-  // // ═══════════════════════════════════════════════
-  
-  // // Create scroll-to-top button if it doesn't exist
-  // let scrollTopBtn = document.getElementById('scrollTopBtn');
-  
-  // if (!scrollTopBtn) {
-  //   scrollTopBtn = document.createElement('button');
-  //   scrollTopBtn.id = 'scrollTopBtn';
-  //   scrollTopBtn.className = 'scroll-top-btn';
-  //   scrollTopBtn.innerHTML = '<i class="fas fa-arrow-up"></i>';
-  //   scrollTopBtn.setAttribute('aria-label', 'Scroll to top');
-  //   document.body.appendChild(scrollTopBtn);
-    
-  //   // Add styles
-  //   const style = document.createElement('style');
-  //   style.textContent = `
-  //     .scroll-top-btn {
-  //       position: fixed;
-  //       bottom: 32px;
-  //       right: 32px;
-  //       width: 48px;
-  //       height: 48px;
-  //       border-radius: 50%;
-  //       background: var(--ink-accent);
-  //       color: white;
-  //       border: none;
-  //       font-size: 18px;
-  //       cursor: pointer;
-  //       opacity: 0;
-  //       visibility: hidden;
-  //       transform: translateY(20px);
-  //       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  //       box-shadow: 0 8px 16px rgba(26, 111, 212, 0.3);
-  //       z-index: 500;
-  //     }
-      
-  //     .scroll-top-btn.visible {
-  //       opacity: 1;
-  //       visibility: visible;
-  //       transform: translateY(0);
-  //     }
-      
-  //     .scroll-top-btn:hover {
-  //       background: var(--ink-deep);
-  //       transform: translateY(-3px);
-  //       box-shadow: 0 12px 24px rgba(26, 111, 212, 0.4);
-  //     }
-      
-  //     .scroll-top-btn:active {
-  //       transform: translateY(0);
-  //     }
-      
-  //     @media (max-width: 640px) {
-  //       .scroll-top-btn {
-  //         bottom: 24px;
-  //         right: 24px;
-  //         width: 44px;
-  //         height: 44px;
-  //         font-size: 16px;
-  //       }
-  //     }
-  //   `;
-  //   document.head.appendChild(style);
-  // }
-  
-  // Show/hide scroll-to-top button
-  function toggleScrollTopButton() {
-    if (window.pageYOffset > 300) {
-      scrollTopBtn.classList.add('visible');
-    } else {
-      scrollTopBtn.classList.remove('visible');
-    }
-  }
-  
-  // Scroll to top on click
-  scrollTopBtn.addEventListener('click', function() {
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
     });
-  });
-  
-  // Check on scroll
-  window.addEventListener('scroll', toggleScrollTopButton);
-  toggleScrollTopButton(); // Check initial state
+    if (bestMatch) {
+      bestMatch.classList.add('active');
+    }
+  }
+
+  // Messages and #siteNotifBar dismissal are handled centrally in notifications.js.
+
+  // ═══════════════════════════════════════════════
+  // 3. OPTIONAL SCROLL TO TOP (guarded safely)
+  // ═══════════════════════════════════════════════
+
+  const scrollTopBtn = document.getElementById('scrollTopBtn');
+  if (scrollTopBtn) {
+    function toggleScrollTopButton() {
+      if (window.pageYOffset > 300) {
+        scrollTopBtn.classList.add('visible');
+      } else {
+        scrollTopBtn.classList.remove('visible');
+      }
+    }
+
+    scrollTopBtn.addEventListener('click', function() {
+      window.scrollTo({
+        top: 0,
+        behavior: 'smooth'
+      });
+    });
+
+    window.addEventListener('scroll', toggleScrollTopButton);
+    toggleScrollTopButton();
+  }
 
   // ═══════════════════════════════════════════════
   // 6. LOADING ANIMATION FOR LINKS

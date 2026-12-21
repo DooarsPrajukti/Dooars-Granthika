@@ -364,8 +364,21 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
 
         return None, None, ""
 
-    # User ID (`username`) lookup
+    # User ID (`username`) lookup — or Teacher Member ID lookup on unified Sign In
     user = User.objects.filter(username__iexact=clean).first()
+    if not user and not admin_only:
+        teacher_matches = list(
+            Member.objects.select_related("user", "owner", "owner__library")
+            .filter(role="teacher", member_id__iexact=clean, user__isnull=False)[:2]
+        )
+        if len(teacher_matches) == 1:
+            t_member = teacher_matches[0]
+            try:
+                lib = t_member.owner.library
+            except Exception:
+                lib = None
+            email = (t_member.email or t_member.user.email or "").strip()
+            return t_member.user, lib, email
     if not user:
         return None, None, ""
 
@@ -448,9 +461,18 @@ def resolve_portal_member(identifier: str, expected_role: str):
         .filter(user__username__iexact=clean)
         .first()
     )
+    if member is None and expected_role == "teacher":
+        teacher_matches = list(
+            Member.objects.select_related("user", "owner", "owner__library")
+            .filter(role="teacher", member_id__iexact=clean)[:2]
+        )
+        if len(teacher_matches) == 1:
+            member = teacher_matches[0]
+        elif len(teacher_matches) > 1:
+            return None, "Multiple teacher accounts share this Member ID. Please sign in with your registered Email ID."
     if member is None:
         if Member.objects.filter(Q(member_id__iexact=clean) | Q(roll_number__iexact=clean)).exists():
-            return None, "Student / Member ID cannot be used to sign in. Please enter your User ID or registered Email ID."
+            return None, "Student / General Member ID cannot be used to sign in. Please enter your User ID or registered Email ID."
         return None, "No portal account found for that User ID."
 
     return member, ""

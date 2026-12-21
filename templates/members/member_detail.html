@@ -180,8 +180,13 @@
       </div>
       {% if member.user %}
       <div class="detail-row">
-        <span class="detail-label">Portal Login User ID</span>
-        <span class="detail-value"><code>{{ member.user.username }}</code></span>
+        <span class="detail-label">Portal Login ID</span>
+        <span class="detail-value">
+          <code>{{ member.user.username }}</code>
+          {% if member.role == 'teacher' and member.user.username == member.member_id %}
+            <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#ede9fe;color:#6d28d9;">Member ID</span>
+          {% endif %}
+        </span>
       </div>
       {% endif %}
       <div class="detail-row">

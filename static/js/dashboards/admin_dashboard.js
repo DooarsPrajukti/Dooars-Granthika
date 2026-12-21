@@ -327,64 +327,62 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // ═══════════════════════════════════════════════
-  // 6. TABLE SORTING
+  // 6. TABLE SORTING (scoped per table)
   // ═══════════════════════════════════════════════
-  
-  const tableHeaders = document.querySelectorAll('.overdue-table th');
-  
-  tableHeaders.forEach((header, index) => {
-    header.style.cursor = 'pointer';
-    header.style.userSelect = 'none';
-    
-    header.addEventListener('click', function() {
-      sortTable(index);
+
+  document.querySelectorAll('.overdue-table').forEach(function(table) {
+    const headers = table.querySelectorAll('thead th');
+    headers.forEach(function(header, index) {
+      if (header.hasAttribute('data-no-sort')) return;
+      header.style.cursor = 'pointer';
+      header.style.userSelect = 'none';
+      header.addEventListener('click', function() {
+        sortTable(table, headers, index);
+      });
     });
   });
-  
-  function sortTable(columnIndex) {
-    const table = document.querySelector('.overdue-table');
-    if (!table) return;
-    
-    const tbody = table.querySelector('tbody');
+
+  function sortTable(table, headers, columnIndex) {
+    const tbody = table ? table.querySelector('tbody') : null;
+    if (!tbody) return;
+
     const rows = Array.from(tbody.querySelectorAll('tr'));
-    
-    // Determine sort direction
     const currentSort = table.dataset.sortColumn;
     const currentDirection = table.dataset.sortDirection || 'asc';
-    
+
     let direction = 'asc';
     if (currentSort === String(columnIndex)) {
       direction = currentDirection === 'asc' ? 'desc' : 'asc';
     }
-    
-    // Sort rows
-    rows.sort((a, b) => {
-      const aValue = a.cells[columnIndex].textContent.trim();
-      const bValue = b.cells[columnIndex].textContent.trim();
-      
-      // Try to parse as numbers
-      const aNum = parseFloat(aValue.replace(/[^\d.-]/g, ''));
-      const bNum = parseFloat(bValue.replace(/[^\d.-]/g, ''));
-      
-      if (!isNaN(aNum) && !isNaN(bNum)) {
-        return direction === 'asc' ? aNum - bNum : bNum - aNum;
+
+    rows.sort(function(a, b) {
+      const aCell = a.cells[columnIndex];
+      const bCell = b.cells[columnIndex];
+      const aValue = aCell ? aCell.textContent.trim() : '';
+      const bValue = bCell ? bCell.textContent.trim() : '';
+
+      const aClean = aValue.replace(/[₹,\s]/g, '');
+      const bClean = bValue.replace(/[₹,\s]/g, '');
+      const aIsNum = /^-?\d+(\.\d+)?$/.test(aClean);
+      const bIsNum = /^-?\d+(\.\d+)?$/.test(bClean);
+
+      if (aIsNum && bIsNum) {
+        return direction === 'asc'
+          ? parseFloat(aClean) - parseFloat(bClean)
+          : parseFloat(bClean) - parseFloat(aClean);
       }
-      
-      // String comparison
-      return direction === 'asc' 
+
+      return direction === 'asc'
         ? aValue.localeCompare(bValue)
         : bValue.localeCompare(aValue);
     });
-    
-    // Re-append sorted rows
-    rows.forEach(row => tbody.appendChild(row));
-    
-    // Update sort indicators
+
+    rows.forEach(function(row) { tbody.appendChild(row); });
+
     table.dataset.sortColumn = columnIndex;
     table.dataset.sortDirection = direction;
-    
-    // Visual feedback
-    tableHeaders.forEach((th, idx) => {
+
+    headers.forEach(function(th, idx) {
       th.classList.remove('sorted-asc', 'sorted-desc');
       if (idx === columnIndex) {
         th.classList.add(direction === 'asc' ? 'sorted-asc' : 'sorted-desc');
