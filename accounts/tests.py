@@ -169,3 +169,26 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp2,
         })
         self.assertRedirects(resp2, reverse("portal:student_dashboard"))
+
+    def test_email_anti_spam_headers_and_recipient_validation(self):
+        html = email_service.build_html_email("Verification", "<p>Your code is 123456.</p>")
+        self.assertNotIn('href="#"', html)
+        self.assertNotIn("Unsubscribe", html)
+
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            EMAIL_HOST_USER="dooarsprajukti@gmail.com",
+            DEFAULT_FROM_EMAIL="dooarsprajukti@gmail.com",
+        ):
+            email_service._send_email_task("123456 is your Dooars Granthika Login OTP", "OTP: 123456", html, "user@example.com")
+            self.assertEqual(len(mail.outbox), 1)
+            msg = mail.outbox[0]
+            self.assertEqual(msg.from_email, "Dooars Granthika <dooarsprajukti@gmail.com>")
+            self.assertEqual(msg.reply_to, ["dooarsprajukti@gmail.com"])
+            self.assertEqual(msg.extra_headers.get("Auto-Submitted"), "auto-generated")
+            self.assertEqual(msg.extra_headers.get("X-Auto-Response-Suppress"), "OOF, AutoReply")
+
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend"):
+            self.assertFalse(email_service.is_deliverable_recipient("not-an-email"))
+            self.assertFalse(email_service.is_deliverable_recipient("fake@example.com"))
+            self.assertFalse(email_service.is_deliverable_recipient("user@nonexistent-domain-xyz-99999.invalid"))

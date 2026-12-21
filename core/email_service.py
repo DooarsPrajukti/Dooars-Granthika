@@ -1,8 +1,12 @@
 import threading
 import logging
+import socket
 import traceback
+from email.utils import formataddr, parseaddr
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail, EmailMultiAlternatives
+from django.core.validators import validate_email as django_validate_email
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_encode
@@ -365,9 +369,8 @@ def build_html_email(title, body_content):
 <body>
     <div class="email-wrapper">
         <div class="email-header">
-            <h1>📚 Dooars Granthika</h1>
+            <h1>Dooars Granthika</h1>
             <p>Library Management System</p>
-            <span class="header-badge">✦ Official Notification</span>
         </div>
         <div class="email-body">
             {body_content}
@@ -375,9 +378,9 @@ def build_html_email(title, body_content):
         <div class="email-footer">
             <div class="footer-logo">Dooars Granthika</div>
             <p>
-                &copy; 2025 Dooars Granthika. All rights reserved.<br/>
-                This is an automated message — please do not reply directly.<br/>
-                <a href="#">Unsubscribe</a> &nbsp;&middot;&nbsp; <a href="#">Privacy Policy</a> &nbsp;&middot;&nbsp; <a href="#">Support</a>
+                &copy; {timezone.now().year} Dooars Granthika. All rights reserved.<br/>
+                This is a transactional notification for your Dooars Granthika account.<br/>
+                Need help? Contact <a href="mailto:{getattr(settings, 'DEFAULT_FROM_EMAIL', 'dooarsprajukti@gmail.com')}">{getattr(settings, 'DEFAULT_FROM_EMAIL', 'dooarsprajukti@gmail.com')}</a>
             </p>
         </div>
     </div>
@@ -386,33 +389,85 @@ def build_html_email(title, body_content):
 """
 
 
+_BLOCKED_SMTP_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "invalid", "localhost"}
+
+
+def is_deliverable_recipient(recipient):
+    """
+    Validate email syntax and, for live SMTP backends, verify the recipient domain
+    exists via DNS so wrong/fake addresses fail early instead of hurting sender reputation.
+    """
+    clean = (recipient or "").strip()
+    if not clean:
+        return False
+    try:
+        django_validate_email(clean)
+    except DjangoValidationError:
+        return False
+
+    backend = str(getattr(settings, "EMAIL_BACKEND", "")).lower()
+    if "smtp" in backend:
+        domain = clean.rsplit("@", 1)[-1].lower()
+        if domain in _BLOCKED_SMTP_DOMAINS or domain.endswith((".invalid", ".local", ".localhost", ".test")):
+            return False
+        try:
+            socket.getaddrinfo(domain, None)
+        except socket.gaierror:
+            return False
+    return True
+
+
+def _get_formatted_sender():
+    """
+    Ensure From header has a clean display name and aligns with EMAIL_HOST_USER
+    so SPF/DMARC checks do not flag a domain mismatch.
+    """
+    raw_default = str(getattr(settings, "DEFAULT_FROM_EMAIL", "") or "")
+    host_user = str(getattr(settings, "EMAIL_HOST_USER", "") or "").strip()
+    disp, addr = parseaddr(raw_default)
+    sender_addr = addr or host_user or "noreply@dooarsgranthika.local"
+    if host_user and "@" in host_user and sender_addr.lower() != host_user.lower():
+        # Align From address with authenticated SMTP user to prevent DMARC/SPF spam flagging
+        sender_addr = host_user
+    display_name = disp or "Dooars Granthika"
+    return formataddr((display_name, sender_addr)), sender_addr
+
+
 # ==============================
 # Basic Email Sender Function
 # ==============================
 def _send_email_task(subject, plain_message, html_message, recipient):
     """Internal: runs in a background thread — never blocks the request."""
 
+    if not is_deliverable_recipient(recipient):
+        logger.warning("Skipping email send — invalid or undeliverable recipient: %s", recipient)
+        return
+
+    from_header, reply_addr = _get_formatted_sender()
+
     # ── Debug: log config before attempting send ──────────────────────────
     logger.info("=== EMAIL DEBUG ===")
-    logger.info("EMAIL_BACKEND    : %s", getattr(settings, "EMAIL_BACKEND", "NOT SET"))
-    logger.info("EMAIL_HOST       : %s", getattr(settings, "EMAIL_HOST", "NOT SET"))
-    logger.info("EMAIL_PORT       : %s", getattr(settings, "EMAIL_PORT", "NOT SET"))
-    logger.info("EMAIL_USE_TLS    : %s", getattr(settings, "EMAIL_USE_TLS", "NOT SET"))
-    logger.info("EMAIL_HOST_USER  : %s", getattr(settings, "EMAIL_HOST_USER", "NOT SET"))
-    logger.info("EMAIL_HOST_PASS  : %s", "SET" if getattr(settings, "EMAIL_HOST_PASSWORD", "") else "NOT SET / EMPTY")
-    logger.info("DEFAULT_FROM_EMAIL: %s", getattr(settings, "DEFAULT_FROM_EMAIL", "NOT SET"))
-    logger.info("TO               : %s", recipient)
-    logger.info("SUBJECT          : %s", subject)
+    logger.info("EMAIL_BACKEND     : %s", getattr(settings, "EMAIL_BACKEND", "NOT SET"))
+    logger.info("EMAIL_HOST        : %s", getattr(settings, "EMAIL_HOST", "NOT SET"))
+    logger.info("FROM              : %s", from_header)
+    logger.info("TO                : %s", recipient)
+    logger.info("SUBJECT           : %s", subject)
     logger.info("===================")
 
     try:
         email = EmailMultiAlternatives(
             subject=subject,
-            body=plain_message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            body=(plain_message or "").strip(),
+            from_email=from_header,
             to=[recipient],
+            reply_to=[reply_addr] if "@" in reply_addr else None,
+            headers={
+                "X-Auto-Response-Suppress": "OOF, AutoReply",
+                "Auto-Submitted": "auto-generated",
+            },
         )
-        email.attach_alternative(html_message, "text/html")
+        if html_message:
+            email.attach_alternative(html_message, "text/html")
         email.send(fail_silently=False)
         logger.info("✅ Email sent successfully to %s", recipient)
     except Exception as e:
@@ -421,7 +476,10 @@ def _send_email_task(subject, plain_message, html_message, recipient):
 
 
 def send_basic_email(subject, plain_message, html_message, recipient):
-    """Dispatch email in a background thread and return immediately."""
+    """Validate recipient and dispatch email in a background thread."""
+    if not is_deliverable_recipient(recipient):
+        logger.warning("send_basic_email() rejected invalid/undeliverable recipient=%s", recipient)
+        return False
     logger.info("send_basic_email() called → recipient=%s subject=%s", recipient, subject)
     thread = threading.Thread(
         target=_send_email_task,
@@ -805,7 +863,7 @@ def send_overdue_reminder_email(member, overdue_transactions):
                                with .book.title, .issue_date, .due_date,
                                .fine_amount populated.
     """
-    subject = "⚠️ Overdue Books Notice – Action Required | Dooars Granthika"
+    subject = "Overdue Books Notice — Dooars Granthika"
 
     overdue_list = list(overdue_transactions)
     total_fine   = sum(float(t.fine_amount or 0) for t in overdue_list)
@@ -975,7 +1033,7 @@ def send_book_issued_email(member, transaction):
                       .issue_date, .due_date, .copy_id (optional),
                       .fine_rate_per_day populated.
     """
-    subject = "📖 Book Issued Successfully | Dooars Granthika"
+    subject = "Book Issued — Dooars Granthika"
 
     issue_date_str = (
         transaction.issue_date.strftime('%d %b %Y')
@@ -1059,7 +1117,7 @@ def send_book_returned_email(member, transaction, total_fine=None):
                       created at return time (passed from views.py).
                       Falls back to transaction.fine_amount if not supplied.
     """
-    subject = "✅ Book Returned Successfully | Dooars Granthika"
+    subject = "Book Returned — Dooars Granthika"
 
     issue_date_str  = (
         transaction.issue_date.strftime('%d %b %Y')
@@ -1156,7 +1214,7 @@ def send_fine_payment_confirmation_email(member, fine, payment_reference=None):
                             .transaction.book.title, .updated_at.
         payment_reference – Optional string reference / receipt number.
     """
-    subject = "💳 Fine Payment Confirmed | Dooars Granthika"
+    subject = "Fine Payment Confirmed — Dooars Granthika"
 
     fine_type_display = fine.get_fine_type_display() if hasattr(fine, 'get_fine_type_display') else str(fine.fine_type)
     paid_on_str       = (
@@ -1244,7 +1302,7 @@ def send_membership_renewal_reminder_email(member, expiry_date, days_remaining):
         expiry_date    – date object representing membership expiry
         days_remaining – int, number of days until expiry
     """
-    subject = "🔔 Membership Renewal Reminder | Dooars Granthika"
+    subject = "Membership Renewal Reminder — Dooars Granthika"
 
     expiry_date_str = (
         expiry_date.strftime('%d %b %Y')
@@ -1341,7 +1399,7 @@ def send_book_renewed_email(member, transaction, late_fine_amount=None):
                            .loan_duration_days for the period).
         late_fine_amount – Decimal or None; the overdue fine created at renewal time.
     """
-    subject = "🔄 Book Loan Renewed | Dooars Granthika"
+    subject = "Book Loan Renewed — Dooars Granthika"
 
     new_due_date_str = (
         transaction.due_date.strftime('%d %b %Y')
@@ -1437,7 +1495,7 @@ def send_book_lost_email(member, transaction):
         member      – Member model instance
         transaction – Transaction instance (.book.title, .lost_date, .fine_amount).
     """
-    subject = "📕 Book Marked as Lost | Dooars Granthika"
+    subject = "Book Marked as Lost — Dooars Granthika"
 
     lost_date_str = (
         transaction.lost_date.strftime('%d %b %Y')
@@ -1509,7 +1567,7 @@ def send_member_blocked_email(member):
     Args:
         member – Member model instance (.full_name, .member_id, .email).
     """
-    subject = "🚫 Your Library Account Has Been Blocked | Dooars Granthika"
+    subject = "Library Account Status Update — Dooars Granthika"
 
     plain_message = f"""
 Hello {member.full_name},
@@ -1580,7 +1638,7 @@ def send_fine_paid_email(member, fine, transaction):
         fine        – Fine model instance (.fine_type, .amount, .paid_date or .updated_at)
         transaction – Transaction instance (.book.title)
     """
-    subject = "✅ Fine Payment Receipt | Dooars Granthika"
+    subject = "Fine Payment Receipt — Dooars Granthika"
 
     fine_type_display = (
         fine.get_fine_type_display()
@@ -1668,7 +1726,7 @@ def send_fine_created_email(member, fine, transaction):
         fine        – Fine model instance (.fine_type, .amount)
         transaction – Transaction instance (.book.title)
     """
-    subject = "⚠️ Fine Applied to Your Account | Dooars Granthika"
+    subject = "Fine Applied to Your Account — Dooars Granthika"
 
     fine_type_display = (
         fine.get_fine_type_display()
@@ -1756,7 +1814,7 @@ def send_book_recovered_email(member, missing):
         missing – MissingBook model instance (.book.title, .status,
                   .reported_date).
     """
-    subject = "📗 Book Recovered | Dooars Granthika"
+    subject = "Book Recovered — Dooars Granthika"
 
     book_title    = 'N/A'
     reported_date = 'N/A'
@@ -1847,7 +1905,7 @@ def send_fine_daily_reminder(member, unpaid_fines, library_name="Dooars Granthik
     if not unpaid_fines:
         return False
 
-    subject = f"🔔 Outstanding Fine Reminder | {library_name}"
+    subject = f"Outstanding Fine Reminder — {library_name}"
 
     # ── Aggregate totals ──────────────────────────────────────────────────
     total_amount = sum(f.amount for f in unpaid_fines)
@@ -1990,7 +2048,7 @@ def send_staff_credentials_email(staff_member, username, password, added_by_name
     added_by     = added_by_name or "Superuser"
     joined_date  = timezone.now().strftime('%d %b %Y')
 
-    subject = f"🎉 Welcome to the Team — Staff Portal Access | Dooars Granthika"
+    subject = "Welcome to the Team — Staff Portal Access | Dooars Granthika"
 
     plain_message = f"""
 Hello {full_name},
@@ -2200,7 +2258,7 @@ def send_prebooking_available_email(prebooking, portal_url=""):
         if getattr(prebooking, "expires_at", None) else "within 3 days"
     )
 
-    subject = f"📚 Good News! '{book.title}' Is Now Available — {library.library_name}"
+    subject = f"'{book.title}' Is Now Available — {library.library_name}"
     link_line = f"\nView in Portal : {portal_url}" if portal_url else ""
 
     plain_message = f"""
