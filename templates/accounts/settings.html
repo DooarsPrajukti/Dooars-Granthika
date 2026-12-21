@@ -101,7 +101,7 @@
       <div class="panel-section">
         <h2 class="section-heading">
           Organisation Logo
-          {% if plan and not plan.allow_custom_branding %}
+          {% if not can_custom_branding %}
             <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
               <i class="fas fa-lock"></i> Upgrade to unlock
             </a>
@@ -109,7 +109,7 @@
         </h2>
         <p class="section-desc">This logo appears across the platform. JPG, PNG or GIF · Max 2 MB.</p>
 
-        <div class="avatar-row{% if plan and not plan.allow_custom_branding %} plan-gate-overlay{% endif %}">
+        <div class="avatar-row{% if not can_custom_branding %} plan-gate-overlay{% endif %}">
           <div class="avatar-wrap">
             {% if library_logo_b64 %}
               <img src="{{ library_logo_b64 }}" alt="Organisation Logo" class="avatar-img" id="avatar-preview" />
@@ -120,7 +120,7 @@
             {% endif %}
           </div>
           <div class="avatar-actions">
-            {% if plan and not plan.allow_custom_branding %}
+            {% if not can_custom_branding %}
               <span class="btn btn-secondary" style="opacity:.45;cursor:not-allowed;pointer-events:none">
                 <i class="fas fa-upload"></i> Upload Logo
               </span>
@@ -391,7 +391,7 @@
       <div class="panel-section">
         <h2 class="section-heading">
           Appearance
-          {% if plan and not plan.allow_custom_branding %}
+          {% if not can_custom_branding %}
             <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
               <i class="fas fa-lock"></i> Upgrade to unlock
             </a>
@@ -404,10 +404,10 @@
             <label class="field-label" for="primary_color">Primary Colour</label>
             <input class="field-input" type="color" id="primary_color" name="primary_color"
                    value="{{ system_settings.primary_color }}"
-                   {% if plan and not plan.allow_custom_branding %}disabled style="opacity:.45;cursor:not-allowed"{% endif %} />
+                   {% if not can_custom_branding %}disabled style="opacity:.45;cursor:not-allowed"{% endif %} />
             <span class="field-hint">
               Accent colour used in buttons, links, and highlights.
-              {% if plan and not plan.allow_custom_branding %}
+              {% if not can_custom_branding %}
                 <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="margin-left:6px">
                   <i class="fas fa-lock"></i> Upgrade
                 </a>
@@ -484,16 +484,16 @@
 
         <div class="toggle-list">
           {% for notif in notification_settings %}
-          <div class="toggle-item{% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %} toggle-item--locked{% endif %}{% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %} toggle-item--locked{% endif %}">
+          <div class="toggle-item{% if notif.key == 'email_overdue_reminder' and not can_email_reminders %} toggle-item--locked{% endif %}{% if notif.key == 'sms_reminder' and not can_sms %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">
                 {{ notif.label }}
-                {% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %}
+                {% if notif.key == 'email_overdue_reminder' and not can_email_reminders %}
                   <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
                     <i class="fas fa-lock"></i> Upgrade to unlock
                   </a>
                 {% endif %}
-                {% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %}
+                {% if notif.key == 'sms_reminder' and not can_sms %}
                   <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
                     <i class="fas fa-lock"></i> Upgrade to unlock
                   </a>
@@ -501,11 +501,11 @@
               </div>
               <div class="toggle-desc">{{ notif.description }}</div>
             </div>
-            <label class="toggle-switch{% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %} toggle-switch--locked{% endif %}{% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %} toggle-switch--locked{% endif %}">
+            <label class="toggle-switch{% if notif.key == 'email_overdue_reminder' and not can_email_reminders %} toggle-switch--locked{% endif %}{% if notif.key == 'sms_reminder' and not can_sms %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="{{ notif.key }}"
                      {% if notif.enabled %}checked{% endif %}
-                     {% if notif.key == 'email_overdue_reminder' and plan and not plan.allow_email_reminders %}disabled{% endif %}
-                     {% if notif.key == 'sms_reminder' and plan and not plan.allow_sms %}disabled{% endif %} />
+                     {% if notif.key == 'email_overdue_reminder' and not can_email_reminders %}disabled{% endif %}
+                     {% if notif.key == 'sms_reminder' and not can_sms %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -638,11 +638,11 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item{% if plan and not plan.allow_advance_booking %} toggle-item--locked{% endif %}">
+          <div class="toggle-item{% if not can_advance_booking %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">
                 Allow Advance Booking
-                {% if plan and not plan.allow_advance_booking %}
+                {% if not can_advance_booking %}
                   <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
                     <i class="fas fa-lock"></i> Upgrade to unlock
                   </a>
@@ -650,10 +650,10 @@
               </div>
               <div class="toggle-desc">Let members reserve books before they are available.</div>
             </div>
-            <label class="toggle-switch{% if plan and not plan.allow_advance_booking %} toggle-switch--locked{% endif %}">
+            <label class="toggle-switch{% if not can_advance_booking %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_advance_booking"
                      {% if loan_settings.allow_advance_booking %}checked{% endif %}
-                     {% if plan and not plan.allow_advance_booking %}disabled{% endif %} />
+                     {% if not can_advance_booking %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -923,8 +923,15 @@
       <!-- ── Plan feature summary (informational) ───────────────── -->
       <div class="panel-section">
         <h2 class="section-heading">What's Included</h2>
-        <p class="section-desc">Features available on your current <strong>{{ plan.name }}</strong> plan.</p>
+        {% if unrestricted_mode %}
+          <p class="section-desc">No company subscription plans are published yet — <strong>all features and limits are currently unlocked</strong> for your library.</p>
+        {% elif plan %}
+          <p class="section-desc">Features available on your current <strong>{{ plan.name }}</strong> plan.</p>
+        {% else %}
+          <p class="section-desc">No active subscription plan assigned yet. <a href="{% url 'subscriptions:plans' %}" style="color:var(--ink-accent);font-weight:600">Choose a plan</a> to unlock plan features.</p>
+        {% endif %}
 
+        {% if plan %}
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label">Members</label>
@@ -991,6 +998,7 @@
             </label>
           </div>
         </div>
+        {% endif %}
       </div>
 
       <!-- ── Footer ─────────────────────────────────────────────── -->

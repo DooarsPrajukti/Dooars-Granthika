@@ -50,18 +50,27 @@
 <div class="card mb-2">
   <div class="card-header">
     <span class="card-title">Monthly Revenue — {{ year }}</span>
+    {% if has_revenue_data %}
     <div style="display:flex; gap:8px;">
       <button class="btn btn-ghost btn-sm" id="chart-monthly" onclick="switchChartView('monthly')" style="color:var(--accent);">Monthly</button>
       <button class="btn btn-ghost btn-sm" id="chart-cumulative" onclick="switchChartView('cumulative')">Cumulative</button>
     </div>
+    {% endif %}
   </div>
   <div class="card-body">
+    {% if has_revenue_data %}
     <div class="chart-container" style="height:300px;">
       <canvas id="revenueChart"
-        data-labels='[{% for row in monthly_data %}"{{ row.month }}"{% if not forloop.last %},{% endif %}{% endfor %}]'
-        data-values='[{% for row in monthly_data %}{{ row.net_raw|default:0 }}{% if not forloop.last %},{% endif %}{% endfor %}]'>
+        data-labels='{{ monthly_labels_json|escape }}'
+        data-values='{{ monthly_values_json|escape }}'>
       </canvas>
     </div>
+    {% else %}
+    <div class="empty-state" style="padding:40px 20px;">
+      <div class="empty-icon">📈</div>
+      <div class="empty-text">No validated revenue transactions recorded for {{ year }}.</div>
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -69,11 +78,11 @@
   <div class="card">
     <div class="card-header"><span class="card-title">Revenue by Plan</span></div>
     <div class="card-body">
-      {% if plan_revenue %}
+      {% if has_plan_revenue %}
       <div class="chart-container" style="height:220px;">
         <canvas id="subsChart"
-          data-labels='[{% for p in plan_revenue %}"{{ p.name }}"{% if not forloop.last %},{% endif %}{% endfor %}]'
-          data-values='[{% for p in plan_revenue %}{{ p.mrr|default:0 }}{% if not forloop.last %},{% endif %}{% endfor %}]'>
+          data-labels='{{ plan_labels_json|escape }}'
+          data-values='{{ plan_values_json|escape }}'>
         </canvas>
       </div>
       {% else %}
@@ -86,11 +95,18 @@
   <div class="card">
     <div class="card-header"><span class="card-title">New Subscriptions / Month</span></div>
     <div class="card-body">
+      {% if has_new_subs %}
       <div class="chart-container" style="height:220px;">
         <canvas id="newSubsChart"
-          data-values='[{% for row in monthly_data %}{{ row.new_subs }}{% if not forloop.last %},{% endif %}{% endfor %}]'>
+          data-labels='{{ monthly_labels_json|escape }}'
+          data-values='{{ new_subs_values_json|escape }}'>
         </canvas>
       </div>
+      {% else %}
+      <div class="empty-state" style="padding:30px;">
+        <div class="empty-text">No new subscriptions recorded for {{ year }}.</div>
+      </div>
+      {% endif %}
     </div>
   </div>
 </div>
@@ -180,13 +196,22 @@
 {% block extra_js %}
 <script>
 function switchChartView(view) {
-  document.getElementById('chart-monthly').style.color     = view === 'monthly'    ? 'var(--accent)' : '';
-  document.getElementById('chart-cumulative').style.color  = view === 'cumulative' ? 'var(--accent)' : '';
+  const mBtn = document.getElementById('chart-monthly');
+  const cBtn = document.getElementById('chart-cumulative');
+  if (mBtn) mBtn.style.color = view === 'monthly'    ? 'var(--accent)' : '';
+  if (cBtn) cBtn.style.color = view === 'cumulative' ? 'var(--accent)' : '';
   const chart = Chart.getChart('revenueChart');
   if (!chart) return;
   const canvas = document.getElementById('revenueChart');
-  const monthly    = JSON.parse(canvas.dataset.values || '[]');
-  const cumulative = monthly.reduce((acc, v, i) => { acc.push((acc[i-1]||0)+v); return acc; }, []);
+  if (!canvas || !canvas.dataset.values) return;
+  let monthly;
+  try {
+    monthly = JSON.parse(canvas.dataset.values).map(Number);
+  } catch (e) {
+    return;
+  }
+  if (!Array.isArray(monthly) || monthly.some(v => !Number.isFinite(v))) return;
+  const cumulative = monthly.reduce((acc, v, i) => { acc.push((acc[i - 1] || 0) + v); return acc; }, []);
   chart.data.datasets[0].data = view === 'monthly' ? monthly : cumulative;
   chart.data.datasets[0].borderColor       = view === 'monthly' ? '#0d9488' : '#059669';
   chart.data.datasets[0].backgroundColor   = view === 'monthly' ? 'rgba(13,148,136,0.10)' : 'rgba(5,150,105,0.10)';

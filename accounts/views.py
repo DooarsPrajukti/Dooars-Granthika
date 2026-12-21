@@ -666,7 +666,11 @@ def library_setup_view(request):
                 rules.allow_renewal         = p.get("allow_renewal")         == "on"
                 rules.allow_partial_payment = p.get("allow_partial_payment") == "on"
                 rules.auto_mark_lost        = p.get("auto_mark_lost")        == "on"
-                rules.allow_advance_booking = p.get("allow_advance_booking") == "on"
+                from subscriptions.features import library_has_feature
+                rules.allow_advance_booking = (
+                    p.get("allow_advance_booking") == "on"
+                    and library_has_feature(library, "advance_booking")
+                )
                 rules.save()
 
                 # Mirror borrow limits + member permissions to MemberSettings
@@ -1003,8 +1007,8 @@ def settings_view(request):
             library.phone_number   = request.POST.get("phone_number",   library.phone_number or "").strip()
             library.address        = request.POST.get("address",        library.address).strip()
 
-            _plan = subscription.plan if subscription else None
-            _can_brand = _plan is None or _plan.allow_custom_branding
+            from subscriptions.features import library_has_feature
+            _can_brand = library_has_feature(library, "custom_branding")
             if "library_logo" in request.FILES:
                 if _can_brand:
                     logo_file = request.FILES["library_logo"]
@@ -1078,22 +1082,22 @@ def settings_view(request):
             library.state           = request.POST.get("state",           library.state).strip()
             library.country         = request.POST.get("country",         library.country).strip()
             library.save()
-            _plan = subscription.plan if subscription else None
-            if _plan is None or _plan.allow_custom_branding:
+            from subscriptions.features import library_has_feature
+            if library_has_feature(library, "custom_branding"):
                 appearance.primary_color = request.POST.get("primary_color", appearance.primary_color).strip()
             appearance.save()
             messages.success(request, "System settings updated successfully.")
 
         # ── Notifications ─────────────────────────────────────────
         elif section == "notifications":
-            _plan = subscription.plan if subscription else None
-            # Only save email_overdue_reminder if the plan allows it
-            if _plan is None or _plan.allow_email_reminders:
+            from subscriptions.features import library_has_feature
+            # Only save email_overdue_reminder if allowed
+            if library_has_feature(library, "email_reminders"):
                 notifications.email_overdue_reminder = request.POST.get("email_overdue_reminder") == "on"
             elif request.POST.get("email_overdue_reminder") == "on":
                 messages.warning(request, "Email reminders are not included in your current plan. Upgrade to enable this feature.")
-            # Only save sms_reminder if the plan allows it
-            if _plan is None or _plan.allow_sms:
+            # Only save sms_reminder if allowed
+            if library_has_feature(library, "sms"):
                 notifications.sms_reminder = request.POST.get("sms_reminder") == "on"
             elif request.POST.get("sms_reminder") == "on":
                 messages.warning(request, "SMS reminders are not included in your current plan. Upgrade to enable this feature.")
@@ -1114,9 +1118,9 @@ def settings_view(request):
             rules.allow_renewal         = request.POST.get("allow_renewal")         == "on"
             rules.allow_partial_payment = request.POST.get("allow_partial_payment") == "on"
             rules.auto_mark_lost        = request.POST.get("auto_mark_lost")        == "on"
-            # Gate advance booking on the plan feature flag
-            _plan = subscription.plan if subscription else None
-            if _plan is None or _plan.allow_advance_booking:
+            # Gate advance booking on company plan / unrestricted mode
+            from subscriptions.features import library_has_feature
+            if library_has_feature(library, "advance_booking"):
                 rules.allow_advance_booking = request.POST.get("allow_advance_booking") == "on"
             elif request.POST.get("allow_advance_booking") == "on":
                 messages.warning(request, "Advance booking is not included in your current plan. Upgrade to enable this feature.")
@@ -1221,7 +1225,13 @@ def settings_view(request):
         library_logo_b64 = f"data:{mime};base64,{encoded}"
 
     # ── Plan feature flags for template gating ───────────────────────────
-    plan = subscription.plan if subscription else None
+    from subscriptions.features import (
+        company_plans_configured,
+        get_active_plan,
+        library_has_feature,
+    )
+    unrestricted_mode = not company_plans_configured()
+    plan = get_active_plan(library)
 
     return render(request, "accounts/settings.html", {
         "library":               library,
@@ -1232,6 +1242,11 @@ def settings_view(request):
         "appearance":            appearance,
         "subscription":          subscription,
         "plan":                  plan,
+        "unrestricted_mode":     unrestricted_mode,
+        "can_custom_branding":   library_has_feature(library, "custom_branding"),
+        "can_email_reminders":   library_has_feature(library, "email_reminders"),
+        "can_sms":               library_has_feature(library, "sms"),
+        "can_advance_booking":   library_has_feature(library, "advance_booking"),
         "today_date":            timezone.now().date(),
         "system_settings":       system_settings,
         "loan_settings":         loan_settings,

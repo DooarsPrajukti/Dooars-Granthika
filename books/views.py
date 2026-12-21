@@ -193,6 +193,8 @@ def book_create(request):
         selected_rows = set(request.POST.getlist("selected_rows"))
         created = updated = skipped = 0
         lib_code = _get_library_code(request.user)
+        library = getattr(request.user, "library", None)
+        from subscriptions.features import check_library_quota
 
         for r in session_rows:
             if str(r["row"]) not in selected_rows or r["status"] == "error":
@@ -210,11 +212,19 @@ def book_create(request):
                 Book.objects.filter(owner=request.user, isbn=d["isbn"]).first()
                 or _find_title_author_edition_duplicate(request.user, title, author, edition)
             )
+            ok_copies, err_copies = check_library_quota(library, "book_copies", total)
+            if not ok_copies:
+                messages.warning(request, err_copies)
+                break
             if existing:
                 with transaction.atomic():
                     create_book_copies(existing, lib_code, total)
                 updated += 1
                 continue
+            ok_books, err_books = check_library_quota(library, "books", 1)
+            if not ok_books:
+                messages.warning(request, err_books)
+                break
 
             with transaction.atomic():
                 book = Book.objects.create(
@@ -248,6 +258,16 @@ def book_create(request):
         if form.is_valid():
             lib_code = _get_library_code(request.user)
             total    = form.cleaned_data.get("total_copies", 1)
+            library  = getattr(request.user, "library", None)
+            from subscriptions.features import check_library_quota
+            ok_books, err_books = check_library_quota(library, "books", 1)
+            if not ok_books:
+                messages.warning(request, err_books)
+                return redirect("subscriptions:plans")
+            ok_copies, err_copies = check_library_quota(library, "book_copies", total)
+            if not ok_copies:
+                messages.warning(request, err_copies)
+                return redirect("subscriptions:plans")
 
             with transaction.atomic():
                 book                  = form.save(commit=False)
@@ -333,6 +353,12 @@ def book_update(request, pk):
                 current_total = book.copy_count
                 if new_total > current_total:
                     extra = new_total - current_total
+                    library = getattr(request.user, "library", None)
+                    from subscriptions.features import check_library_quota
+                    ok_copies, err_copies = check_library_quota(library, "book_copies", extra)
+                    if not ok_copies:
+                        messages.warning(request, err_copies)
+                        return redirect("subscriptions:plans")
                     create_book_copies(book, lib_code, extra)
                     messages.info(request, f"{extra} new physical {'copy' if extra == 1 else 'copies'} generated.")
 

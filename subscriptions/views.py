@@ -151,12 +151,16 @@ class PlansView(LoginRequiredMixin, View):
             plan.is_current     = current_plan and plan.pk == current_plan.pk
             plan.is_downgrade   = plan.tier_rank < current_rank
 
+        from .features import company_plans_configured
+        unrestricted_mode = not company_plans_configured()
+
         return render(request, self.template_name, {
-            "plans":        plans,
-            "subscription": subscription,
-            "current_plan": current_plan,
-            "on_trial":     subscription.is_on_trial if subscription else False,
-            "trial_days":   subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
+            "plans":             plans,
+            "subscription":      subscription,
+            "current_plan":      current_plan,
+            "unrestricted_mode": unrestricted_mode,
+            "on_trial":          subscription.is_on_trial if subscription else False,
+            "trial_days":        subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
         })
 
 
@@ -188,13 +192,15 @@ class MySubscriptionView(LoginRequiredMixin, View):
             usage["books"]      = 0
             usage["book_copies"] = 0
 
+        from .features import company_plans_configured
         return render(request, self.template_name, {
-            "subscription": subscription,
-            "payments":     payments,
-            "usage":        usage,
-            "plan":         subscription.plan if subscription else None,
-            "on_trial":     subscription.is_on_trial if subscription else False,
-            "trial_days":   subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
+            "subscription":      subscription,
+            "payments":          payments,
+            "usage":             usage,
+            "plan":              subscription.plan if subscription else None,
+            "unrestricted_mode": not company_plans_configured(),
+            "on_trial":          subscription.is_on_trial if subscription else False,
+            "trial_days":        subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
         })
 
 

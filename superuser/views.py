@@ -15,6 +15,7 @@ Queries the REAL models:
   superuser.ActivityLog     — audit trail
 """
 
+import json
 import os
 from functools import wraps
 from decimal import Decimal
@@ -789,6 +790,9 @@ def dashboard(request):
     total_libraries = active_subs = expired_subs = None
     total_books = total_members = mrr = None
     plan_dist = expiring_soon = recent_libraries = recent_transactions = None
+    has_revenue_data = False
+    revenue_labels_json = '[]'
+    revenue_values_json = '[]'
 
     if can_libs:
         total_libraries = Library.objects.count()
@@ -820,6 +824,36 @@ def dashboard(request):
             mrr_val += plan.mrr
         mrr = f'{mrr_val:,.2f}'
 
+        # Compute validated last-12-months net revenue from BillingTransaction
+        rev_labels = []
+        rev_values = []
+        ref_date = now.date()
+        has_valid_tx = False
+        for offset in range(11, -1, -1):
+            m = ref_date.month - offset
+            y = ref_date.year
+            while m <= 0:
+                m += 12
+                y -= 1
+            gross = (
+                BillingTransaction.objects
+                .filter(created_at__year=y, created_at__month=m, status=BillingTransaction.STATUS_PAID)
+                .aggregate(t=Sum('amount'))['t'] or Decimal('0')
+            )
+            refunds = (
+                BillingTransaction.objects
+                .filter(created_at__year=y, created_at__month=m, status=BillingTransaction.STATUS_REFUNDED)
+                .aggregate(t=Sum('amount'))['t'] or Decimal('0')
+            )
+            if gross > 0 or refunds > 0:
+                has_valid_tx = True
+            rev_labels.append(f'{month_abbr[m]} {y}')
+            rev_values.append(float(gross - refunds))
+
+        has_revenue_data = has_valid_tx
+        revenue_labels_json = json.dumps(rev_labels)
+        revenue_values_json = json.dumps(rev_values)
+
     if can_bill:
         recent_transactions = (
             BillingTransaction.objects.select_related('library').order_by('-created_at')[:5]
@@ -834,6 +868,9 @@ def dashboard(request):
         'total_books':         total_books,
         'total_members':       total_members,
         'mrr':                 mrr,
+        'has_revenue_data':    has_revenue_data,
+        'revenue_labels_json': revenue_labels_json,
+        'revenue_values_json': revenue_values_json,
         'plan_dist':           plan_dist,
         'expiring_soon':       expiring_soon,
         'recent_libraries':    recent_libraries,
@@ -1442,9 +1479,12 @@ def revenue_report(request):
             'month':         f'{month_abbr[month]} {year}',
             'new_subs':      new_subs,
             'gross':         f'{gross:,.2f}',
+            'gross_raw':     float(gross),
             'refunds':       f'{refunds:,.2f}',
+            'refunds_raw':   float(refunds),
             'net':           f'{net:,.2f}',
             'net_raw':       net,
+            'net_float':     float(net),
             'cumulative':    f'{cumulative:,.2f}',
             'growth':        growth,
         })
@@ -1468,6 +1508,7 @@ def revenue_report(request):
             'active_subs': p.active_subscription_count,
             'price':       f'{p.price:,.2f}',
             'mrr':         f'{mrr:,.2f}',
+            'mrr_raw':     float(mrr),
             'percent':     round(float(mrr / total_mrr_div * 100), 1),
             'ytd':         f'{ytd:,.2f}',
         })
@@ -1476,15 +1517,27 @@ def revenue_report(request):
     total_active  = AccSub.objects.filter(is_active=True).count()
     avg_revenue   = round(float(total_mrr_val) / total_active, 2) if total_active else 0
 
+    has_revenue_data = any(r['gross_raw'] > 0 or r['refunds_raw'] > 0 for r in monthly_data)
+    has_plan_revenue = any(p['mrr_raw'] > 0 for p in plan_revenue)
+    has_new_subs     = any(r['new_subs'] > 0 for r in monthly_data)
+
     context = {
-        'mrr':          f'{total_mrr_val:,.0f}',
-        'arr':          f'{total_mrr_val * 12:,.0f}',
-        'avg_revenue':  f'{avg_revenue:,.2f}',
-        'churn_rate':   '—',
-        'monthly_data': monthly_data,
-        'plan_revenue': plan_revenue,
-        'year':         year,
-        'years':        list(range(now.year, now.year - 4, -1)),
+        'mrr':                 f'{total_mrr_val:,.0f}',
+        'arr':                 f'{total_mrr_val * 12:,.0f}',
+        'avg_revenue':         f'{avg_revenue:,.2f}',
+        'churn_rate':          '—',
+        'monthly_data':        monthly_data,
+        'plan_revenue':        plan_revenue,
+        'year':                year,
+        'years':               list(range(now.year, now.year - 4, -1)),
+        'has_revenue_data':    has_revenue_data,
+        'has_plan_revenue':    has_plan_revenue,
+        'has_new_subs':        has_new_subs,
+        'monthly_labels_json': json.dumps([r['month'] for r in monthly_data]),
+        'monthly_values_json': json.dumps([r['net_float'] for r in monthly_data]),
+        'plan_labels_json':    json.dumps([p['name'] for p in plan_revenue]),
+        'plan_values_json':    json.dumps([p['mrr_raw'] for p in plan_revenue]),
+        'new_subs_values_json': json.dumps([r['new_subs'] for r in monthly_data]),
     }
     return render(request, 'superuser/analytics/revenue_report.html', context)
 

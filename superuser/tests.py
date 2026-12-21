@@ -289,3 +289,51 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertEqual(logo_resp.status_code, 200)
         self.assertEqual(logo_resp['Content-Type'], 'image/png')
         self.assertTrue(logo_resp.content.startswith(b'\x89PNG'))
+
+    def test_monthly_revenue_chart_requires_validated_transactions(self):
+        from decimal import Decimal
+        from accounts.models import Library
+        from .models import BillingTransaction
+
+        su = User.objects.create_superuser(username='rev_su', email='rev@example.com', password='!')
+        self.client.force_login(su)
+
+        # Empty DB -> no fake chart canvas rendered
+        dash_empty = self.client.get(reverse('superuser:dashboard'))
+        self.assertEqual(dash_empty.status_code, 200)
+        empty_html = dash_empty.content.decode('utf-8')
+        self.assertIn('No validated revenue transactions yet.', empty_html)
+        self.assertNotIn('id="revenueChart"', empty_html)
+
+        rep_empty = self.client.get(reverse('superuser:revenue_report'))
+        self.assertEqual(rep_empty.status_code, 200)
+        self.assertNotIn('id="revenueChart"', rep_empty.content.decode('utf-8'))
+
+        # With a real PAID BillingTransaction -> validated chart canvas & data rendered
+        lib_owner = User.objects.create_user(username='rev_lib', email='revlib@example.com', password='!')
+        lib = Library.objects.create(
+            user=lib_owner,
+            library_name='Rev Test Library',
+            institute_type='Institution',
+            institute_email='revlib@example.com',
+            address='Road 1',
+        )
+        BillingTransaction.objects.create(
+            library=lib,
+            plan_name='pro',
+            library_name=lib.library_name,
+            reference='TXN-REV-001',
+            status=BillingTransaction.STATUS_PAID,
+            amount=Decimal('1500.00'),
+        )
+
+        dash_real = self.client.get(reverse('superuser:dashboard'))
+        self.assertEqual(dash_real.status_code, 200)
+        real_html = dash_real.content.decode('utf-8')
+        self.assertIn('id="revenueChart"', real_html)
+        self.assertIn('1500.0', real_html)
+
+        rep_real = self.client.get(reverse('superuser:revenue_report'))
+        self.assertEqual(rep_real.status_code, 200)
+        self.assertIn('id="revenueChart"', rep_real.content.decode('utf-8'))
+        self.assertIn('1500.0', rep_real.content.decode('utf-8'))

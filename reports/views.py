@@ -28,9 +28,10 @@ import io
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 
 from .utils import (
     get_book_report,
@@ -59,6 +60,19 @@ def _get_library_or_404(request):
         return request.user.library
     except Exception:
         raise Http404("No library associated with this account.")
+
+
+def _require_reports_feature(request, library, feature="reports", label="Reports & Analytics"):
+    """Gate reports/exports only once company subscription plans are configured."""
+    from subscriptions.features import library_has_feature
+    if library_has_feature(library, feature):
+        return None
+    messages.warning(
+        request,
+        f"'{label}' is not included in your current subscription plan. "
+        "Please choose or upgrade a plan to access it.",
+    )
+    return redirect("subscriptions:plans")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -93,6 +107,9 @@ def _csv_response(filename, headers, rows):
 @login_required
 def overview(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Reports & Analytics")
+    if guard:
+        return guard
 
     stats  = get_overview_stats(library)
     trend  = get_monthly_issue_trend(library, months=12)
@@ -114,6 +131,9 @@ def overview(request):
 @login_required
 def transaction_report(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Transaction Report")
+    if guard:
+        return guard
 
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     status   = request.GET.get("status", "").strip()
@@ -160,6 +180,9 @@ def transaction_report(request):
 @login_required
 def book_report(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Book Report")
+    if guard:
+        return guard
 
     from books.models import Category
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
@@ -188,6 +211,9 @@ def book_report(request):
 @login_required
 def member_report(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Member Report")
+    if guard:
+        return guard
 
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     role   = request.GET.get("role", "").strip()
@@ -225,6 +251,9 @@ def member_report(request):
 @login_required
 def fine_report(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Fine Report")
+    if guard:
+        return guard
 
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     fine_status = request.GET.get("fine_status", "").strip()
@@ -258,6 +287,9 @@ def fine_report(request):
 @login_required
 def overdue_report(request):
     library  = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Overdue Report")
+    if guard:
+        return guard
 
     from transactions.models import Transaction
     Transaction.sync_overdue_for_library(library)
@@ -283,6 +315,9 @@ def overdue_report(request):
 @login_required
 def inventory_report(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "reports", "Inventory Report")
+    if guard:
+        return guard
 
     from books.models import Category
     category_id = request.GET.get("category", "").strip()
@@ -306,6 +341,9 @@ def inventory_report(request):
 @login_required
 def export_transactions(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     status   = request.GET.get("status", "").strip()
 
@@ -341,6 +379,9 @@ def export_transactions(request):
 @login_required
 def export_books(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     category_id = request.GET.get("category", "").strip()
 
@@ -381,6 +422,9 @@ def export_books(request):
 @login_required
 def export_members(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     role   = request.GET.get("role", "").strip()
     status = request.GET.get("status", "").strip()
@@ -419,6 +463,9 @@ def export_members(request):
 @login_required
 def export_fines(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
     fine_status = request.GET.get("fine_status", "").strip()
 
@@ -454,6 +501,9 @@ def export_fines(request):
 @login_required
 def export_overdue(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
 
     from transactions.models import Transaction
     Transaction.sync_overdue_for_library(library)
@@ -486,6 +536,9 @@ def export_overdue(request):
 @login_required
 def export_inventory(request):
     library = _get_library_or_404(request)
+    guard = _require_reports_feature(request, library, "export", "Data Export")
+    if guard:
+        return guard
     category_id = request.GET.get("category", "").strip()
 
     qs = get_inventory_report(library, category_id or None)

@@ -93,7 +93,19 @@
       <span class="badge badge-accent">Last 12 months</span>
     </div>
     <div class="card-body" style="padding: 20px;">
-      <div class="chart-container"><canvas id="revenueChart"></canvas></div>
+      {% if has_revenue_data %}
+      <div class="chart-container">
+        <canvas id="revenueChart"
+          data-labels='{{ revenue_labels_json|escape }}'
+          data-values='{{ revenue_values_json|escape }}'>
+        </canvas>
+      </div>
+      {% else %}
+      <div class="empty-state" style="padding:36px 20px;">
+        <div class="empty-icon">📈</div>
+        <div class="empty-text">No validated revenue transactions yet.</div>
+      </div>
+      {% endif %}
     </div>
   </div>
   <div class="card">

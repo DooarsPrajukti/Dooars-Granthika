@@ -236,6 +236,30 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+function parseValidatedChartData(canvas) {
+  if (!canvas || !canvas.dataset.labels || !canvas.dataset.values) return null;
+  try {
+    const labels = JSON.parse(canvas.dataset.labels);
+    const rawValues = JSON.parse(canvas.dataset.values);
+    if (!Array.isArray(labels) || !Array.isArray(rawValues)) return null;
+    if (labels.length === 0 || labels.length !== rawValues.length) return null;
+    const values = rawValues.map(Number);
+    if (values.some(v => !Number.isFinite(v))) return null;
+    return { labels, values };
+  } catch (e) {
+    return null;
+  }
+}
+
+function formatRupeeTick(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '';
+  if (Math.abs(num) >= 1000) {
+    return '₹' + (num / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  }
+  return '₹' + num;
+}
+
 /* ── Chart.js Defaults (applies globally if Chart.js loaded) */
 document.addEventListener('DOMContentLoaded', () => {
   if (typeof Chart === 'undefined') return;
@@ -244,19 +268,17 @@ document.addEventListener('DOMContentLoaded', () => {
   Chart.defaults.borderColor = '#e2e8f0';
   Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
 
-  // Revenue chart
+  // Revenue chart (requires validated backend labels & numeric values)
   const revenueCtx = document.getElementById('revenueChart');
-  if (revenueCtx) {
-    const months = revenueCtx.dataset.labels ? JSON.parse(revenueCtx.dataset.labels) : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const values = revenueCtx.dataset.values ? JSON.parse(revenueCtx.dataset.values) : [12000,14500,13200,16800,19200,17400,21000,22400,20100,24800,26500,28200];
-
+  const revenueData = parseValidatedChartData(revenueCtx);
+  if (revenueCtx && revenueData) {
     new Chart(revenueCtx, {
       type: 'line',
       data: {
-        labels: months,
+        labels: revenueData.labels,
         datasets: [{
           label: 'Revenue',
-          data: values,
+          data: revenueData.values,
           borderColor: '#0d9488',
           backgroundColor: 'rgba(13,148,136,0.10)',
           borderWidth: 2.5,
@@ -272,24 +294,22 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { color: '#e2e8f0' } },
-          y: { grid: { color: '#e2e8f0' }, ticks: { callback: v => '₹' + (v/1000).toFixed(0) + 'k' } }
+          y: { beginAtZero: true, grid: { color: '#e2e8f0' }, ticks: { callback: formatRupeeTick } }
         }
       }
     });
   }
 
-  // Subscriptions by status donut
+  // Subscriptions donut (requires validated backend labels & numeric values)
   const subsCtx = document.getElementById('subsChart');
-  if (subsCtx) {
-    const labels = subsCtx.dataset.labels ? JSON.parse(subsCtx.dataset.labels) : ['Active','Suspended','Cancelled','Trial'];
-    const values = subsCtx.dataset.values ? JSON.parse(subsCtx.dataset.values) : [342, 28, 94, 16];
-
+  const subsData = parseValidatedChartData(subsCtx);
+  if (subsCtx && subsData) {
     new Chart(subsCtx, {
       type: 'doughnut',
       data: {
-        labels,
+        labels: subsData.labels,
         datasets: [{
-          data: values,
+          data: subsData.values,
           backgroundColor: ['#059669','#d97706','#e11d48','#0d9488'],
           borderColor: '#ffffff',
           borderWidth: 3,
@@ -311,17 +331,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Usage bar chart
   const usageCtx = document.getElementById('usageChart');
-  if (usageCtx) {
-    const labels = usageCtx.dataset.labels ? JSON.parse(usageCtx.dataset.labels) : ['Basic','Pro','Business','Enterprise'];
-    const values = usageCtx.dataset.values ? JSON.parse(usageCtx.dataset.values) : [128, 245, 189, 78];
-
+  const usageData = parseValidatedChartData(usageCtx);
+  if (usageCtx && usageData) {
     new Chart(usageCtx, {
       type: 'bar',
       data: {
-        labels,
+        labels: usageData.labels,
         datasets: [{
           label: 'Subscriptions',
-          data: values,
+          data: usageData.values,
           backgroundColor: ['rgba(13,148,136,0.75)','rgba(5,150,105,0.75)','rgba(217,119,6,0.75)','rgba(2,132,199,0.75)'],
           borderColor: ['#0d9488','#059669','#d97706','#0284c7'],
           borderWidth: 1,
@@ -333,27 +351,23 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false } },
-          y: { grid: { color: '#e2e8f0' } }
+          y: { beginAtZero: true, grid: { color: '#e2e8f0' } }
         }
       }
     });
   }
 
-  // Monthly new subscribers line
+  // Monthly new subscribers bar chart
   const newSubsCtx = document.getElementById('newSubsChart');
-  if (newSubsCtx) {
-    const months = newSubsCtx.dataset.labels
-      ? JSON.parse(newSubsCtx.dataset.labels)
-      : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const vals = newSubsCtx.dataset.values ? JSON.parse(newSubsCtx.dataset.values) : [24,38,31,42,55,48,61,58,49,72,81,69];
-
+  const newSubsData = parseValidatedChartData(newSubsCtx);
+  if (newSubsCtx && newSubsData) {
     new Chart(newSubsCtx, {
       type: 'bar',
       data: {
-        labels: months,
+        labels: newSubsData.labels,
         datasets: [{
           label: 'New Subscriptions',
-          data: vals,
+          data: newSubsData.values,
           backgroundColor: 'rgba(13,148,136,0.65)',
           borderColor: '#0d9488',
           borderWidth: 1,
@@ -365,7 +379,7 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false } },
-          y: { grid: { color: '#e2e8f0' } }
+          y: { beginAtZero: true, grid: { color: '#e2e8f0' }, ticks: { precision: 0 } }
         }
       }
     });
@@ -373,23 +387,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Transaction volume chart
   const txCtx = document.getElementById('txChart');
-  if (txCtx) {
-    const labels = txCtx.dataset.labels ? JSON.parse(txCtx.dataset.labels) : ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-    const values = txCtx.dataset.values ? JSON.parse(txCtx.dataset.values) : [18, 24, 21, 30, 27, 12, 9];
-
+  const txData = parseValidatedChartData(txCtx);
+  if (txCtx && txData) {
     new Chart(txCtx, {
       type: 'line',
       data: {
-        labels,
+        labels: txData.labels,
         datasets: [{
           label: 'Transactions',
-          data: values,
-          borderColor: '#22c55e',
-          backgroundColor: 'rgba(34,197,94,0.07)',
+          data: txData.values,
+          borderColor: '#0d9488',
+          backgroundColor: 'rgba(13,148,136,0.10)',
           fill: true,
           tension: 0.4,
           borderWidth: 2,
-          pointBackgroundColor: '#22c55e',
+          pointBackgroundColor: '#0d9488',
           pointRadius: 3,
         }]
       },
@@ -397,8 +409,8 @@ document.addEventListener('DOMContentLoaded', () => {
         responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { grid: { color: '#252b3b' } },
-          y: { grid: { color: '#252b3b' } }
+          x: { grid: { color: '#e2e8f0' } },
+          y: { beginAtZero: true, grid: { color: '#e2e8f0' }, ticks: { precision: 0 } }
         }
       }
     });

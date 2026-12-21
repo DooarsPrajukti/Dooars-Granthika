@@ -396,6 +396,12 @@ def member_add(request):
     default_role   = "student" if institute_type == "Institution" else "general"
 
     if request.method == "POST":
+        library = getattr(request.user, "library", None)
+        from subscriptions.features import check_library_quota
+        ok_members, err_members = check_library_quota(library, "members", 1)
+        if not ok_members:
+            messages.warning(request, err_members)
+            return redirect("subscriptions:plans")
         role = request.POST.get("role", default_role)
         if institute_type and institute_type != "Institution":
             role = "general"

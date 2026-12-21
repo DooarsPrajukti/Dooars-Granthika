@@ -36,6 +36,15 @@ def is_public_library(library: Optional[Library]) -> bool:
     return bool(library and library.institute_type in PUBLIC_LIBRARY_TYPES)
 
 
+def company_plans_configured() -> bool:
+    """
+    Return True once the company has added at least one active subscription Plan.
+    While False, all customers/libraries have unrestricted access to all features.
+    """
+    from subscriptions.models import Plan
+    return Plan.objects.filter(is_active=True).exists()
+
+
 def get_active_plan(library: Optional[Library]):
     """
     Return the active `subscriptions.Plan` for *library*, or None if expired/missing.
@@ -69,11 +78,37 @@ def get_active_plan(library: Optional[Library]):
     return None
 
 
+def library_has_active_subscription(library: Optional[Library]) -> bool:
+    """
+    True when either:
+      1. No active company plans are configured yet (unrestricted access for customers), OR
+      2. The library holds an active, non-expired subscription linked to a Plan.
+    """
+    if library is None:
+        return False
+    if not company_plans_configured():
+        return True
+    return get_active_plan(library) is not None
+
+
 def library_has_feature(library: Optional[Library], feature: str) -> bool:
     """
-    Check if *library* has an active plan that enables *feature*, enforcing
-    Institution vs Rural/Urban library rules.
+    Check if *library* can use *feature*.
+    - When NO company subscription plans exist yet, all features are enabled for customers
+      (preserving Institution vs Rural/Urban role boundaries for portals).
+    - Once company plans exist, strictly enforces the library's active Plan toggles
+      and Institution vs Rural/Urban rules.
     """
+    if library is None:
+        return False
+
+    if not company_plans_configured():
+        if feature in ("student_portal", "teacher_portal"):
+            return is_institution_library(library)
+        if feature == "member_portal":
+            return is_public_library(library)
+        return True
+
     plan = get_active_plan(library)
     if plan is None:
         return False
@@ -102,6 +137,49 @@ def library_has_feature(library: Optional[Library], feature: str) -> bool:
     return False
 
 
+def check_library_quota(library: Optional[Library], resource: str, adding: int = 1) -> tuple[bool, Optional[str]]:
+    """
+    Check resource limits (`members`, `books`, `book_copies`) against the library's active Plan.
+    Returns `(True, None)` when unrestricted (no company plans configured) or within limits;
+    returns `(False, error_message)` when company plans exist and limit would be exceeded.
+    """
+    if library is None:
+        return False, "No library associated with this account."
+    if not company_plans_configured():
+        return True, None
+
+    plan = get_active_plan(library)
+    if plan is None:
+        return False, "Your library does not have an active subscription plan. Please choose a plan to continue."
+
+    adding = max(0, int(adding))
+    if resource == "members":
+        from members.models import Member
+        current = Member.objects.filter(owner=library.user).count()
+        if current + adding > plan.max_members:
+            return False, (
+                f"Member limit reached ({current}/{plan.max_members}) for the {plan.name} plan. "
+                "Please upgrade your subscription to add more members."
+            )
+    elif resource == "books":
+        from books.models import Book
+        current = Book.objects.filter(owner=library.user).count()
+        if current + adding > plan.max_books:
+            return False, (
+                f"Book title limit reached ({current}/{plan.max_books}) for the {plan.name} plan. "
+                "Please upgrade your subscription to add more books."
+            )
+    elif resource == "book_copies":
+        from books.models import BookCopy
+        current = BookCopy.objects.filter(book__owner=library.user).count()
+        if current + adding > plan.max_book_copies:
+            return False, (
+                f"Physical book copy limit reached ({current}/{plan.max_book_copies}) for the {plan.name} plan. "
+                "Please upgrade your subscription to add more copies."
+            )
+    return True, None
+
+
 def role_has_portal_access(library: Optional[Library], role: str) -> bool:
     """Return True if a member with *role* in *library* is eligible for portal login."""
     if role == "student":
@@ -115,9 +193,11 @@ def role_has_portal_access(library: Optional[Library], role: str) -> bool:
 
 def portal_capabilities_for_library(library: Optional[Library]) -> dict:
     """Summary dict of portal capabilities for templates and views."""
-    plan = get_active_plan(library)
+    unrestricted = not company_plans_configured()
+    plan = None if unrestricted else get_active_plan(library)
     return {
         "plan":                 plan,
+        "unrestricted_mode":    unrestricted,
         "is_institution":       is_institution_library(library),
         "is_public_library":    is_public_library(library),
         "student_portal":       library_has_feature(library, "student_portal"),

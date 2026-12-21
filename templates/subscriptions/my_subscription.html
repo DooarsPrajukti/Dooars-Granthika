@@ -28,12 +28,21 @@
 {% if not subscription %}
 <!-- ── No subscription ───────────────────────────────────────── -->
 <div class="ms-empty">
+  {% if unrestricted_mode %}
+  <i class="fas fa-unlock-keyhole ms-empty-icon"></i>
+  <h2>Full Access Unlocked</h2>
+  <p>No company subscription plans have been configured yet. Your library can use all features without restriction until plans are published.</p>
+  <a href="{% url 'dashboards:admin_dashboard' %}" class="btn-primary-lg">
+    <i class="fas fa-arrow-left"></i> Back to Dashboard
+  </a>
+  {% else %}
   <i class="fas fa-box-open ms-empty-icon"></i>
   <h2>No Active Subscription</h2>
-  <p>You don't have an active subscription yet. Choose a plan to unlock all features.</p>
+  <p>You don't have an active subscription yet. Choose a plan to unlock features.</p>
   <a href="{% url 'subscriptions:plans' %}" class="btn-primary-lg">
     <i class="fas fa-sparkles"></i> Browse Plans
   </a>
+  {% endif %}
 </div>
 
 {% else %}

@@ -331,31 +331,20 @@ def _get_subscription(library):
 
 def _subscription_is_active(library) -> bool:
     """
-    True only when a Subscription exists, status == 'active',
-    and expiry_date >= today.
+    True when no company plans exist yet (unrestricted mode) OR when the library
+    holds an active, non-expired subscription linked to a company Plan.
     """
-    sub = _get_subscription(library)
-    if sub is None:
-        return False
-    return sub.is_active   # property: status == 'active' AND expiry >= today
+    from subscriptions.features import library_has_active_subscription
+    return library_has_active_subscription(library)
 
 
 def _plan_allows(library, feature: str) -> bool:
     """
-    Check whether the library's current plan includes *feature*.
-    feature must be a key in _PLAN_FEATURE_MAP.
-    Returns False when no subscription / plan exists.
+    Check whether the library may use *feature*.
+    Unrestricted when no company plans are configured; strictly plan-scoped once plans exist.
     """
-    sub = _get_subscription(library)
-    if sub is None:
-        return False
-    plan = getattr(sub, "plan", None)
-    if plan is None:
-        return False
-    field = _PLAN_FEATURE_MAP.get(feature)
-    if field is None:
-        return False
-    return bool(getattr(plan, field, False))
+    from subscriptions.features import library_has_feature
+    return library_has_feature(library, feature)
 
 
 def _require_active_subscription(request, library):
