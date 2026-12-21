@@ -2060,3 +2060,143 @@ Dooars Granthika — Internal Staff Portal
 
     html_message = build_html_email("Staff Account Credentials", body_content)
     return send_basic_email(subject, plain_message, html_message, recipient)
+
+
+# ==============================
+# 🎓 Portal Credentials Email (Student / Teacher / Member)
+# ==============================
+def send_portal_credentials_email(member, username, password, library, portal_url=""):
+    recipient = getattr(member, "email", None)
+    if not recipient:
+        return False
+
+    from django.utils.html import escape
+
+    full_name = escape(member.full_name)
+    role_label = escape(member.get_role_display())
+    lib_name = escape(getattr(library, "library_name", "Dooars Granthika"))
+    portal_label = {
+        "student": "Student Portal",
+        "teacher": "Teacher & Classroom Portal",
+        "general": "Library Member Portal",
+    }.get(member.role, "Member Portal")
+
+    login_note = f"\nPortal URL : {portal_url}" if portal_url else ""
+    subject = f"Your {portal_label} Login Credentials — {getattr(library, 'library_name', 'Dooars Granthika')}"
+
+    plain_message = f"""
+Hello {member.full_name},
+
+Your {portal_label} account has been created by {getattr(library, 'library_name', 'your library')}.
+
+Login Credentials
+─────────────────
+Role       : {member.get_role_display()}
+Member ID  : {member.member_id}
+Username   : {username}
+Password   : {password}{login_note}
+
+Please log in and change your password after signing in.
+
+Dooars Granthika — {getattr(library, 'library_name', '')}
+"""
+
+    button_html = (
+        f'<div style="text-align:center;margin:28px 0;">'
+        f'<a href="{escape(portal_url)}" class="btn">Open {escape(portal_label)}</a>'
+        f'</div>'
+        if portal_url else ""
+    )
+
+    body_content = f"""
+        <p class="greeting">Welcome to {escape(portal_label)}! 🎓</p>
+        <p>Hello <span class="highlight">{full_name}</span>, your <strong>{role_label}</strong>
+        account at <span class="highlight">{lib_name}</span> is ready.</p>
+
+        <div class="credential-box">
+            <p><strong>Portal:</strong>    <span>{escape(portal_label)}</span></p>
+            <p><strong>Member ID:</strong> <span>{escape(member.member_id)}</span></p>
+            <p><strong>Username:</strong>  <span>{escape(username)}</span></p>
+            <p><strong>Password:</strong>  <span>{escape(password)}</span></p>
+        </div>
+
+        {button_html}
+
+        <div class="warning-box">
+            ⚠️ Please sign in and update your password from your portal profile for security.
+        </div>
+    """
+
+    html_message = build_html_email(f"{portal_label} Credentials", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)
+
+
+# ==============================
+# 📚 Pre-Booked Book Available Notification Email
+# ==============================
+def send_prebooking_available_email(prebooking, portal_url=""):
+    member = getattr(prebooking, "member", None)
+    book = getattr(prebooking, "book", None)
+    library = getattr(prebooking, "library", None)
+    recipient = getattr(member, "email", None)
+    if not recipient or not book or not library:
+        return False
+
+    from django.utils.html import escape
+
+    full_name = escape(member.full_name)
+    book_title = escape(book.title)
+    book_author = escape(getattr(book, "author", ""))
+    lib_name = escape(library.library_name)
+    expires_text = (
+        prebooking.expires_at.strftime("%d %b %Y")
+        if getattr(prebooking, "expires_at", None) else "within 3 days"
+    )
+
+    subject = f"📚 Good News! '{book.title}' Is Now Available — {library.library_name}"
+    link_line = f"\nView in Portal : {portal_url}" if portal_url else ""
+
+    plain_message = f"""
+Hello {member.full_name},
+
+Your pre-booked book at {library.library_name} is now back in stock and ready for pickup!
+
+Book Title   : {book.title}
+Author       : {getattr(book, 'author', '')}
+Library      : {library.library_name}
+Hold Valid   : Until {expires_text}{link_line}
+
+Please collect your book from the library desk before the hold expires.
+
+Dooars Granthika
+"""
+
+    button_html = (
+        f'<div style="text-align:center;margin:28px 0;">'
+        f'<a href="{escape(portal_url)}" class="btn">View Pre-Booking in Portal</a>'
+        f'</div>'
+        if portal_url else ""
+    )
+
+    body_content = f"""
+        <p class="greeting">Your Pre-Booked Book Is Ready! 📚</p>
+        <p>Hello <span class="highlight">{full_name}</span>, the book you pre-booked at
+        <span class="highlight">{lib_name}</span> has been returned and is now available.</p>
+
+        <div class="credential-box">
+            <p><strong>Book:</strong>       <span>{book_title}</span></p>
+            <p><strong>Author:</strong>     <span>{book_author}</span></p>
+            <p><strong>Library:</strong>    <span>{lib_name}</span></p>
+            <p><strong>Hold Until:</strong> <span>{escape(expires_text)}</span></p>
+        </div>
+
+        {button_html}
+
+        <div class="success-box">
+            ✅ Visit the library counter with your Member ID (<strong>{escape(member.member_id)}</strong>)
+            before <strong>{escape(expires_text)}</strong> to issue this copy.
+        </div>
+    """
+
+    html_message = build_html_email("Pre-Booked Book Available", body_content)
+    return send_basic_email(subject, plain_message, html_message, recipient)

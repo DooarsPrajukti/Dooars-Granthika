@@ -1,0 +1,109 @@
+{% extends "portal/student/base_student.html" %}
+{% block title %}Student Dashboard — Dooars Granthika{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Student Dashboard{% endblock %}
+
+{% block content %}
+<div class="kpi-grid">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ active_loans|length }}</div>
+    <div class="kpi-lbl">Active Borrowed Books</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ enrollments|length }}</div>
+    <div class="kpi-lbl">Enrolled Classrooms</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ prebookings|length }}</div>
+    <div class="kpi-lbl">Active Pre-Bookings</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ history_count }}</div>
+    <div class="kpi-lbl">Completed Loans</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Borrowed Books &amp; Remaining Time Period</span>
+    <a href="{% url 'portal:student_loans' %}" class="btn btn-secondary btn-sm">View All Loans</a>
+  </div>
+  {% if active_loans %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Issued</th>
+          <th>Due Date</th>
+          <th>Time Period</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in active_loans %}
+        <tr>
+          <td><strong>{{ t.book.title }}</strong><br><small style="color:#64748b;">{{ t.book.author }}</small></td>
+          <td>{{ t.issue_date|date:"d M Y" }}</td>
+          <td>{{ t.due_date|date:"d M Y" }}</td>
+          <td>
+            {% if t.overdue_days_count %}
+              <span class="badge badge-red">Overdue by {{ t.overdue_days_count }} day{{ t.overdue_days_count|pluralize }}</span>
+            {% else %}
+              <span class="badge badge-green">{{ t.days_remaining }} day{{ t.days_remaining|pluralize }} left</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b; font-size:13.5px;">You have no active borrowed books right now.</p>
+  {% endif %}
+</div>
+
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:18px;">
+  <div class="card">
+    <div class="card-title">
+      <span>My Classrooms</span>
+      <a href="{% url 'portal:student_classrooms' %}" class="btn btn-secondary btn-sm">All Classrooms</a>
+    </div>
+    {% if enrollments %}
+      {% for e in enrollments %}
+      <div style="padding:10px 0; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>{{ e.classroom.name }}</strong>
+          <small style="display:block; color:#64748b;">{{ e.classroom.teacher.full_name }} · {{ e.classroom.class_code }}</small>
+        </div>
+        <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}" class="btn btn-ghost btn-sm">Open</a>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#64748b; font-size:13.5px;">Not enrolled in any classroom yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Latest Study Materials</span>
+    </div>
+    {% if recent_materials %}
+      {% for m in recent_materials %}
+      <div style="padding:10px 0; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <strong>{{ m.title }}</strong>
+          <small style="display:block; color:#64748b;">{{ m.classroom.name }} · {{ m.get_material_type_display }}</small>
+        </div>
+        {% if m.has_file %}
+          <a href="{% url 'portal:student_download_material' m.pk %}" class="btn btn-secondary btn-sm">Download</a>
+        {% elif m.external_url %}
+          <a href="{{ m.external_url }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Open Link</a>
+        {% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#64748b; font-size:13.5px;">No study materials shared yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

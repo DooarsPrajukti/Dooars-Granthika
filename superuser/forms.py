@@ -27,14 +27,20 @@ PLAN_SLUG_CHOICES = [
 
 
 class PlanForm(forms.ModelForm):
-    """Create or edit a Plan definition."""
+    """Create or edit a Plan definition, including Superuser-controlled portal flags."""
 
     class Meta:
         model  = Plan
         fields = [
             'name', 'slug', 'description', 'price', 'billing_cycle',
-            'duration_days', 'max_books', 'max_book_copies',        # ← replaced trial_days/storage_gb
-            'max_members', 'max_staff', 'is_active',                # ← added max_staff, removed features_text
+            'duration_days', 'max_books', 'max_book_copies',
+            'max_members', 'max_staff',
+            'allow_student_portal', 'allow_teacher_portal',
+            'allow_member_portal', 'allow_advance_booking',
+            'allow_reports', 'allow_export', 'allow_sms',
+            'allow_email_reminders', 'allow_api_access',
+            'allow_custom_branding', 'priority_support',
+            'is_popular', 'is_active',
         ]
         widgets = {
             'name': forms.TextInput(attrs={
@@ -54,17 +60,17 @@ class PlanForm(forms.ModelForm):
                 'step': '0.01', 'min': '0',
             }),
             'billing_cycle': forms.Select(
-                choices=Plan.BILLING_CHOICES,               # ← explicit: monthly/yearly only
+                choices=Plan.BILLING_CHOICES,
                 attrs={'class': 'form-control'},
             ),
-            'duration_days': forms.NumberInput(attrs={      # ← replaces trial_days
+            'duration_days': forms.NumberInput(attrs={
                 'class': 'form-control', 'min': '1',
             }),
             'max_books': forms.NumberInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
-            'max_book_copies': forms.NumberInput(attrs={    # ← was missing entirely
+            'max_book_copies': forms.NumberInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
@@ -72,11 +78,23 @@ class PlanForm(forms.ModelForm):
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
-            'max_staff': forms.NumberInput(attrs={          # ← was missing entirely
+            'max_staff': forms.NumberInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
-            'is_active': forms.CheckboxInput(attrs={'id': 'is_active'}),
+            'allow_student_portal':  forms.CheckboxInput(attrs={'id': 'allow_student_portal'}),
+            'allow_teacher_portal':  forms.CheckboxInput(attrs={'id': 'allow_teacher_portal'}),
+            'allow_member_portal':   forms.CheckboxInput(attrs={'id': 'allow_member_portal'}),
+            'allow_advance_booking': forms.CheckboxInput(attrs={'id': 'allow_advance_booking'}),
+            'allow_reports':         forms.CheckboxInput(attrs={'id': 'allow_reports'}),
+            'allow_export':          forms.CheckboxInput(attrs={'id': 'allow_export'}),
+            'allow_sms':             forms.CheckboxInput(attrs={'id': 'allow_sms'}),
+            'allow_email_reminders': forms.CheckboxInput(attrs={'id': 'allow_email_reminders'}),
+            'allow_api_access':      forms.CheckboxInput(attrs={'id': 'allow_api_access'}),
+            'allow_custom_branding': forms.CheckboxInput(attrs={'id': 'allow_custom_branding'}),
+            'priority_support':      forms.CheckboxInput(attrs={'id': 'priority_support'}),
+            'is_popular':            forms.CheckboxInput(attrs={'id': 'is_popular'}),
+            'is_active':             forms.CheckboxInput(attrs={'id': 'is_active'}),
         }
 
     def clean_price(self):
@@ -84,6 +102,15 @@ class PlanForm(forms.ModelForm):
         if price is not None and price < 0:
             raise forms.ValidationError('Price cannot be negative.')
         return price
+
+    def save(self, commit=True):
+        plan = super().save(commit=False)
+        if plan.slug in Plan.TIER_RANK:
+            plan.tier = plan.slug
+        plan.is_free = (plan.slug == Plan.TIER_FREE or plan.price == 0)
+        if commit:
+            plan.save()
+        return plan
 
 
 class PlanDeleteForm(forms.Form):

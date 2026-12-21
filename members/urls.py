@@ -28,6 +28,7 @@ urlpatterns = [
     path("<int:pk>/reactivate/", views.member_reactivate, name="member_reactivate"),
     path("<int:pk>/mark-cleared/", views.member_mark_cleared, name="member_mark_cleared"),
     path("<int:pk>/send-reminder/", views.send_reminder, name="send_reminder"),
+    path("<int:pk>/send-portal-login/", views.member_send_portal_credentials, name="member_send_portal_credentials"),
 
     # ── Clearance ──────────────────────────────────────────────────────────────
     path("clearance/check/", views.clearance_check, name="clearance_check"),

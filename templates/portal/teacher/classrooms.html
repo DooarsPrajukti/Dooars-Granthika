@@ -1,0 +1,41 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}My Classrooms — Teacher Portal{% endblock %}
+{% block nav_classrooms %}active{% endblock %}
+{% block page_heading %}My Classrooms{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">
+    <span>All Classrooms ({{ classrooms|length }})</span>
+    <a href="{% url 'portal:teacher_classroom_create' %}" class="btn btn-primary btn-sm">+ New Classroom</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Subject / Section</th>
+          <th>Code</th>
+          <th>Students</th>
+          <th>Materials</th>
+          <th>Open</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in classrooms %}
+        <tr>
+          <td><strong>{{ c.name }}</strong></td>
+          <td>{{ c.subject|default:"—" }}{% if c.section %} ({{ c.section }}){% endif %}</td>
+          <td><code>{{ c.class_code }}</code></td>
+          <td>{{ c.student_count }}</td>
+          <td>{{ c.material_count }}</td>
+          <td><a href="{% url 'portal:teacher_classroom_detail' c.pk %}" class="btn btn-primary btn-sm">Manage</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" style="text-align:center; color:#64748b; padding:24px;">No classrooms created yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

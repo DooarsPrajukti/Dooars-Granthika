@@ -1,0 +1,31 @@
+{% extends "portal/student/base_student.html" %}
+{% block title %}My Classrooms — Student Portal{% endblock %}
+{% block nav_classrooms %}active{% endblock %}
+{% block page_heading %}My Classrooms &amp; Study Materials{% endblock %}
+
+{% block content %}
+<div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap:16px;">
+  {% for e in enrollments %}
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
+      <div>
+        <h3 style="font-size:16px; font-weight:700;">{{ e.classroom.name }}</h3>
+        <small style="color:#64748b;">{{ e.classroom.subject|default:"General" }}{% if e.classroom.section %} · {{ e.classroom.section }}{% endif %}</small>
+      </div>
+      <span class="badge badge-blue">{{ e.classroom.class_code }}</span>
+    </div>
+    <p style="font-size:13px; color:#475569; margin-bottom:12px;">
+      Teacher: <strong>{{ e.classroom.teacher.full_name }}</strong><br>
+      Materials: <strong>{{ e.classroom.material_count }}</strong>
+    </p>
+    <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}" class="btn btn-primary btn-sm" style="width:100%;">
+      Open Classroom &amp; Materials
+    </a>
+  </div>
+  {% empty %}
+  <div class="card">
+    <p style="color:#64748b;">You have not been added to any classroom yet. Your teachers can enroll you in their classes.</p>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

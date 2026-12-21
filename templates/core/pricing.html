@@ -92,12 +92,24 @@
         <li style="--feature-index: 9"><span class="check">✓</span> Custom branding</li>
         {% endif %}
 
+        {% if plan.allow_student_portal %}
+        <li style="--feature-index: 10"><span class="check">✓</span> Student Portal (Institution)</li>
+        {% endif %}
+
+        {% if plan.allow_teacher_portal %}
+        <li style="--feature-index: 11"><span class="check">✓</span> Teacher Portal, Classrooms &amp; Study Materials</li>
+        {% endif %}
+
+        {% if plan.allow_member_portal %}
+        <li style="--feature-index: 12"><span class="check">✓</span> Public Library Member Portal</li>
+        {% endif %}
+
         {% if plan.allow_advance_booking %}
-        <li style="--feature-index: 10"><span class="check">✓</span> Advance booking</li>
+        <li style="--feature-index: 13"><span class="check">✓</span> Book Pre-Booking &amp; Availability Alerts</li>
         {% endif %}
 
         {% if plan.priority_support %}
-        <li style="--feature-index: 11"><span class="check">✓</span> Priority support (24/7)</li>
+        <li style="--feature-index: 14"><span class="check">✓</span> Priority support (24/7)</li>
         {% endif %}
 
         {# ── Extra features_list from plan model ── #}

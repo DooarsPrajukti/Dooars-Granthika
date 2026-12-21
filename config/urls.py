@@ -13,4 +13,5 @@ urlpatterns = [
     path('dashboard/', include('dashboards.urls')),
     path('subscriptions/', include('subscriptions.urls')),
     path('superuser/', include('superuser.urls', namespace='superuser')),
+    path('portal/', include('portal.urls', namespace='portal')),
 ]

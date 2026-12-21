@@ -96,6 +96,18 @@ class Plan(models.Model):
     allow_api_access       = models.BooleanField(default=False)
     allow_custom_branding  = models.BooleanField(default=False)
     allow_advance_booking  = models.BooleanField(default=False)
+    allow_student_portal   = models.BooleanField(
+        default=False,
+        help_text="Institution only: Students get a dedicated login portal, email credentials, loan tracker & pre-booking.",
+    )
+    allow_teacher_portal   = models.BooleanField(
+        default=False,
+        help_text="Institution only: Teachers get a dedicated portal to create classrooms and upload study materials.",
+    )
+    allow_member_portal    = models.BooleanField(
+        default=False,
+        help_text="Rural/Urban libraries: Members get a portal to check library stock, rent status, time periods & pre-book books.",
+    )
     priority_support       = models.BooleanField(default=False)
 
     # ── Display ───────────────────────────────────────────────────────────
@@ -144,14 +156,17 @@ class Plan(models.Model):
             f"Up to {self.max_staff} staff accounts",
         ]
         toggles = {
-            "Reports & Analytics":   self.allow_reports,
-            "Data Export (CSV/PDF)": self.allow_export,
-            "SMS Reminders":         self.allow_sms,
-            "Email Reminders":       self.allow_email_reminders,
-            "API Access":            self.allow_api_access,
-            "Custom Branding":       self.allow_custom_branding,
-            "Advance Booking":       self.allow_advance_booking,
-            "Priority Support":      self.priority_support,
+            "Reports & Analytics":          self.allow_reports,
+            "Data Export (CSV/PDF)":        self.allow_export,
+            "SMS Reminders":                self.allow_sms,
+            "Email Reminders":              self.allow_email_reminders,
+            "API Access":                   self.allow_api_access,
+            "Custom Branding":              self.allow_custom_branding,
+            "Student Portal (Institution)": self.allow_student_portal,
+            "Teacher Portal & Classrooms":  self.allow_teacher_portal,
+            "Public Member Portal":         self.allow_member_portal,
+            "Book Pre-Booking & Alerts":    self.allow_advance_booking,
+            "Priority Support":             self.priority_support,
         }
         for label, enabled in toggles.items():
             if enabled:
@@ -170,10 +185,8 @@ class Plan(models.Model):
         count = self.active_subscription_count
         if not count:
             return Decimal('0')
-        if self.billing_cycle == self.BILLING_ANNUAL:
+        if self.billing_cycle == self.BILLING_YEARLY:
             return (self.price / 12) * count
-        if self.billing_cycle == self.BILLING_QUARTERLY:
-            return (self.price / 3) * count
         return self.price * count
 
 # ─────────────────────────────────────────────────────────────────────────────

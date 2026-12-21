@@ -115,11 +115,18 @@ def _post_login_redirect(user):
     Central routing logic after a successful login.
     Priority order:
       1. Django superuser / staff  →  /superuser/  (SaaS admin dashboard)
-      2. Library admin (has Library profile) →  /authentication/admin_dashboard/
-      3. Fallback  →  /authentication/admin_dashboard/
+      2. Linked Student / Teacher / Library Member  →  dedicated portal
+      3. Library admin (has Library profile) →  /authentication/admin_dashboard/
+      4. Fallback  →  /authentication/admin_dashboard/
     """
     if user.is_superuser or user.is_staff:
         return redirect("/superuser/")
+    try:
+        member = user.member_profile
+        from portal.services import get_portal_home_url_name
+        return redirect(get_portal_home_url_name(member.role))
+    except Exception:
+        pass
     return redirect("/authentication/admin_dashboard/")
 
 

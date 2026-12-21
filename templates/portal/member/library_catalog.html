@@ -1,0 +1,78 @@
+{% extends "portal/member/base_member.html" %}
+{% block title %}Find Books Across Libraries — Member Portal{% endblock %}
+{% block nav_catalog %}active{% endblock %}
+{% block page_heading %}Find Which Library Has Which Book{% endblock %}
+
+{% block content %}
+<div class="card">
+  <form method="get" style="display:grid; grid-template-columns:2fr 1.2fr auto; gap:10px; align-items:end;">
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Search Book Across Public Libraries</label>
+      <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search title, author or ISBN..." />
+    </div>
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Filter Library</label>
+      <select name="library_id" class="form-control">
+        <option value="">All Rural &amp; Urban Libraries</option>
+        {% for lib in public_libraries %}
+          <option value="{{ lib.pk }}" {% if selected_library_id == lib.pk|stringformat:"s" %}selected{% endif %}>
+            {{ lib.library_name }} ({{ lib.get_institute_type_display }})
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Search</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-title">Public Library Book Directory ({{ books|length }} matches)</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Library</th>
+          <th>Location / Type</th>
+          <th>Stock Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in books %}
+        <tr>
+          <td>
+            <strong>{{ b.title }}</strong>
+            <div style="font-size:12px; color:#64748b;">{{ b.author }}{% if b.isbn %} · ISBN {{ b.isbn }}{% endif %}</div>
+          </td>
+          <td>
+            {% if b.book_library %}
+              <strong>{{ b.book_library.library_name }}</strong>
+              {% if b.is_own_library %}
+                <span class="badge badge-blue" style="margin-left:4px;">Your Library</span>
+              {% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if b.book_library %}
+              {{ b.book_library.district }}, {{ b.book_library.state }}
+              <small style="display:block; color:#64748b;">{{ b.book_library.get_institute_type_display }}</small>
+            {% endif %}
+          </td>
+          <td>
+            {% if b.portal_available > 0 %}
+              <span class="badge badge-green">Available ({{ b.portal_available }}/{{ b.portal_total }})</span>
+            {% elif b.portal_rented > 0 %}
+              <span class="badge badge-amber">All On Rent ({{ b.portal_rented }})</span>
+            {% else %}
+              <span class="badge badge-red">Out of Stock</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:24px;">No matching books found across Rural/Urban libraries.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

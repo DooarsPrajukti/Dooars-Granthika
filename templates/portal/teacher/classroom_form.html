@@ -1,0 +1,24 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}Create Classroom — Teacher Portal{% endblock %}
+{% block nav_create_cls %}active{% endblock %}
+{% block page_heading %}Create Classroom{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:640px;">
+  <div class="card-title">New Classroom Details</div>
+  <form method="post">
+    {% csrf_token %}
+    {% for f in form %}
+    <div style="margin-bottom:14px;">
+      <label style="display:block; font-weight:600; font-size:13px; margin-bottom:5px;">{{ f.label }}</label>
+      {{ f }}
+      {% if f.errors %}<div style="color:#dc2626; font-size:12px; margin-top:4px;">{{ f.errors.0 }}</div>{% endif %}
+    </div>
+    {% endfor %}
+    <div style="display:flex; gap:10px;">
+      <button type="submit" class="btn btn-primary">Create Classroom</button>
+      <a href="{% url 'portal:teacher_classrooms' %}" class="btn btn-ghost">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,140 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}{{ classroom.name }} — Teacher Portal{% endblock %}
+{% block nav_classrooms %}active{% endblock %}
+{% block page_heading %}{{ classroom.name }} ({{ classroom.class_code }}){% endblock %}
+
+{% block content %}
+<div class="card">
+  <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+    <div>
+      <strong>Subject:</strong> {{ classroom.subject|default:"General" }}
+      {% if classroom.section %} · <strong>Section:</strong> {{ classroom.section }}{% endif %}
+      {% if classroom.description %}<p style="color:#475569; margin-top:6px; font-size:13.5px;">{{ classroom.description }}</p>{% endif %}
+    </div>
+    <a href="{% url 'portal:teacher_classrooms' %}" class="btn btn-ghost btn-sm">← Back to Classrooms</a>
+  </div>
+</div>
+
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:18px;">
+  <!-- Upload Study Materials -->
+  <div class="card">
+    <div class="card-title">Upload Notes / Study Material</div>
+    <form method="post" action="{% url 'portal:teacher_upload_material' classroom.pk %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      {% for f in material_form %}
+      <div style="margin-bottom:12px;">
+        <label style="display:block; font-weight:600; font-size:12.5px; margin-bottom:4px;">{{ f.label }}</label>
+        {{ f }}
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary" style="width:100%;">
+        <i class="fas fa-upload"></i> Upload &amp; Notify Students
+      </button>
+    </form>
+  </div>
+
+  <!-- Add Students -->
+  <div class="card">
+    <div class="card-title">Add Students to Class ({{ available_students|length }} Available)</div>
+    {% if available_students %}
+    <form method="post" action="{% url 'portal:teacher_enroll_students' classroom.pk %}">
+      {% csrf_token %}
+      <div style="max-height:260px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:10px; padding:8px; margin-bottom:12px;">
+        {% for s in available_students %}
+        <label style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer; font-size:13px;">
+          <input type="checkbox" name="student_ids" value="{{ s.pk }}" />
+          <span>
+            <strong>{{ s.full_name }}</strong> ({{ s.member_id }})
+            <small style="color:#64748b; display:block;">
+              {% if s.department %}{{ s.department.name }}{% endif %}{% if s.course %} · {{ s.course.code }}{% endif %}{% if s.year %} · {{ s.year.name }}{% endif %}
+            </small>
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn btn-secondary" style="width:100%;">
+        <i class="fas fa-user-plus"></i> Add Selected Students
+      </button>
+    </form>
+    {% else %}
+    <p style="color:#64748b; font-size:13.5px;">All active students in your institution are already enrolled in this class (or none registered yet).</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Enrolled Students Table -->
+<div class="card">
+  <div class="card-title">Enrolled Students ({{ enrollments|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Member ID</th>
+          <th>Department / Course</th>
+          <th>Enrolled</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in enrollments %}
+        <tr>
+          <td><strong>{{ e.student.full_name }}</strong><br><small style="color:#64748b;">{{ e.student.email }}</small></td>
+          <td><code>{{ e.student.member_id }}</code></td>
+          <td>{{ e.student.department.name|default:"—" }}{% if e.student.course %} / {{ e.student.course.code }}{% endif %}</td>
+          <td>{{ e.enrolled_at|date:"d M Y" }}</td>
+          <td>
+            <form method="post" action="{% url 'portal:teacher_remove_student' classroom.pk e.student.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No students enrolled in this classroom yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Uploaded Study Materials Table -->
+<div class="card">
+  <div class="card-title">Uploaded Study Materials ({{ materials|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Type</th>
+          <th>Uploaded</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in materials %}
+        <tr>
+          <td><strong>{{ m.title }}</strong>{% if m.description %}<div style="font-size:12px; color:#64748b;">{{ m.description }}</div>{% endif %}</td>
+          <td><span class="badge badge-blue">{{ m.get_material_type_display }}</span></td>
+          <td>{{ m.created_at|date:"d M Y" }}</td>
+          <td style="display:flex; gap:6px; flex-wrap:wrap;">
+            {% if m.has_file %}
+              <a href="{% url 'portal:teacher_download_material' m.pk %}" class="btn btn-secondary btn-sm">Download</a>
+            {% endif %}
+            {% if m.external_url %}
+              <a href="{{ m.external_url }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Open Link</a>
+            {% endif %}
+            <form method="post" action="{% url 'portal:teacher_delete_material' m.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:20px;">No materials uploaded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

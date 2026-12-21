@@ -1,0 +1,59 @@
+{
+  "name": "dooars-granthika",
+  "version": "1.0.0",
+  "description": "Dooars Granthika - Library Management System (Web + Electron Desktop Edition)",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win"
+  },
+  "author": "Dooars Prajukti",
+  "license": "Proprietary",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.dooarsprajukti.granthika",
+    "productName": "Dooars Granthika",
+    "asar": false,
+    "directories": {
+      "output": "Dooars-Granthika"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "electron/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "files": [
+      "electron/**/*",
+      "accounts/**/*",
+      "books/**/*",
+      "config/**/*",
+      "core/**/*",
+      "dashboards/**/*",
+      "finance/**/*",
+      "members/**/*",
+      "reports/**/*",
+      "static/**/*",
+      "staticfiles/**/*",
+      "subscriptions/**/*",
+      "superuser/**/*",
+      "templates/**/*",
+      "transactions/**/*",
+      "manage.py",
+      "requirements.txt",
+      "!**/*.pyc",
+      "!**/__pycache__/**",
+      "!Dooars-Granthika/**",
+      "!Dooars Granthika Offline Version/**"
+    ]
+  }
+}

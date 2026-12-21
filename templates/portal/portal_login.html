@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ role_meta.title }} — Dooars Granthika{% endblock %}
+
+{% block content %}
+<section class="content-section" style="padding:6rem 1.25rem 4rem; max-width:520px; margin:0 auto;">
+  <div style="background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:2rem; box-shadow:0 12px 32px rgba(15,23,42,0.08);">
+    <span style="display:inline-block; background:#eff6ff; color:#1d4ed8; font-weight:700; font-size:12px; padding:4px 12px; border-radius:99px; margin-bottom:12px;">
+      {{ role_meta.badge }}
+    </span>
+    <h1 style="font-size:1.65rem; font-weight:800; color:#0f172a; margin-bottom:0.4rem;">{{ role_meta.title }}</h1>
+    <p style="color:#64748b; font-size:0.92rem; margin-bottom:1.5rem;">{{ role_meta.subtitle }}</p>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div style="padding:10px 12px; border-radius:10px; margin-bottom:14px; font-size:13.5px; background:{% if 'error' in message.tags %}#fee2e2; color:#991b1b{% elif 'success' in message.tags %}#dcfce7; color:#166534{% else %}#eff6ff; color:#1e40af{% endif %};">
+          {{ message }}
+        </div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <div style="margin-bottom:1rem;">
+        <label for="username" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Member / User ID</label>
+        <input type="text" id="username" name="username" required autofocus
+               placeholder="Enter the ID sent to your email"
+               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;" />
+      </div>
+
+      <div style="margin-bottom:1rem;">
+        <label for="password" style="display:block; font-weight:600; font-size:13.5px; margin-bottom:6px;">Password</label>
+        <input type="password" id="password" name="password" required
+               placeholder="Enter your portal password"
+               style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px;" />
+      </div>
+
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#475569; margin-bottom:1.25rem; cursor:pointer;">
+        <input type="checkbox" name="remember_me" /> Keep me signed in
+      </label>
+
+      <button type="submit" class="btn btn-primary" style="width:100%; padding:12px;">Sign In to {{ role_meta.title }}</button>
+    </form>
+
+    <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12.5px; color:#64748b;">
+      <a href="{% url 'portal:portal_home' %}" style="color:#2563eb; font-weight:600;">Switch Portal</a>
+      <a href="{% url 'accounts:forgetpassword' %}" style="color:#2563eb;">Forgot password?</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,58 @@
+"""
+portal/urls.py
+==============
+URL routing for dedicated Student, Teacher, and Rural/Urban Library Member portals.
+Mount at: path("portal/", include("portal.urls"))
+"""
+
+from django.urls import path
+from . import views
+
+app_name = "portal"
+
+urlpatterns = [
+    # Entry selector + Logout + Notifications
+    path("", views.portal_home, name="portal_home"),
+    path("logout/", views.portal_logout, name="portal_logout"),
+    path("change-password/", views.portal_change_password, name="change_password"),
+    path("notifications/read-all/", views.mark_all_notifications_read, name="notifications_read_all"),
+    path("notifications/<int:pk>/read/", views.mark_notification_read, name="notification_read"),
+
+    # Role-specific Login URLs
+    path("student/login/", views.student_login, name="student_login"),
+    path("teacher/login/", views.teacher_login, name="teacher_login"),
+    path("member/login/",  views.member_login,  name="member_login"),
+
+    # ── Institution Student Portal ───────────────────────────────────────────
+    path("student/",                       views.student_dashboard,       name="student_dashboard"),
+    path("student/books/",                 views.student_books,           name="student_books"),
+    path("student/loans/",                 views.student_loans,           name="student_loans"),
+    path("student/prebookings/",           views.student_prebookings,     name="student_prebookings"),
+    path("student/prebook/<int:book_id>/", views.student_prebook_book,    name="student_prebook_book"),
+    path("student/prebooking/<int:pk>/cancel/", views.student_cancel_prebooking, name="student_cancel_prebooking"),
+    path("student/classrooms/",            views.student_classrooms,      name="student_classrooms"),
+    path("student/classrooms/<int:pk>/",   views.student_classroom_detail, name="student_classroom_detail"),
+    path("student/materials/<int:pk>/download/", views.download_study_material, name="student_download_material"),
+
+    # ── Institution Teacher Portal ───────────────────────────────────────────
+    path("teacher/",                              views.teacher_dashboard,        name="teacher_dashboard"),
+    path("teacher/classrooms/",                   views.teacher_classrooms,       name="teacher_classrooms"),
+    path("teacher/classrooms/create/",            views.teacher_classroom_create, name="teacher_classroom_create"),
+    path("teacher/classrooms/<int:pk>/",          views.teacher_classroom_detail, name="teacher_classroom_detail"),
+    path("teacher/classrooms/<int:pk>/enroll/",   views.teacher_enroll_students,  name="teacher_enroll_students"),
+    path("teacher/classrooms/<int:pk>/remove/<int:student_id>/", views.teacher_remove_student, name="teacher_remove_student"),
+    path("teacher/classrooms/<int:pk>/upload/",   views.teacher_upload_material,  name="teacher_upload_material"),
+    path("teacher/materials/<int:pk>/delete/",    views.teacher_delete_material,  name="teacher_delete_material"),
+    path("teacher/materials/<int:pk>/download/",  views.download_study_material,  name="teacher_download_material"),
+    path("teacher/books/",                        views.teacher_books,            name="teacher_books"),
+    path("teacher/loans/",                        views.teacher_loans,            name="teacher_loans"),
+
+    # ── Rural & Urban Library Member Portal ──────────────────────────────────
+    path("member/",                       views.member_dashboard,         name="member_dashboard"),
+    path("member/books/",                 views.member_books,             name="member_books"),
+    path("member/libraries/",             views.member_library_catalog,   name="member_library_catalog"),
+    path("member/loans/",                 views.member_loans,             name="member_loans"),
+    path("member/prebookings/",           views.member_prebookings,       name="member_prebookings"),
+    path("member/prebook/<int:book_id>/", views.member_prebook_book,      name="member_prebook_book"),
+    path("member/prebooking/<int:pk>/cancel/", views.member_cancel_prebooking, name="member_cancel_prebooking"),
+]

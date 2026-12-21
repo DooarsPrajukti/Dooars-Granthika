@@ -1,0 +1,60 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}Teacher Dashboard — Dooars Granthika{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Teacher Workspace{% endblock %}
+
+{% block content %}
+<div class="kpi-grid">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ classrooms|length }}</div>
+    <div class="kpi-lbl">My Classrooms</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ total_students_reached }}</div>
+    <div class="kpi-lbl">Students Enrolled</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ recent_materials|length }}</div>
+    <div class="kpi-lbl">Recent Materials</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ active_loans|length }}</div>
+    <div class="kpi-lbl">My Active Book Loans</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>My Classrooms</span>
+    <a href="{% url 'portal:teacher_classroom_create' %}" class="btn btn-primary btn-sm">+ Create Classroom</a>
+  </div>
+  {% if classrooms %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Classroom</th>
+          <th>Code</th>
+          <th>Students</th>
+          <th>Materials</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in classrooms %}
+        <tr>
+          <td><strong>{{ c.name }}</strong><br><small style="color:#64748b;">{{ c.subject|default:"General" }}{% if c.section %} · {{ c.section }}{% endif %}</small></td>
+          <td><code>{{ c.class_code }}</code></td>
+          <td>{{ c.student_count }}</td>
+          <td>{{ c.material_count }}</td>
+          <td><a href="{% url 'portal:teacher_classroom_detail' c.pk %}" class="btn btn-secondary btn-sm">Manage Class &amp; Notes</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b; font-size:13.5px;">You haven't created any classroom yet. Create one to add students and share study materials.</p>
+  {% endif %}
+</div>
+{% endblock %}

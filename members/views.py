@@ -374,10 +374,18 @@ def member_detail(request, pk):
     # BinaryField is always truthy — check bytes length instead
     has_photo = bool(member.photo and bytes(member.photo))
 
+    try:
+        from subscriptions.features import role_has_portal_access
+        library = getattr(request.user, "library", None)
+        portal_eligible = role_has_portal_access(library, member.role)
+    except Exception:
+        portal_eligible = False
+
     context = {
-        "member":       member,
-        "has_photo":    has_photo,
-        "transactions": transactions,
+        "member":          member,
+        "has_photo":       has_photo,
+        "transactions":    transactions,
+        "portal_eligible": portal_eligible,
     }
     return render(request, "members/member_detail.html", context)
 
@@ -388,13 +396,30 @@ def member_add(request):
     default_role   = "student" if institute_type == "Institution" else "general"
 
     if request.method == "POST":
-        role      = request.POST.get("role", default_role)
+        role = request.POST.get("role", default_role)
+        if institute_type and institute_type != "Institution":
+            role = "general"
         FormClass = _get_role_form(role)
         form      = FormClass(request.POST, request.FILES, user=request.user)
         if form.is_valid():
             member = form.save_with_create()
             send_member_confirmation_email(member)
-            messages.success(request, f"Member {member.full_name} added successfully!")
+            portal_created = False
+            try:
+                from portal.services import provision_portal_account
+                library = getattr(request.user, "library", None)
+                _, _, portal_created = provision_portal_account(
+                    member, library=library, send_email=True, request=request
+                )
+            except Exception:
+                pass
+            if portal_created:
+                messages.success(
+                    request,
+                    f"Member {member.full_name} added and portal login credentials emailed to {member.email}!",
+                )
+            else:
+                messages.success(request, f"Member {member.full_name} added successfully!")
             return redirect("members:member_detail", pk=member.pk)
         messages.error(request, "Please correct the errors below.")
     else:
@@ -415,10 +440,21 @@ def member_edit(request, pk):
 
     if request.method == "POST":
         role      = request.POST.get("role", member.role)
+        if institute_type and institute_type != "Institution":
+            role = "general"
         FormClass = _get_role_form(role)
         form      = FormClass(request.POST, request.FILES, instance=member, user=request.user)
         if form.is_valid():
             member = form.save_with_create()
+            try:
+                from portal.services import provision_portal_account, sync_member_portal_status
+                sync_member_portal_status(member)
+                if member.status == "active" and member.user is None:
+                    provision_portal_account(
+                        member, library=getattr(request.user, "library", None), send_email=True, request=request
+                    )
+            except Exception:
+                pass
             messages.success(request, f"Member {member.full_name} updated successfully!")
             return redirect("members:member_detail", pk=member.pk)
         messages.error(request, "Please correct the errors below.")
@@ -432,6 +468,45 @@ def member_edit(request, pk):
         "institute_type": institute_type,
     }
     return render(request, "members/member_edit.html", context)
+
+
+@login_required
+def member_send_portal_credentials(request, pk):
+    """Admin action: create or reset portal login credentials and email them to the member."""
+    if request.method != "POST":
+        return redirect("members:member_detail", pk=pk)
+
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+    library = getattr(request.user, "library", None)
+    try:
+        from subscriptions.features import role_has_portal_access
+        from portal.services import provision_portal_account
+    except ImportError:
+        messages.error(request, "Portal service is unavailable.")
+        return redirect("members:member_detail", pk=pk)
+
+    if not role_has_portal_access(library, member.role):
+        messages.error(
+            request,
+            "Portal access for this member role is not enabled on your current subscription plan or library type.",
+        )
+        return redirect("members:member_detail", pk=pk)
+
+    if member.status != "active":
+        messages.error(request, "Portal credentials can only be issued to active members.")
+        return redirect("members:member_detail", pk=pk)
+
+    user, _, sent = provision_portal_account(
+        member, library=library, force_reset=True, send_email=True, request=request
+    )
+    if user and sent:
+        messages.success(
+            request,
+            f"Portal login credentials for {user.username} have been generated and emailed to {member.email}.",
+        )
+    else:
+        messages.error(request, "Could not generate portal credentials. Check member email and plan access.")
+    return redirect("members:member_detail", pk=pk)
 
 
 @login_required
@@ -454,10 +529,17 @@ def member_delete(request, pk):
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
     name   = member.full_name
+    portal_user = member.user
     json_resp = _wants_json(request)
 
     try:
         member.delete()
+        if portal_user and not portal_user.is_superuser and not portal_user.is_staff:
+            try:
+                portal_user.delete()
+            except Exception:
+                portal_user.is_active = False
+                portal_user.save(update_fields=["is_active"])
     except Exception as exc:
         if json_resp:
             return JsonResponse(

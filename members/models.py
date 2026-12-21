@@ -213,12 +213,20 @@ class Member(models.Model):
         ("cleared", "Cleared"),
     ]
 
-    # ── Tenancy ──────────────────────────────────────────────────────────────
+    # ── Tenancy & Portal Login ───────────────────────────────────────────────
     owner = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
         related_name="members",
         help_text="Library admin who owns this member record.",
+    )
+    user = models.OneToOneField(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="member_profile",
+        help_text="Linked portal login user account for this student/teacher/member.",
     )
 
     # ── Role ─────────────────────────────────────────────────────────────────

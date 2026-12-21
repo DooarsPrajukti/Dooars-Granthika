@@ -14,6 +14,7 @@ class PlanForm(forms.ModelForm):
             "allow_reports", "allow_export", "allow_sms",
             "allow_email_reminders", "allow_api_access",
             "allow_custom_branding", "allow_advance_booking",
+            "allow_student_portal", "allow_teacher_portal", "allow_member_portal",
             "priority_support",
             "is_popular", "is_active", "display_order",
         ]

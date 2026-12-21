@@ -1,0 +1,87 @@
+{% extends "portal/student/base_student.html" %}
+{% block title %}Library Books & Pre-Booking — Student Portal{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}Library Books &amp; Pre-Booking{% endblock %}
+
+{% block content %}
+<div class="card">
+  <form method="get" style="display:grid; grid-template-columns:2fr 1fr 1fr auto; gap:10px; align-items:end;">
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Search Title, Author or ISBN</label>
+      <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search books..." />
+    </div>
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Availability</label>
+      <select name="availability" class="form-control">
+        <option value="">All Books</option>
+        <option value="available" {% if availability == 'available' %}selected{% endif %}>In Stock (Available)</option>
+        <option value="rented" {% if availability == 'rented' %}selected{% endif %}>On Rent (Unavailable)</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Category</label>
+      <select name="category" class="form-control">
+        <option value="">All Categories</option>
+        {% for c in categories %}
+          <option value="{{ c.pk }}" {% if selected_category == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Filter</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-title">Books in {{ library.library_name }} ({{ books|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Category</th>
+          <th>Stock Status</th>
+          <th>Copies (Avail / On Rent)</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in books %}
+        <tr>
+          <td>
+            <strong>{{ b.title }}</strong>
+            <div style="font-size:12px; color:#64748b;">{{ b.author }}{% if b.isbn %} · ISBN {{ b.isbn }}{% endif %}</div>
+          </td>
+          <td>{{ b.category.name|default:"—" }}</td>
+          <td>
+            {% if b.portal_available > 0 %}
+              <span class="badge badge-green">In Stock</span>
+            {% elif b.portal_rented > 0 %}
+              <span class="badge badge-amber">On Rent (Unavailable)</span>
+            {% else %}
+              <span class="badge badge-red">Out of Stock</span>
+            {% endif %}
+          </td>
+          <td>{{ b.portal_available }} available / {{ b.portal_rented }} on rent</td>
+          <td>
+            {% if b.member_prebooking %}
+              <span class="badge badge-blue">{{ b.member_prebooking.get_status_display }}</span>
+            {% elif caps.advance_booking %}
+              <form method="post" action="{% url 'portal:student_prebook_book' b.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary btn-sm">
+                  <i class="fas fa-bookmark"></i> Pre-Book
+                </button>
+              </form>
+            {% else %}
+              <span style="font-size:12px; color:#94a3b8;">Pre-booking not in plan</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:24px;">No matching books found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

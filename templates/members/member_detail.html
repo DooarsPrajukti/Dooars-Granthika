@@ -60,6 +60,14 @@
           <a href="{% url 'members:member_edit' member.id %}" class="btn btn-outline-white">
             <i class="fas fa-edit"></i> Edit Profile
           </a>
+          {% if portal_eligible and member.status == 'active' %}
+          <form method="post" action="{% url 'members:member_send_portal_credentials' member.id %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-white">
+              <i class="fas fa-key"></i> {% if member.user %}Reset Portal Login{% else %}Send Portal Login{% endif %}
+            </button>
+          </form>
+          {% endif %}
           <button class="btn btn-outline-white delete-member-btn"
                   data-member-name="{{ member.full_name }}"
                   data-delete-url="{% url 'members:member_delete' member.id %}">

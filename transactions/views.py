@@ -1116,6 +1116,11 @@ def issue_book(request):
                 f'"{book.title}" issued to {member.first_name} {member.last_name}. '
                 f'Due: {due_date.strftime("%d %B %Y")}.',
             )
+            try:
+                from portal.services import fulfill_prebooking_on_issue
+                fulfill_prebooking_on_issue(library, book, member)
+            except Exception:
+                pass
             # ── Email: book issued confirmation ────────────────────────────────
             if _member_emails_on(library) and getattr(member, "email", None):
                 _send_email("send_book_issued_email", member, txn)
@@ -1374,6 +1379,19 @@ def return_book(request, pk):
                 fine_msg += f" Overdue fine ₹{overdue_fine} {'collected' if fine_paid_now else 'recorded (unpaid)'}."
 
             messages.success(request, action_msg + fine_msg)
+
+            # ── Notify next pre-booking if a clean copy returned to stock ──────
+            if not is_damaged and not is_lost:
+                try:
+                    from portal.services import notify_next_prebooking_for_book
+                    notified_pb = notify_next_prebooking_for_book(library, txn.book, request=request)
+                    if notified_pb:
+                        messages.info(
+                            request,
+                            f'Pre-booking alert sent (in-app & email) to {notified_pb.member.full_name} for "{txn.book.title}".',
+                        )
+                except Exception:
+                    pass
 
             # ── Email ──────────────────────────────────────────────────────────
             member = txn.member

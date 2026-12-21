@@ -1,0 +1,50 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}Library Books — Teacher Portal{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}Library Books{% endblock %}
+
+{% block content %}
+<div class="card">
+  <form method="get" style="display:grid; grid-template-columns:2fr 1fr auto; gap:10px; align-items:end;">
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search title, author, ISBN..." />
+    <select name="availability" class="form-control">
+      <option value="">All Books</option>
+      <option value="available" {% if availability == 'available' %}selected{% endif %}>In Stock</option>
+      <option value="rented" {% if availability == 'rented' %}selected{% endif %}>On Rent</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Search</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-title">Catalog ({{ books|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Category</th>
+          <th>Status</th>
+          <th>Copies</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in books %}
+        <tr>
+          <td><strong>{{ b.title }}</strong><br><small style="color:#64748b;">{{ b.author }}</small></td>
+          <td>{{ b.category.name|default:"—" }}</td>
+          <td>
+            {% if b.portal_available > 0 %}<span class="badge badge-green">In Stock</span>
+            {% elif b.portal_rented > 0 %}<span class="badge badge-amber">On Rent</span>
+            {% else %}<span class="badge badge-red">Out of Stock</span>{% endif %}
+          </td>
+          <td>{{ b.portal_available }} available / {{ b.portal_rented }} on rent</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:24px;">No books found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -43,11 +43,21 @@
       {% endif %}
 
       <!-- Resource limits -->
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12px; color:var(--text-secondary); margin-bottom:16px; padding:10px; background:var(--bg-raised); border-radius:var(--radius-sm);">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12px; color:var(--text-secondary); margin-bottom:10px; padding:10px; background:var(--bg-raised); border-radius:var(--radius-sm);">
         <span>👥 {% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %} members</span>
         <span>📚 {% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %} books</span>
         <span>📋 {% if plan.max_book_copies %}{{ plan.max_book_copies }}{% else %}∞{% endif %} copies</span>
         <span>🧑‍💼 {% if plan.max_staff %}{{ plan.max_staff }}{% else %}∞{% endif %} staff</span>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:14px;">
+        {% if plan.allow_student_portal %}<span class="badge badge-active">Student Portal</span>{% endif %}
+        {% if plan.allow_teacher_portal %}<span class="badge badge-active">Teacher &amp; Classroom</span>{% endif %}
+        {% if plan.allow_member_portal %}<span class="badge badge-active">Member Portal</span>{% endif %}
+        {% if plan.allow_advance_booking %}<span class="badge badge-info">Pre-Booking</span>{% endif %}
+        {% if not plan.allow_student_portal and not plan.allow_teacher_portal and not plan.allow_member_portal %}
+          <span class="badge badge-neutral">Admin Only</span>
+        {% endif %}
       </div>
 
       <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace; margin-bottom:14px;">

@@ -1,0 +1,72 @@
+{% extends "portal/student/base_student.html" %}
+{% block title %}My Loans & Time Period — Student Portal{% endblock %}
+{% block nav_loans %}active{% endblock %}
+{% block page_heading %}My Loans &amp; Time Period{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">Currently Issued Books ({{ active_loans|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Txn ID</th>
+          <th>Book</th>
+          <th>Issued On</th>
+          <th>Due Date</th>
+          <th>Time Period Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in active_loans %}
+        <tr>
+          <td><code>{{ t.transaction_id }}</code></td>
+          <td><strong>{{ t.book.title }}</strong><br><small style="color:#64748b;">{{ t.book.author }}</small></td>
+          <td>{{ t.issue_date|date:"d M Y" }}</td>
+          <td>{{ t.due_date|date:"d M Y" }}</td>
+          <td>
+            {% if t.overdue_days_count %}
+              <span class="badge badge-red">Overdue by {{ t.overdue_days_count }} day{{ t.overdue_days_count|pluralize }}</span>
+            {% else %}
+              <span class="badge badge-green">{{ t.days_remaining }} day{{ t.days_remaining|pluralize }} remaining</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No active loans.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Loan History</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Txn ID</th>
+          <th>Book</th>
+          <th>Issued</th>
+          <th>Returned</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in history_loans %}
+        <tr>
+          <td><code>{{ t.transaction_id }}</code></td>
+          <td>{{ t.book.title }}</td>
+          <td>{{ t.issue_date|date:"d M Y" }}</td>
+          <td>{{ t.return_date|date:"d M Y"|default:"—" }}</td>
+          <td><span class="badge badge-gray">{{ t.get_status_display }}</span></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No past loans yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -90,6 +90,42 @@
           </div>
         </div>
 
+        <div class="form-group" style="margin-top:8px;">
+          <label class="form-label">Portal &amp; Section Access (Superuser Control)</label>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px; padding:12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
+              {{ form.allow_student_portal }}
+              <span><strong>Student Portal</strong><br><small style="color:var(--text-muted);">Institution only: login credentials, loans &amp; classrooms</small></span>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
+              {{ form.allow_teacher_portal }}
+              <span><strong>Teacher Portal &amp; Classrooms</strong><br><small style="color:var(--text-muted);">Institution only: classrooms &amp; study materials</small></span>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
+              {{ form.allow_member_portal }}
+              <span><strong>Member Portal (Rural/Urban)</strong><br><small style="color:var(--text-muted);">Stock, rent status, catalog &amp; time periods</small></span>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
+              {{ form.allow_advance_booking }}
+              <span><strong>Book Pre-Booking &amp; Alerts</strong><br><small style="color:var(--text-muted);">In-app + email alert when book is returned</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Other Plan Features</label>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px; padding:10px 12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:12px; font-size:12.5px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_reports }} Reports &amp; Analytics</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_export }} Data Export</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_email_reminders }} Email Reminders</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_sms }} SMS Alerts</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_api_access }} API Access</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_custom_branding }} Custom Branding</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.priority_support }} Priority Support</label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.is_popular }} Mark Most Popular</label>
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="form-label">Status</label>
           <div style="display:flex; align-items:center; gap:10px; padding: 10px 0;">
