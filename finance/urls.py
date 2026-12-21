@@ -51,6 +51,12 @@ urlpatterns = [
     path('cash-book/',           views.cash_book,           name='cash_book'),
     path('profit-loss/',         views.profit_loss,         name='profit_loss'),
 
+    # ── Vendors & Book Purchases ──────────────────────────────────────────────
+    path('vendors/',                     views.vendor_list,        name='vendor_list'),
+    path('vendors/<int:pk>/delete/',     views.vendor_delete,      name='vendor_delete'),
+    path('purchases/',                   views.purchase_list,      name='purchase_list'),
+    path('purchases/<int:pk>/mark-paid/', views.mark_purchase_paid, name='mark_purchase_paid'),
+
     # ── Audit log ─────────────────────────────────────────────────────────────
     path('audit/',               views.audit_log,           name='audit_log'),
 ]

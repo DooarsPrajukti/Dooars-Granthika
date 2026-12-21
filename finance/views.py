@@ -46,7 +46,7 @@ def _month_range(n: int = 12):
     Return a list of (year, month) tuples for the last *n* calendar months,
     ordered oldest first.
     """
-    today = date.today()
+    today = timezone.localdate()
     y, m = today.year, today.month
     months = []
     for _ in range(n):
@@ -690,8 +690,11 @@ def razorpay_webhook(request, library_id):
 def member_fine_summary(request):
     """
     Shows all unpaid fines for the logged-in user's library account.
-    Intended for member self-service portals.
+    Portal members are redirected to their self-service portal fine page.
     """
+    if hasattr(request.user, "member_profile"):
+        return redirect("portal:my_fines")
+
     library = _get_library_or_404(request)
 
     unpaid = (
@@ -946,9 +949,8 @@ def finance_reports(request):
 
     # ── Period filter ─────────────────────────────────────────────────────────
     period = request.GET.get("period", "this_month")
-    import datetime
     from calendar import month_name
-    today  = datetime.date.today()
+    today  = timezone.localdate()
     if period == "last_month":
         first_day = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
         last_day  = today.replace(day=1) - timedelta(days=1)
@@ -1039,12 +1041,13 @@ def daily_collection(request):
     Filter: ?date=YYYY-MM-DD  (defaults to today)
     """
     library  = _get_library_or_404(request)
-    date_str = request.GET.get("date", date.today().isoformat())
+    today    = timezone.localdate()
+    date_str = request.GET.get("date", today.isoformat())
 
     try:
         selected_date = date.fromisoformat(date_str)
     except ValueError:
-        selected_date = date.today()
+        selected_date = today
         date_str      = selected_date.isoformat()
 
     payments = (
@@ -1357,3 +1360,165 @@ def audit_log(request):
         "success_count":   all_stats["success_count"],
         "failed_count":    all_stats["failed_count"],
     })
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Vendors & Book Acquisition Purchase Ledger
+# ─────────────────────────────────────────────────────────────────────────────
+
+@login_required
+def vendor_list(request):
+    """Manage book suppliers/vendors for the library."""
+    from .models import Vendor
+
+    library = _get_library_or_404(request)
+    if request.method == "POST":
+        name = (request.POST.get("name") or "").strip()
+        if not name:
+            messages.error(request, "Vendor name is required.")
+        else:
+            Vendor.objects.update_or_create(
+                library=library,
+                name=name[:200],
+                defaults={
+                    "contact_person": (request.POST.get("contact_person") or "").strip()[:150],
+                    "phone":          (request.POST.get("phone") or "").strip()[:20],
+                    "email":          (request.POST.get("email") or "").strip(),
+                    "gstin":          (request.POST.get("gstin") or "").strip()[:20],
+                    "address":        (request.POST.get("address") or "").strip(),
+                    "notes":          (request.POST.get("notes") or "").strip(),
+                },
+            )
+            messages.success(request, f'Vendor "{name}" saved.')
+        return redirect("finance:vendor_list")
+
+    vendors = Vendor.objects.filter(library=library).annotate(purchase_count=Count("purchases"))
+    return render(request, "finance/vendor_list.html", {"vendors": vendors})
+
+
+@login_required
+@require_POST
+def vendor_delete(request, pk):
+    from .models import Vendor
+
+    library = _get_library_or_404(request)
+    vendor = get_object_or_404(Vendor, pk=pk, library=library)
+    vendor.delete()
+    messages.success(request, "Vendor removed.")
+    return redirect("finance:vendor_list")
+
+
+@login_required
+def purchase_list(request):
+    """Record and review book acquisition purchases; paid purchases sync to Expense."""
+    from books.models import Book
+    from .models import BookPurchase, Expense, Vendor
+
+    library = _get_library_or_404(request)
+    vendors = Vendor.objects.filter(library=library)
+    books = Book.objects.filter(owner=library.user).order_by("title")
+
+    if request.method == "POST":
+        title_snap = (request.POST.get("title_snapshot") or "").strip()
+        book_pk = (request.POST.get("book_id") or "").strip()
+        vendor_pk = (request.POST.get("vendor_id") or "").strip()
+        invoice_no = (request.POST.get("invoice_number") or "").strip()[:60]
+        pdate = _parse_iso_date(request.POST.get("purchase_date") or "") or date.today()
+        payment_status = (request.POST.get("payment_status") or BookPurchase.STATUS_PAID).strip()
+        if payment_status not in (BookPurchase.STATUS_PAID, BookPurchase.STATUS_PENDING):
+            payment_status = BookPurchase.STATUS_PAID
+
+        book = Book.objects.filter(pk=book_pk, owner=library.user).first() if book_pk.isdigit() else None
+        vendor = Vendor.objects.filter(pk=vendor_pk, library=library).first() if vendor_pk.isdigit() else None
+        if book and not title_snap:
+            title_snap = book.title
+
+        try:
+            qty = max(1, int(request.POST.get("quantity") or 1))
+            unit_cost = Decimal(str(request.POST.get("unit_cost") or "0.00"))
+            if unit_cost < Decimal("0.00"):
+                raise ValueError("Negative unit cost")
+            raw_total = (request.POST.get("total_amount") or "").strip()
+            total_amt = Decimal(raw_total) if raw_total else (unit_cost * Decimal(qty))
+        except Exception:
+            messages.error(request, "Invalid quantity or amount.")
+            return redirect("finance:purchase_list")
+
+        if not title_snap or total_amt <= Decimal("0.00"):
+            messages.error(request, "Title and a positive total amount are required.")
+            return redirect("finance:purchase_list")
+
+        with db_txn.atomic():
+            exp = None
+            if payment_status == BookPurchase.STATUS_PAID:
+                vendor_label = f" ({vendor.name})" if vendor else ""
+                exp = Expense.objects.create(
+                    library=library,
+                    date=pdate,
+                    description=f"Book Purchase: {title_snap} x{qty}{vendor_label}",
+                    category=Expense.CATEGORY_BOOKS,
+                    amount=total_amt,
+                    notes=f"Invoice: {invoice_no}" if invoice_no else "",
+                    recorded_by=request.user.get_full_name() or request.user.username,
+                )
+            BookPurchase.objects.create(
+                library=library,
+                vendor=vendor,
+                book=book,
+                title_snapshot=title_snap[:255],
+                invoice_number=invoice_no,
+                purchase_date=pdate,
+                quantity=qty,
+                unit_cost=unit_cost,
+                total_amount=total_amt,
+                payment_status=payment_status,
+                expense=exp,
+                notes=(request.POST.get("notes") or "").strip(),
+            )
+        messages.success(request, f'Recorded book purchase "{title_snap}" (₹{total_amt:.2f}).')
+        return redirect("finance:purchase_list")
+
+    purchases = (
+        BookPurchase.objects
+        .filter(library=library)
+        .select_related("vendor", "book", "expense")
+    )
+    total_spent = purchases.aggregate(t=Sum("total_amount"))["t"] or Decimal("0.00")
+    pending_amt = purchases.filter(payment_status=BookPurchase.STATUS_PENDING).aggregate(t=Sum("total_amount"))["t"] or Decimal("0.00")
+
+    return render(request, "finance/purchase_list.html", {
+        "purchases": purchases,
+        "vendors": vendors,
+        "books": books,
+        "total_spent": total_spent,
+        "pending_amount": pending_amt,
+        "today": date.today().isoformat(),
+    })
+
+
+@login_required
+@require_POST
+def mark_purchase_paid(request, pk):
+    from .models import BookPurchase, Expense
+
+    library = _get_library_or_404(request)
+    purchase = get_object_or_404(BookPurchase, pk=pk, library=library)
+    if purchase.payment_status != BookPurchase.STATUS_PAID:
+        with db_txn.atomic():
+            exp = purchase.expense
+            if exp is None:
+                vendor_label = f" ({purchase.vendor.name})" if purchase.vendor else ""
+                exp = Expense.objects.create(
+                    library=library,
+                    date=date.today(),
+                    description=f"Book Purchase: {purchase.title_snapshot} x{purchase.quantity}{vendor_label}",
+                    category=Expense.CATEGORY_BOOKS,
+                    amount=purchase.total_amount,
+                    notes=f"Invoice: {purchase.invoice_number}" if purchase.invoice_number else "",
+                    recorded_by=request.user.get_full_name() or request.user.username,
+                )
+            purchase.payment_status = BookPurchase.STATUS_PAID
+            purchase.expense = exp
+            purchase.save(update_fields=["payment_status", "expense"])
+        messages.success(request, f'Purchase "{purchase.title_snapshot}" marked paid and logged to Expenses.')
+    return redirect("finance:purchase_list")

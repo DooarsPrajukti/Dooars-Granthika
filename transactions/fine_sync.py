@@ -46,6 +46,7 @@ SYNC_INTERVAL_SECONDS: int = int(getattr(settings, "FINE_SYNC_INTERVAL", 60))
 # ── Daily reminder: track the last date reminders were sent per library ───────
 # Key: library.pk  →  Value: date on which the last reminder batch was sent
 _last_reminder_date: dict = {}
+_last_due_reminder_date: dict = {}
 _reminder_lock = threading.Lock()
 
 # ── Daily reminder window (inclusive, 24-hour clock) ─────────────────────────
@@ -399,11 +400,92 @@ def _send_daily_fine_reminders(library, Fine) -> int:
     return sent
 
 
+def _send_due_soon_reminders(library, Transaction, *, bypass_window: bool = False) -> int:
+    """
+    Once per calendar day, remind members whose issued books are due today or tomorrow
+    (via in-app PortalNotification + email when email reminders are enabled).
+    """
+    from datetime import timedelta as _td
+
+    if not getattr(settings, "FINE_DAILY_REMINDER", True):
+        return 0
+    if not bypass_window and not _is_within_reminder_window():
+        return 0
+
+    try:
+        if not bool(library.notifications.email_overdue_reminder):
+            return 0
+    except Exception:
+        pass
+
+    today = date.today()
+    with _reminder_lock:
+        if not bypass_window and _last_due_reminder_date.get(library.pk) == today:
+            return 0
+        _last_due_reminder_date[library.pk] = today
+
+    tomorrow = today + _td(days=1)
+    due_txns = (
+        Transaction.objects
+        .for_library(library)
+        .filter(status=Transaction.STATUS_ISSUED, due_date__in=(today, tomorrow))
+        .select_related("member", "book")
+    )
+
+    lib_name = getattr(library, "library_name", None) or "Dooars Granthika"
+    sent = 0
+    for txn in due_txns:
+        member = getattr(txn, "member", None)
+        if not member:
+            continue
+        when_str = "today" if txn.due_date == today else "tomorrow"
+        try:
+            from portal.models import PortalNotification
+            from portal.services import create_portal_notification
+
+            if not PortalNotification.objects.filter(
+                library=library,
+                member=member,
+                related_book=txn.book,
+                created_at__date=today,
+                title__startswith="Due Reminder:",
+            ).exists():
+                create_portal_notification(
+                    library=library,
+                    member=member,
+                    title=f"Due Reminder: {txn.book.title}",
+                    message=f'"{txn.book.title}" is due {when_str} ({txn.due_date:%d %b %Y}). Please return or renew on time.',
+                    notif_type=PortalNotification.TYPE_GENERAL,
+                    related_book=txn.book,
+                )
+        except Exception:
+            pass
+
+        if getattr(member, "email", None):
+            try:
+                from core.email_service import send_basic_email
+
+                subject = f"[{lib_name}] Book Due {when_str.title()}: {txn.book.title}"
+                plain_body = (
+                    f"Dear {member.full_name},\n\n"
+                    f'This is a friendly reminder that "{txn.book.title}" (Txn: {txn.transaction_id}) '
+                    f"is due {when_str} on {txn.due_date:%d %B %Y}.\n"
+                    "Please return or renew it to avoid late fines.\n\n"
+                    f"Regards,\n{lib_name}"
+                )
+                ok = send_basic_email(subject, plain_body, None, member.email)
+                if ok:
+                    sent += 1
+            except Exception:
+                pass
+    return sent
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Combined sync — called every cycle
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _run_sync_once() -> int:
+def _run_sync_once(*, bypass_window: bool = False) -> int:
     """
     Full sync pass: overdue status flip + Fine row upserts for all libraries.
     Returns the number of libraries processed.
@@ -420,11 +502,13 @@ def _run_sync_once() -> int:
             _sync_overdue_status(library, Transaction)
             touched = _sync_fine_amounts(library, Transaction, Fine)
             reminded = _send_daily_fine_reminders(library, Fine)
+            due_soon = _send_due_soon_reminders(library, Transaction, bypass_window=bypass_window)
             logger.debug(
-                "fine_sync: library %s — %d fine row(s) created/updated, %d reminder(s) sent.",
+                "fine_sync: library %s — %d fine row(s), %d fine reminder(s), %d due-soon reminder(s).",
                 getattr(library, "library_name", library.pk),
                 touched,
                 reminded,
+                due_soon,
             )
             synced += 1
         except Exception as exc:

@@ -1,0 +1,138 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}My Fines &amp; Payments — {{ library.library_name }}{% endblock %}
+{% block page_heading %}My Fines &amp; Payments{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <div>
+      <div style="font-size:13px;color:#64748b;">Total Outstanding Fine</div>
+      <div style="font-size:1.75rem;font-weight:800;color:{% if total_due > 0 %}#dc2626{% else %}#059669{% endif %};">
+        ₹{{ total_due|floatformat:2 }}
+      </div>
+    </div>
+    {% if not gateway_ready and total_due > 0 %}
+      <span class="badge badge-amber">Online gateway not configured — please pay at the library desk.</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title"><i class="fas fa-exclamation-circle" style="color:#ef4444;"></i> Unpaid Fines ({{ unpaid_fines|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Fine ID</th>
+          <th>Book</th>
+          <th>Type</th>
+          <th>Amount</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in unpaid_fines %}
+        <tr>
+          <td><code>{{ f.fine_id }}</code></td>
+          <td>{{ f.book_title|default:f.transaction.book.title|default:"—" }}</td>
+          <td>{{ f.get_fine_type_display }}</td>
+          <td><strong>₹{{ f.amount|floatformat:2 }}</strong></td>
+          <td>
+            {% if gateway_ready %}
+              <button type="button" class="btn btn-primary btn-sm pay-online-btn" data-fine-id="{{ f.fine_id }}">
+                <i class="fas fa-credit-card"></i> Pay Online
+              </button>
+            {% else %}
+              <span style="font-size:12px;color:#64748b;">Pay at Library</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center;color:#059669;padding:24px;">No pending fines!</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title"><i class="fas fa-receipt" style="color:#10b981;"></i> Payment Receipts ({{ paid_payments|length }})</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Receipt #</th>
+          <th>Book</th>
+          <th>Method</th>
+          <th>Amount</th>
+          <th>Date</th>
+          <th>Receipt</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in paid_payments %}
+        <tr>
+          <td><code>{{ p.receipt_number }}</code></td>
+          <td>{{ p.book_title|default:"—" }}</td>
+          <td>{{ p.get_method_display }}</td>
+          <td><strong>₹{{ p.amount|floatformat:2 }}</strong></td>
+          <td>{{ p.transaction_date|date:"d M Y" }}</td>
+          <td>
+            <a href="{% url 'portal:fine_receipt' p.pk %}" class="btn btn-secondary btn-sm">
+              <i class="fas fa-file-invoice"></i> View Receipt
+            </a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No payments recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<form id="portalRazorpayCallbackForm" method="post" action="{% url 'portal:fine_payment_success' %}" style="display:none;">
+  {% csrf_token %}
+  <input type="hidden" name="fine_id" id="cbFineId" />
+  <input type="hidden" name="razorpay_order_id" id="cbOrderId" />
+  <input type="hidden" name="razorpay_payment_id" id="cbPaymentId" />
+  <input type="hidden" name="razorpay_signature" id="cbSignature" />
+</form>
+
+{% if gateway_ready %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.querySelectorAll('.pay-online-btn').forEach(btn => {
+  btn.addEventListener('click', async function () {
+    const fineId = this.dataset.fineId;
+    const fd = new FormData();
+    fd.append('fine_id', fineId);
+    fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+
+    const res = await fetch("{% url 'portal:create_fine_order' %}", { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      alert(data.error || 'Could not start online payment.');
+      return;
+    }
+    const rzp = new Razorpay({
+      key: data.key_id,
+      amount: data.amount,
+      currency: 'INR',
+      name: "{{ library.library_name|escapejs }}",
+      description: `Library Fine ${data.fine_id}`,
+      order_id: data.order_id,
+      handler: function (resp) {
+        document.getElementById('cbFineId').value = data.fine_id;
+        document.getElementById('cbOrderId').value = resp.razorpay_order_id;
+        document.getElementById('cbPaymentId').value = resp.razorpay_payment_id;
+        document.getElementById('cbSignature').value = resp.razorpay_signature;
+        document.getElementById('portalRazorpayCallbackForm').submit();
+      }
+    });
+    rzp.open();
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

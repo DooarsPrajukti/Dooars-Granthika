@@ -494,9 +494,10 @@ class CashBookViewTest(FinanceTestBase):
 
 class DailyCollectionViewTest(FinanceTestBase):
     def test_renders_today(self):
+        from django.utils import timezone
         resp = self.client.get(reverse("finance:daily_collection"))
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.context["selected_date"], date.today())
+        self.assertEqual(resp.context["selected_date"], timezone.localdate())
 
     def test_renders_specific_date(self):
         d    = (date.today() - timedelta(days=3)).isoformat()
@@ -640,3 +641,139 @@ class AuthRedirectTest(TestCase):
             with self.subTest(url=url):
                 resp = c.get(url)
                 self.assertIn(resp.status_code, (302, 301), msg=f"{url} should redirect")
+
+
+class Module3FinancePortalRemindersTests(FinanceTestBase):
+    def test_vendor_and_book_purchase_syncs_expense(self):
+        from finance.models import BookPurchase, Expense, Vendor
+
+        v_resp = self.client.post(
+            reverse("finance:vendor_list"),
+            {"name": "Tech Press", "contact_person": "A. Roy", "phone": "9876543210"},
+        )
+        self.assertRedirects(v_resp, reverse("finance:vendor_list"))
+        vendor = Vendor.objects.get(library=self.library, name="Tech Press")
+
+        # Paid purchase auto-creates Expense(category=books)
+        p_resp = self.client.post(
+            reverse("finance:purchase_list"),
+            {
+                "vendor_id": str(vendor.pk),
+                "title_snapshot": "Python Cookbook",
+                "invoice_number": "INV-101",
+                "quantity": "2",
+                "unit_cost": "450.00",
+                "payment_status": "paid",
+            },
+        )
+        self.assertRedirects(p_resp, reverse("finance:purchase_list"))
+        purchase = BookPurchase.objects.get(library=self.library, invoice_number="INV-101")
+        self.assertEqual(purchase.total_amount, Decimal("900.00"))
+        self.assertIsNotNone(purchase.expense)
+        self.assertEqual(purchase.expense.category, Expense.CATEGORY_BOOKS)
+
+        # Pending purchase -> mark paid creates Expense
+        self.client.post(
+            reverse("finance:purchase_list"),
+            {
+                "vendor_id": str(vendor.pk),
+                "title_snapshot": "Pending Book",
+                "invoice_number": "INV-102",
+                "quantity": "1",
+                "unit_cost": "300.00",
+                "payment_status": "pending",
+            },
+        )
+        pend = BookPurchase.objects.get(library=self.library, invoice_number="INV-102")
+        self.assertIsNone(pend.expense)
+        self.client.post(reverse("finance:mark_purchase_paid", args=[pend.pk]))
+        pend.refresh_from_db()
+        self.assertEqual(pend.payment_status, BookPurchase.STATUS_PAID)
+        self.assertIsNotNone(pend.expense)
+
+    def test_portal_online_fine_payment_and_receipt(self):
+        import sys
+        import types
+        from finance.models import Fine, Payment, PaymentSettings
+        from portal.services import provision_portal_account
+
+        ps = PaymentSettings.objects.create(library=self.library, is_active=True, key_id="rzp_test_123")
+        ps.key_secret = "rzp_secret_abc"
+        ps.save()
+
+        # Provision portal user for self.member
+        self.library.institute_type = "Institution"
+        self.library.save(update_fields=["institute_type"])
+        p_user, p_pw, _ = provision_portal_account(self.member, library=self.library, send_email=False)
+        self.client.login(username=p_user.username, password=p_pw)
+
+        # Visiting /finance/my-fines/ redirects portal user to portal:my_fines
+        redir = self.client.get(reverse("finance:member_fine_summary"))
+        self.assertRedirects(redir, reverse("portal:my_fines"))
+
+        my_fines_resp = self.client.get(reverse("portal:my_fines"))
+        self.assertEqual(my_fines_resp.status_code, 200)
+        self.assertContains(my_fines_resp, self.fine.fine_id)
+
+        # Mock razorpay SDK
+        fake_client = types.SimpleNamespace(
+            order=types.SimpleNamespace(create=lambda payload: {"id": "order_portal_001"}),
+            utility=types.SimpleNamespace(verify_payment_signature=lambda params: True),
+        )
+        fake_rzp = types.SimpleNamespace(Client=lambda auth: fake_client)
+        old_rzp = sys.modules.get("razorpay")
+        sys.modules["razorpay"] = fake_rzp
+        try:
+            ord_resp = self.client.post(
+                reverse("portal:create_fine_order"),
+                {"fine_id": self.fine.fine_id},
+            )
+            self.assertEqual(ord_resp.status_code, 200)
+            self.assertEqual(ord_resp.json()["order_id"], "order_portal_001")
+
+            cb_resp = self.client.post(
+                reverse("portal:fine_payment_success"),
+                {
+                    "fine_id": self.fine.fine_id,
+                    "razorpay_order_id": "order_portal_001",
+                    "razorpay_payment_id": "pay_portal_001",
+                    "razorpay_signature": "sig_ok",
+                },
+            )
+            payment = Payment.objects.get(gateway_payment_id="pay_portal_001")
+            self.assertRedirects(cb_resp, reverse("portal:fine_receipt", args=[payment.pk]))
+            self.fine.refresh_from_db()
+            self.assertEqual(self.fine.status, Fine.STATUS_PAID)
+        finally:
+            if old_rzp is not None:
+                sys.modules["razorpay"] = old_rzp
+            else:
+                sys.modules.pop("razorpay", None)
+
+    def test_due_soon_reminder_command_and_notifications(self):
+        from unittest.mock import patch
+        from django.core import mail
+        from django.core.management import call_command
+        from core.email_service import send_basic_email_sync
+        from portal.models import PortalNotification
+        from transactions.models import Transaction
+
+        Transaction.objects.create(
+            library=self.library,
+            member=self.member,
+            book=self.book,
+            issue_date=date.today() - timedelta(days=13),
+            due_date=date.today() + timedelta(days=1),
+            status=Transaction.STATUS_ISSUED,
+        )
+        with patch("core.email_service.send_basic_email", side_effect=send_basic_email_sync):
+            call_command("send_library_reminders", "--force-window")
+        self.assertTrue(
+            PortalNotification.objects.filter(
+                library=self.library,
+                member=self.member,
+                title__startswith="Due Reminder:",
+            ).exists()
+        )
+        self.assertGreaterEqual(len(mail.outbox), 1)
+        self.assertTrue(any("Due Tomorrow" in m.subject for m in mail.outbox))

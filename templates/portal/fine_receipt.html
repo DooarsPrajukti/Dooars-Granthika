@@ -1,0 +1,35 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}Payment Receipt {{ payment.receipt_number }}{% endblock %}
+{% block page_heading %}Payment Receipt{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:620px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:16px;">
+    <div>
+      <h2 style="margin:0;font-size:1.25rem;">{{ library.library_name }}</h2>
+      <small style="color:#64748b;">Official Library Fine Receipt</small>
+    </div>
+    <span class="badge badge-green">PAID</span>
+  </div>
+  <div style="display:grid;grid-template-columns:160px 1fr;gap:8px 14px;font-size:.95rem;">
+    <div style="color:#64748b;">Receipt No.</div><div><strong>{{ payment.receipt_number }}</strong></div>
+    <div style="color:#64748b;">Member</div><div>{{ member.full_name }} ({{ member.member_id }})</div>
+    <div style="color:#64748b;">Book</div><div>{{ payment.book_title|default:"—" }}</div>
+    <div style="color:#64748b;">Fine Type</div><div>{{ payment.fine_type_snapshot|default:"Fine" }}</div>
+    <div style="color:#64748b;">Payment Method</div><div>{{ payment.get_method_display }}</div>
+    <div style="color:#64748b;">Amount Paid</div><div><strong style="font-size:1.1rem;color:#059669;">₹{{ payment.amount|floatformat:2 }}</strong></div>
+    <div style="color:#64748b;">Paid On</div><div>{{ payment.transaction_date|date:"d M Y, H:i" }}</div>
+    {% if payment.gateway_payment_id %}
+    <div style="color:#64748b;">Gateway Ref</div><div><code>{{ payment.gateway_payment_id }}</code></div>
+    {% endif %}
+  </div>
+  <div style="margin-top:20px;display:flex;gap:10px;">
+    <button type="button" onclick="window.print()" class="btn btn-primary btn-sm">
+      <i class="fas fa-print"></i> Print Receipt
+    </button>
+    <a href="{% url 'portal:my_fines' %}" class="btn btn-secondary btn-sm">
+      <i class="fas fa-arrow-left"></i> Back to My Fines
+    </a>
+  </div>
+</div>
+{% endblock %}

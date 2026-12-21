@@ -1427,6 +1427,12 @@ def parse_member_import_rows(file_obj, user, *, default_role: str = "student"):
                     continue
         if not dob_str:
             errors.append("Date of Birth is required (YYYY-MM-DD).")
+        else:
+            try:
+                if _dt.strptime(dob_str, "%Y-%m-%d").date() > _dt.today().date():
+                    errors.append("Date of Birth cannot be in the future.")
+            except ValueError:
+                errors.append("Invalid Date of Birth.")
 
         g_raw = str(row_dict.get("gender") or "M").strip().upper()
         gender = "M" if g_raw in ("M", "MALE") else ("F" if g_raw in ("F", "FEMALE") else ("O" if g_raw in ("O", "OTHER") else ""))

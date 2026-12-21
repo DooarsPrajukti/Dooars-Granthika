@@ -631,3 +631,83 @@ class PaymentSettings(models.Model):
     def __str__(self):
         configured = "✓ configured" if self.is_configured() else "✗ not configured"
         return f"PaymentSettings [{self.library}] — {configured}"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Vendor & Book Acquisition Purchase Ledger
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Vendor(models.Model):
+    """Book supplier / publisher / distributor scoped to a Library."""
+
+    library        = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.CASCADE,
+        related_name="vendors",
+    )
+    name           = models.CharField(max_length=200)
+    contact_person = models.CharField(max_length=150, blank=True)
+    phone          = models.CharField(max_length=20, blank=True)
+    email          = models.EmailField(blank=True)
+    gstin          = models.CharField(max_length=20, blank=True)
+    address        = models.TextField(blank=True)
+    notes          = models.TextField(blank=True)
+    created_at     = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        unique_together = [("library", "name")]
+
+    def __str__(self):
+        return self.name
+
+
+class BookPurchase(models.Model):
+    """Records a book purchase / invoice from a Vendor, optionally linked to Expense."""
+
+    STATUS_PAID    = "paid"
+    STATUS_PENDING = "pending"
+
+    STATUS_CHOICES = [
+        (STATUS_PAID,    "Paid"),
+        (STATUS_PENDING, "Pending Payment"),
+    ]
+
+    library        = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.CASCADE,
+        related_name="book_purchases",
+    )
+    vendor         = models.ForeignKey(
+        Vendor,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="purchases",
+    )
+    book           = models.ForeignKey(
+        "books.Book",
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="purchases",
+    )
+    title_snapshot = models.CharField(max_length=255)
+    invoice_number = models.CharField(max_length=60, blank=True)
+    purchase_date  = models.DateField(default=date.today)
+    quantity       = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    unit_cost      = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))])
+    total_amount   = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    payment_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PAID)
+    expense        = models.OneToOneField(
+        Expense,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="book_purchase",
+    )
+    notes          = models.TextField(blank=True)
+    created_at     = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-purchase_date", "-created_at"]
+
+    def __str__(self):
+        return f"{self.title_snapshot} ({self.quantity}x) — ₹{self.total_amount}"

@@ -164,7 +164,13 @@
       const row = document.querySelector(`tr[data-copy-id="${CSS.escape(data.copy_id)}"]`);
       if (row) {
         const fc = row.querySelector('.finding-cell');
-        if (fc) fc.innerHTML = `<span class="badge badge-available">${data.finding}</span>`;
+        if (fc) {
+          const badge = document.createElement('span');
+          const bad = data.finding_code === 'missing' || data.finding_code === 'damaged';
+          badge.className = `badge ${bad ? 'badge-out-stock' : 'badge-available'}`;
+          badge.textContent = data.finding;
+          fc.replaceChildren(badge);
+        }
       }
       if (input) { input.value = ''; input.focus(); }
     } catch (_e) {

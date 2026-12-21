@@ -61,6 +61,25 @@ def _get_institute_type(user):
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _library_admin_required(fn):
+    """Ensure the logged-in user owns a Library (blocks portal members and non-library accounts)."""
+    from functools import wraps
+
+    @wraps(fn)
+    @login_required
+    def _wrapped(request, *args, **kwargs):
+        if hasattr(request.user, "member_profile"):
+            from portal.services import get_portal_home_url_name
+            return redirect(get_portal_home_url_name(request.user.member_profile.role))
+        if not hasattr(request.user, "library"):
+            if request.user.is_superuser or hasattr(request.user, "staff_profile"):
+                return redirect("superuser:dashboard")
+            messages.error(request, "A library account is required to access member management.")
+            return redirect("accounts:signin")
+        return fn(request, *args, **kwargs)
+    return _wrapped
+
+
 def _owner_ctx(request):
     """Return the four lookup querysets and institute type that list pages need."""
     return {
@@ -150,7 +169,7 @@ def _wants_json(request):
 # Dashboard
 # ──────────────────────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def members_dashboard(request):
     members = Member.objects.filter(owner=request.user)
 
@@ -201,7 +220,7 @@ def _safe_int(val):
         return None
 
 
-@login_required
+@_library_admin_required
 def members_list(request):
     members = Member.objects.filter(owner=request.user).select_related(
         "department", "course", "year", "semester"
@@ -240,7 +259,7 @@ def members_list(request):
     return render(request, "members/members_list.html", context)
 
 
-@login_required
+@_library_admin_required
 def members_active(request):
     members = Member.objects.filter(
         owner=request.user, status="active"
@@ -274,7 +293,7 @@ def members_active(request):
     return render(request, "members/members_active.html", context)
 
 
-@login_required
+@_library_admin_required
 def members_inactive(request):
     members = Member.objects.filter(
         owner=request.user, status="inactive"
@@ -304,7 +323,7 @@ def members_inactive(request):
     return render(request, "members/members_inactive.html", context)
 
 
-@login_required
+@_library_admin_required
 def teachers_active(request):
     """Dedicated Active Teachers list (separate from Inactive & Retired teachers)."""
     members = Member.objects.filter(
@@ -338,7 +357,7 @@ def teachers_active(request):
     return render(request, "members/teachers_active.html", context)
 
 
-@login_required
+@_library_admin_required
 def teachers_inactive_retired(request):
     """Dedicated Inactive (Transferred / On Leave) & Retired Teachers list."""
     base_qs = Member.objects.filter(
@@ -394,7 +413,7 @@ def teachers_inactive_retired(request):
     return render(request, "members/teachers_inactive_retired.html", context)
 
 
-@login_required
+@_library_admin_required
 def members_passout(request):
     """Pass-out members with department / passout-year / clearance filtering."""
     members = Member.objects.filter(
@@ -453,7 +472,7 @@ def members_passout(request):
 # Member CRUD
 # ──────────────────────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def member_detail(request, pk):
     member = get_object_or_404(Member, pk=pk, owner=request.user)
     try:
@@ -486,7 +505,7 @@ def member_detail(request, pk):
     return render(request, "members/member_detail.html", context)
 
 
-@login_required
+@_library_admin_required
 def member_add(request):
     institute_type = _get_institute_type(request.user)
     default_role   = "student" if institute_type == "Institution" else "general"
@@ -541,7 +560,7 @@ def member_add(request):
     return render(request, "members/member_add.html", context)
 
 
-@login_required
+@_library_admin_required
 def member_edit(request, pk):
     member         = get_object_or_404(Member, pk=pk, owner=request.user)
     institute_type = _get_institute_type(request.user)
@@ -586,7 +605,7 @@ def member_edit(request, pk):
     return render(request, "members/member_edit.html", context)
 
 
-@login_required
+@_library_admin_required
 def member_send_portal_credentials(request, pk):
     """Admin action: create or reset portal login credentials and email them to the member."""
     if request.method != "POST":
@@ -625,7 +644,7 @@ def member_send_portal_credentials(request, pk):
     return redirect("members:member_detail", pk=pk)
 
 
-@login_required
+@_library_admin_required
 def member_delete(request, pk):
     """
     Delete a member record.
@@ -681,7 +700,7 @@ def member_delete(request, pk):
     return redirect("members:members_list")
 
 
-@login_required
+@_library_admin_required
 def member_photo(request, pk):
     """
     Serve a member photo stored as BinaryField (LONGBLOB in MySQL).
@@ -722,7 +741,7 @@ def member_photo(request, pk):
 # Member actions
 # ──────────────────────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def member_reactivate(request, pk):
     """
     Reactivate an inactive member.
@@ -760,7 +779,7 @@ def member_reactivate(request, pk):
     return redirect("members:member_detail", pk=pk)
 
 
-@login_required
+@_library_admin_required
 def teacher_add_leave(request, pk):
     """
     Add/extend leave days for a Teacher currently marked Inactive (On Leave).
@@ -850,7 +869,7 @@ def _resolve_clearance_requests(member, owner) -> None:
         pass
 
 
-@login_required
+@_library_admin_required
 def member_mark_cleared(request, pk):
     """
     Mark a member as cleared.
@@ -887,7 +906,7 @@ def member_mark_cleared(request, pk):
         return redirect("members:member_detail", pk=pk)
 
 
-@login_required
+@_library_admin_required
 def send_reminder(request, pk):
     """Send an actual overdue/fine email reminder — POST only, returns JSON { success, message }."""
     if request.method != "POST":
@@ -963,7 +982,7 @@ def send_reminder(request, pk):
 # Clearance views
 # ──────────────────────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def clearance_check(request):
     """
     GET  → render the search page.
@@ -1017,7 +1036,7 @@ def clearance_check(request):
     return render(request, "members/clearance_check.html", _owner_ctx(request))
 
 
-@login_required
+@_library_admin_required
 def cleared_members(request):
     """Members whose clearance_status == 'cleared'."""
     members = Member.objects.filter(
@@ -1054,7 +1073,7 @@ def cleared_members(request):
     return render(request, "members/cleared_members.html", context)
 
 
-@login_required
+@_library_admin_required
 def pending_clearance(request):
     """Members with outstanding books or unpaid fines."""
     base_qs = Member.objects.filter(
@@ -1145,7 +1164,7 @@ def pending_clearance(request):
     return render(request, "members/pending_clearance.html", context)
 
 
-@login_required
+@_library_admin_required
 def clearance_certificate(request, pk):
     """
     Generate and stream a library clearance certificate PDF.
@@ -1226,7 +1245,7 @@ def verify_clearance(request, pk, sig):
     })
 
 
-@login_required
+@_library_admin_required
 def issue_clearance(request, pk):
     """
     Issue final library clearance for a cleared member.
@@ -1427,7 +1446,7 @@ def _build_blocking_reasons(member, owner):
     }
 
 
-@login_required
+@_library_admin_required
 def member_id_card(request, pk):
     """Download printable Digital Library ID Card PDF (with QR + Barcode) for a member."""
     from .id_card import build_member_id_card_pdf
@@ -1444,7 +1463,7 @@ def member_id_card(request, pk):
     return response
 
 
-@login_required
+@_library_admin_required
 def member_import_bulk(request):
     """Bulk import members from Excel/CSV with 2-step preview & quota enforcement."""
     import io
@@ -1536,7 +1555,7 @@ def member_import_bulk(request):
     return render(request, "members/member_import.html", {"step": "upload", "form": MemberImportForm()})
 
 
-@login_required
+@_library_admin_required
 def download_member_import_template(request):
     """Download sample Excel (.xlsx) template for bulk member import."""
     import io
@@ -1590,7 +1609,7 @@ def download_member_import_template(request):
     return resp
 
 
-@login_required
+@_library_admin_required
 def member_batch_promote(request):
     """Batch promote students to next Academic Year/Semester or mark batch Pass Out."""
     qs = Member.objects.filter(
@@ -1682,7 +1701,7 @@ def member_batch_promote(request):
 # Lookup management
 # ──────────────────────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def department_list(request):
     departments = Department.objects.filter(owner=request.user)
     if request.method == "POST":
@@ -1698,7 +1717,7 @@ def department_list(request):
     return render(request, "members/department_list.html", {"departments": departments, "form": form})
 
 
-@login_required
+@_library_admin_required
 def department_delete(request, pk):
     if request.method == "POST":
         dept = get_object_or_404(Department, pk=pk, owner=request.user)
@@ -1707,7 +1726,7 @@ def department_delete(request, pk):
     return redirect("members:department_list")
 
 
-@login_required
+@_library_admin_required
 def course_list(request):
     courses = Course.objects.filter(owner=request.user)
     if request.method == "POST":
@@ -1723,7 +1742,7 @@ def course_list(request):
     return render(request, "members/course_list.html", {"courses": courses, "form": form})
 
 
-@login_required
+@_library_admin_required
 def course_delete(request, pk):
     if request.method == "POST":
         course = get_object_or_404(Course, pk=pk, owner=request.user)
@@ -1732,7 +1751,7 @@ def course_delete(request, pk):
     return redirect("members:course_list")
 
 
-@login_required
+@_library_admin_required
 def academic_year_list(request):
     years = AcademicYear.objects.filter(owner=request.user)
     if request.method == "POST":
@@ -1748,7 +1767,7 @@ def academic_year_list(request):
     return render(request, "members/academic_year_list.html", {"years": years, "form": form})
 
 
-@login_required
+@_library_admin_required
 def academic_year_delete(request, pk):
     if request.method == "POST":
         yr = get_object_or_404(AcademicYear, pk=pk, owner=request.user)
@@ -1757,7 +1776,7 @@ def academic_year_delete(request, pk):
     return redirect("members:academic_year_list")
 
 
-@login_required
+@_library_admin_required
 def semester_list(request):
     semesters = Semester.objects.filter(owner=request.user)
     if request.method == "POST":
@@ -1773,7 +1792,7 @@ def semester_list(request):
     return render(request, "members/semester_list.html", {"semesters": semesters, "form": form})
 
 
-@login_required
+@_library_admin_required
 def semester_delete(request, pk):
     if request.method == "POST":
         sem = get_object_or_404(Semester, pk=pk, owner=request.user)

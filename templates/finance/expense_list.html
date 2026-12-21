@@ -23,6 +23,12 @@
       </div>
     </div>
     <div class="fin-page-header__actions">
+      <a href="{% url 'finance:vendor_list' %}" class="fin-btn fin-btn--ghost">
+        <i class="fas fa-truck"></i> Vendors
+      </a>
+      <a href="{% url 'finance:purchase_list' %}" class="fin-btn fin-btn--ghost">
+        <i class="fas fa-shopping-bag"></i> Book Purchases
+      </a>
       <a href="?export=csv" class="fin-btn fin-btn--ghost">
         <i class="fas fa-download"></i> Export CSV
       </a>

@@ -90,6 +90,9 @@ def build_member_id_card_pdf(member, library=None) -> tuple[bytes, str]:
         try:
             raw_photo = bytes(member.photo)
             if raw_photo:
+                from PIL import Image as _PILImage
+                with _PILImage.open(io.BytesIO(raw_photo)) as _im:
+                    _im.verify()
                 photo_flowable = RLImage(io.BytesIO(raw_photo), width=20 * mm, height=24 * mm)
         except Exception:
             photo_flowable = None

@@ -1352,15 +1352,43 @@ def member_cancel_prebooking(request, pk):
     )
 
 
-@login_required
+def _any_portal_required(view_fn):
+    """
+    Decorator for shared portal endpoints (ID card, clearance, reviews, book requests, fines).
+    Enforces: active authenticated member_profile, active status, AND role_has_portal_access.
+    """
+    @wraps(view_fn)
+    def wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect(f"{reverse('accounts:signin')}?next={request.path}")
+        member, library = _resolve_member_and_library(request.user)
+        if member is None or library is None:
+            return redirect("portal:portal_home")
+        if member.status != "active":
+            logout(request)
+            messages.error(request, "Your portal account is currently inactive. Contact your library administrator.")
+            return redirect("accounts:signin")
+        if not role_has_portal_access(library, member.role):
+            return render(
+                request,
+                "portal/portal_locked.html",
+                {
+                    **_portal_base_ctx(member, library),
+                    "expected_role": member.role,
+                },
+                status=403,
+            )
+        request.portal_member = member
+        request.portal_library = library
+        return view_fn(request, *args, **kwargs)
+    return wrapped
+
+
+@_any_portal_required
 def portal_id_card(request):
     """Allow logged-in portal Student/Teacher/Member to download their Digital Library ID Card PDF."""
-    member, library = _resolve_member_and_library(request.user)
-    if member is None or library is None:
-        return redirect("portal:portal_home")
-    if member.status != "active":
-        messages.error(request, "Your portal account is currently inactive.")
-        return redirect(get_portal_home_url_name(member.role))
+    member = request.portal_member
+    library = request.portal_library
 
     from members.id_card import build_member_id_card_pdf
 
@@ -1370,15 +1398,11 @@ def portal_id_card(request):
     return response
 
 
-@login_required
+@_any_portal_required
 def portal_clearance(request):
     """Self-service library clearance status, request submission, and certificate download."""
-    member, library = _resolve_member_and_library(request.user)
-    if member is None or library is None:
-        return redirect("portal:portal_home")
-    if member.status != "active":
-        messages.error(request, "Your portal account is currently inactive.")
-        return redirect(get_portal_home_url_name(member.role))
+    member = request.portal_member
+    library = request.portal_library
 
     from members.views import _build_blocking_reasons
     blocking = _build_blocking_reasons(member, member.owner)
@@ -1435,12 +1459,11 @@ def portal_clearance(request):
     )
 
 
-@login_required
+@_any_portal_required
 def portal_clearance_certificate(request):
     """Download QR-verified Library Clearance Certificate PDF directly from the portal."""
-    member, library = _resolve_member_and_library(request.user)
-    if member is None or library is None:
-        return redirect("portal:portal_home")
+    member = request.portal_member
+    library = request.portal_library
     if member.clearance_status != "cleared":
         messages.warning(request, "Your library clearance has not been approved yet.")
         return redirect("portal:clearance_request")
@@ -1457,15 +1480,11 @@ def portal_clearance_certificate(request):
     return response
 
 
-@login_required
+@_any_portal_required
 def portal_book_reviews(request, book_id):
     """View and submit ratings/reviews for a book inside the member's library."""
-    member, library = _resolve_member_and_library(request.user)
-    if member is None or library is None:
-        return redirect("portal:portal_home")
-    if member.status != "active":
-        messages.error(request, "Your portal account is currently inactive.")
-        return redirect(get_portal_home_url_name(member.role))
+    member = request.portal_member
+    library = request.portal_library
 
     book = get_object_or_404(Book, pk=book_id, owner=library.user)
 
@@ -1513,15 +1532,11 @@ def portal_book_reviews(request, book_id):
     )
 
 
-@login_required
+@_any_portal_required
 def portal_book_requests(request):
     """Submit and track New Book Purchase / Acquisition Requests from the portal."""
-    member, library = _resolve_member_and_library(request.user)
-    if member is None or library is None:
-        return redirect("portal:portal_home")
-    if member.status != "active":
-        messages.error(request, "Your portal account is currently inactive.")
-        return redirect(get_portal_home_url_name(member.role))
+    member = request.portal_member
+    library = request.portal_library
 
     if request.method == "POST":
         title = (request.POST.get("title") or "").strip()
@@ -1539,6 +1554,20 @@ def portal_book_requests(request):
                 isbn=isbn,
                 reason=reason,
             )
+            try:
+                from dashboards.models import LibraryNotification
+                from dashboards.services import create_library_notification
+
+                create_library_notification(
+                    library=library,
+                    title=f"New Book Request: {title[:120]}",
+                    message=f"{member.full_name} ({member.member_id}) suggested purchasing \"{title}\".",
+                    notif_type=LibraryNotification.TYPE_GENERAL,
+                    member=member,
+                    link_url=reverse("books:acquisition_requests"),
+                )
+            except Exception:
+                pass
             messages.success(request, f'Requested "{title}" for the library collection.')
         return redirect("portal:book_requests")
 
@@ -1549,5 +1578,201 @@ def portal_book_requests(request):
         {
             **_portal_base_ctx(member, library),
             "book_requests": req_list,
+        },
+    )
+
+
+@_any_portal_required
+def portal_my_fines(request):
+    """Self-service Fine ledger + online Razorpay checkout inside Student/Teacher/Member portal."""
+    from decimal import Decimal
+    from django.db.models import Sum
+    from finance.models import Fine, Payment
+
+    member = request.portal_member
+    library = request.portal_library
+
+    unpaid_fines = (
+        Fine.objects.for_library(library)
+        .filter(transaction__member=member, status=Fine.STATUS_UNPAID)
+        .select_related("transaction", "transaction__book")
+        .order_by("-created_at")
+    )
+    paid_payments = (
+        Payment.objects.filter(
+            library=library,
+            fine__transaction__member=member,
+            status=Payment.STATUS_SUCCESS,
+        )
+        .select_related("fine", "fine__transaction", "fine__transaction__book")
+        .order_by("-transaction_date")[:25]
+    )
+    total_due = unpaid_fines.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
+
+    gateway_ready = False
+    razorpay_key_id = ""
+    try:
+        ps = library.payment_settings
+        gateway_ready = bool(ps.is_configured())
+        if gateway_ready:
+            razorpay_key_id = ps.key_id
+    except Exception:
+        pass
+
+    return render(
+        request,
+        "portal/my_fines.html",
+        {
+            **_portal_base_ctx(member, library),
+            "unpaid_fines": unpaid_fines,
+            "paid_payments": paid_payments,
+            "total_due": total_due,
+            "gateway_ready": gateway_ready,
+            "razorpay_key_id": razorpay_key_id,
+        },
+    )
+
+
+@_any_portal_required
+@require_POST
+def portal_create_fine_order(request):
+    """Create a Razorpay order for one of the logged-in portal member's own unpaid fines."""
+    from django.http import JsonResponse
+    from finance.models import Fine, Payment, generate_receipt_number
+
+    member = request.portal_member
+    library = request.portal_library
+
+    fine_id = (request.POST.get("fine_id") or "").strip()
+    fine = get_object_or_404(
+        Fine.objects.for_library(library),
+        fine_id=fine_id,
+        transaction__member=member,
+    )
+    if fine.status != Fine.STATUS_UNPAID:
+        return JsonResponse({"error": "This fine is already settled."}, status=400)
+
+    try:
+        import razorpay
+        ps = library.payment_settings
+        if not ps.is_configured():
+            return JsonResponse({"error": "Online payment gateway is not configured by the library."}, status=400)
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        amount_paise = int(fine.amount * 100)
+        order = client.order.create({
+            "amount": amount_paise,
+            "currency": "INR",
+            "receipt": fine.fine_id,
+        })
+        Payment.objects.create(
+            fine=fine,
+            amount=fine.amount,
+            method=Payment.METHOD_ONLINE,
+            status=Payment.STATUS_PENDING,
+            receipt_number=generate_receipt_number(library),
+            library=library,
+            gateway_order_id=order["id"],
+            collected_by=f"Portal ({member.member_id})",
+        )
+        return JsonResponse({
+            "order_id": order["id"],
+            "amount": amount_paise,
+            "key_id": ps.key_id,
+            "fine_id": fine.fine_id,
+            "member": member.full_name,
+        })
+    except ImportError:
+        return JsonResponse({"error": "razorpay package is not installed."}, status=500)
+    except Exception:
+        return JsonResponse({"error": "Unable to initiate online payment."}, status=500)
+
+
+@_any_portal_required
+@require_POST
+def portal_fine_payment_success(request):
+    """Verify Razorpay signature for a portal member's fine payment and mark paid."""
+    from django.db import transaction as db_txn
+    from finance.models import Fine, Payment
+
+    member = request.portal_member
+    library = request.portal_library
+
+    razorpay_order_id = (request.POST.get("razorpay_order_id") or "").strip()
+    razorpay_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    razorpay_signature = (request.POST.get("razorpay_signature") or "").strip()
+    fine_id = (request.POST.get("fine_id") or "").strip()
+
+    fine = get_object_or_404(
+        Fine.objects.for_library(library),
+        fine_id=fine_id,
+        transaction__member=member,
+    )
+
+    if razorpay_payment_id:
+        existing = Payment.objects.filter(
+            library=library, fine=fine, gateway_payment_id=razorpay_payment_id, status=Payment.STATUS_SUCCESS
+        ).first()
+        if existing:
+            return redirect("portal:fine_receipt", payment_id=existing.pk)
+
+    if not (razorpay_order_id and razorpay_payment_id and razorpay_signature):
+        messages.error(request, "Missing Razorpay verification parameters.")
+        return redirect("portal:my_fines")
+
+    try:
+        import razorpay
+        ps = library.payment_settings
+        if not ps.is_configured():
+            messages.error(request, "Online payment gateway is not configured.")
+            return redirect("portal:my_fines")
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": razorpay_order_id,
+            "razorpay_payment_id": razorpay_payment_id,
+            "razorpay_signature": razorpay_signature,
+        })
+    except Exception:
+        messages.error(request, "Payment signature verification failed.")
+        return redirect("portal:my_fines")
+
+    if fine.status != Fine.STATUS_UNPAID:
+        messages.info(request, "This fine is already settled.")
+        return redirect("portal:my_fines")
+
+    with db_txn.atomic():
+        payment = Payment.objects.select_for_update().filter(
+            library=library, fine=fine, gateway_order_id=razorpay_order_id, status=Payment.STATUS_PENDING
+        ).first()
+        if payment is None:
+            messages.error(request, "No matching pending payment order found.")
+            return redirect("portal:my_fines")
+        payment.mark_success(gateway_payment_id=razorpay_payment_id)
+
+    messages.success(request, f"Fine ₹{payment.amount} paid successfully! Receipt {payment.receipt_number} generated.")
+    return redirect("portal:fine_receipt", payment_id=payment.pk)
+
+
+@_any_portal_required
+def portal_fine_receipt(request, payment_id):
+    """Display a printable payment receipt for one of the logged-in portal member's payments."""
+    from finance.models import Payment
+
+    member = request.portal_member
+    library = request.portal_library
+
+    payment = get_object_or_404(
+        Payment.objects.select_related("fine", "fine__transaction", "fine__transaction__book"),
+        pk=payment_id,
+        library=library,
+        fine__transaction__member=member,
+    )
+    return render(
+        request,
+        "portal/fine_receipt.html",
+        {
+            **_portal_base_ctx(member, library),
+            "payment": payment,
         },
     )

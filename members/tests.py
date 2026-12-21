@@ -342,3 +342,36 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertEqual(s_clean.status, "passout")
         self.assertEqual(s_clean.clearance_status, "cleared")
         self.assertEqual(s_due.status, "active")
+
+    def test_security_portal_user_blocked_from_members_admin_and_corrupt_photo_id_card(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from portal.services import provision_portal_account
+
+        stu = Member.objects.create(
+            owner=self.owner, role="student", member_id="DGDOOST12269991",
+            first_name="Sec", last_name="Stu", email="sec.stu@example.com",
+            phone="9876543288", date_of_birth=date(2005, 1, 1), gender="M",
+            photo=b"NOT_A_VALID_IMAGE_BYTES",
+        )
+        # Corrupt photo falls back cleanly on ID Card PDF generation
+        id_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]))
+        self.assertEqual(id_resp.status_code, 200)
+        self.assertTrue(id_resp.content.startswith(b"%PDF"))
+
+        # Future DOB in bulk import is rejected as row error
+        future_csv = (
+            "First Name,Last Name,Email,Phone,Date of Birth,Gender,Role\n"
+            "Future,Kid,future@example.com,9876501199,2099-01-01,M,student\n"
+        ).encode("utf-8")
+        prev = self.client.post(
+            reverse("members:member_import_bulk"),
+            {"step": "upload", "import_file": SimpleUploadedFile("f.csv", future_csv, content_type="text/csv")},
+        )
+        self.assertEqual(prev.context["err_count"], 1)
+
+        # Portal user cannot access members admin routes
+        p_user, _, _ = provision_portal_account(stu, library=self.library, send_email=False)
+        self.client.force_login(p_user)
+        for url_name in ("members:members_list", "members:member_add", "members:member_import_bulk", "members:member_batch_promote"):
+            resp = self.client.get(reverse(url_name))
+            self.assertRedirects(resp, reverse("portal:student_dashboard"))

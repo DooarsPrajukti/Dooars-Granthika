@@ -1,0 +1,104 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Book Vendors — Dooars Granthika{% endblock %}
+{% block nav_finance %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+{% endblock %}
+
+{% block content %}
+<div class="fin-wrapper">
+  <div class="fin-page-header">
+    <div class="fin-page-header__left">
+      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+        <i class="fas fa-truck"></i>
+      </div>
+      <div>
+        <div class="fin-page-title">Book Vendors &amp; Suppliers</div>
+        <div class="fin-page-sub">Manage publishers, distributors, and book suppliers</div>
+      </div>
+    </div>
+    <div class="fin-page-header__actions">
+      <a href="{% url 'finance:purchase_list' %}" class="fin-btn fin-btn--ghost">
+        <i class="fas fa-shopping-bag"></i> Book Purchases
+      </a>
+      <a href="{% url 'finance:expense_list' %}" class="fin-btn fin-btn--ghost">
+        <i class="fas fa-file-invoice"></i> Expenses
+      </a>
+    </div>
+  </div>
+
+  <div class="fin-panel" style="margin-bottom:20px;padding:18px;">
+    <h3 style="margin:0 0 12px;font-size:1rem;">Add / Update Vendor</h3>
+    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;">
+      {% csrf_token %}
+      <div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vendor Name *</label>
+        <input type="text" name="name" required class="form-control" placeholder="e.g. Oxford Books" />
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Contact Person</label>
+        <input type="text" name="contact_person" class="form-control" />
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone</label>
+        <input type="text" name="phone" class="form-control" />
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Email</label>
+        <input type="email" name="email" class="form-control" />
+      </div>
+      <div>
+        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">GSTIN</label>
+        <input type="text" name="gstin" class="form-control" />
+      </div>
+      <div>
+        <button type="submit" class="fin-btn fin-btn--primary" style="width:100%;">
+          <i class="fas fa-plus"></i> Save Vendor
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="fin-panel">
+    <div class="fin-panel__head">
+      <div class="fin-panel__title"><i class="fas fa-list"></i> Vendors <span class="fin-count">{{ vendors|length }}</span></div>
+    </div>
+    <div class="fin-table-wrap">
+      <table class="fin-table">
+        <thead>
+          <tr>
+            <th>Vendor</th>
+            <th>Contact</th>
+            <th>Phone / Email</th>
+            <th>GSTIN</th>
+            <th>Purchases</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in vendors %}
+          <tr>
+            <td><strong>{{ v.name }}</strong></td>
+            <td>{{ v.contact_person|default:"—" }}</td>
+            <td>{{ v.phone|default:"—" }}{% if v.email %}<br><small>{{ v.email }}</small>{% endif %}</td>
+            <td>{{ v.gstin|default:"—" }}</td>
+            <td>{{ v.purchase_count }}</td>
+            <td>
+              <form method="post" action="{% url 'finance:vendor_delete' v.pk %}" onsubmit="return confirm('Delete this vendor?');">
+                {% csrf_token %}
+                <button type="submit" class="fin-btn fin-btn--ghost" style="color:#dc2626;">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No vendors added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

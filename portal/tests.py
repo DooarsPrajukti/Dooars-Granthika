@@ -445,3 +445,146 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         )
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Pather Panchali", mail.outbox[0].subject)
+
+
+class Module2PortalClearanceReviewsRequestsTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username="m2_admin", password="secret")
+        self.lib = Library.objects.create(
+            user=self.admin,
+            library_name="M2 Library",
+            institute_name="M2 Institute",
+            institute_type="Institution",
+            institute_email="m2@example.com",
+            address="Main Road",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.lib.rules.is_setup_complete = True
+        self.lib.rules.save()
+        self.teacher = Member.objects.create(
+            owner=self.admin,
+            role="teacher",
+            member_id="DGM2TC12260001",
+            first_name="Kalyan",
+            last_name="Sen",
+            email="kalyan@example.com",
+            phone="9876543299",
+            date_of_birth=date(1970, 5, 5),
+            gender="M",
+        )
+        self.t_user, self.t_pw, _ = provision_portal_account(self.teacher, library=self.lib, send_email=False)
+        self.book = Book.objects.create(
+            owner=self.admin, title="Signals & Systems", author="Oppenheim", isbn="9780138147570"
+        )
+        BookCopy.objects.create(book=self.book, copy_id="DGM2LBK0326001", status=BookCopy.Status.AVAILABLE)
+
+    def test_self_service_clearance_request_and_qr_verification(self):
+        from portal.models import ClearanceRequest
+        from members.clearance_certificate import compute_clearance_signature
+
+        self.client.login(username=self.t_user.username, password=self.t_pw)
+        req_resp = self.client.post(
+            reverse("portal:clearance_request"),
+            {"reason": "retirement", "notes": "Retiring next month"},
+        )
+        self.assertRedirects(req_resp, reverse("portal:clearance_request"))
+        cr = ClearanceRequest.objects.get(member=self.teacher)
+        self.assertEqual(cr.reason, "retirement")
+        self.assertEqual(cr.status, ClearanceRequest.STATUS_PENDING)
+
+        # Admin sees request on pending_clearance and approves clearance_only
+        self.client.force_login(self.admin)
+        pend_resp = self.client.get(reverse("members:pending_clearance"))
+        self.assertContains(pend_resp, "Kalyan Sen")
+
+        clr_resp = self.client.post(
+            reverse("members:issue_clearance", args=[self.teacher.pk]),
+            data='{"confirm": true, "target_status": "cleared_only"}',
+            content_type="application/json",
+        )
+        self.assertEqual(clr_resp.status_code, 200)
+        cr.refresh_from_db()
+        self.teacher.refresh_from_db()
+        self.assertEqual(cr.status, ClearanceRequest.STATUS_APPROVED)
+        self.assertEqual(self.teacher.clearance_status, "cleared")
+
+        # Portal member downloads PDF certificate
+        self.client.login(username=self.t_user.username, password=self.t_pw)
+        pdf_resp = self.client.get(reverse("portal:clearance_certificate"))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+
+        # Public QR verification valid & invalid checks
+        self.client.logout()
+        sig = compute_clearance_signature(self.teacher)
+        ok_verify = self.client.get(reverse("members:verify_clearance", args=[self.teacher.pk, sig]))
+        self.assertEqual(ok_verify.status_code, 200)
+        self.assertContains(ok_verify, "VERIFIED AUTHENTIC CERTIFICATE")
+
+        bad_verify = self.client.get(reverse("members:verify_clearance", args=[self.teacher.pk, "tampered00000000"]))
+        self.assertEqual(bad_verify.status_code, 200)
+        self.assertContains(bad_verify, "INVALID OR UNCLEARED CERTIFICATE")
+
+    def test_portal_book_reviews_and_acquisition_requests(self):
+        from portal.models import BookAcquisitionRequest, BookReview
+
+        self.client.login(username=self.t_user.username, password=self.t_pw)
+        rev_resp = self.client.post(
+            reverse("portal:book_reviews", args=[self.book.pk]),
+            {"rating": 5, "review_text": "Classic reference text."},
+        )
+        self.assertRedirects(rev_resp, reverse("portal:book_reviews", args=[self.book.pk]))
+        self.assertTrue(BookReview.objects.filter(book=self.book, member=self.teacher, rating=5).exists())
+
+        books_resp = self.client.get(reverse("portal:teacher_books"))
+        self.assertContains(books_resp, "5.0 (1)")
+
+        # Submit new book purchase request
+        req_resp = self.client.post(
+            reverse("portal:book_requests"),
+            {"title": "Clean Architecture", "author": "Robert C. Martin", "reason": "Course reference"},
+        )
+        self.assertRedirects(req_resp, reverse("portal:book_requests"))
+        acq = BookAcquisitionRequest.objects.get(member=self.teacher, title="Clean Architecture")
+
+        # Admin marks Ordered -> PortalNotification sent
+        self.client.force_login(self.admin)
+        adm_resp = self.client.post(
+            reverse("books:acquisition_requests"),
+            {"request_id": acq.pk, "status": "ordered", "admin_note": "Ordered 3 copies"},
+        )
+        self.assertRedirects(adm_resp, reverse("books:acquisition_requests"))
+        acq.refresh_from_db()
+        self.assertEqual(acq.status, BookAcquisitionRequest.STATUS_ORDERED)
+        self.assertTrue(
+            PortalNotification.objects.filter(member=self.teacher, title__icontains="Clean Architecture").exists()
+        )
+
+    def test_shared_portal_routes_block_when_subscription_lacks_portal_access(self):
+        from subscriptions.models import Plan, Subscription
+
+        plan = Plan.objects.create(
+            name="Basic",
+            slug="basic-m2-lock",
+            tier=Plan.TIER_BASIC,
+            price=0,
+            duration_days=30,
+            is_active=True,
+            allow_teacher_portal=False,
+            allow_student_portal=False,
+        )
+        Subscription.objects.create(
+            library=self.lib,
+            plan=plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
+        )
+
+        self.client.login(username=self.t_user.username, password=self.t_pw)
+        for url_name in ("portal:id_card", "portal:clearance_request", "portal:book_requests", "portal:my_fines"):
+            resp = self.client.get(reverse(url_name))
+            self.assertEqual(resp.status_code, 403, msg=f"{url_name} should return 403 when plan disables portal")
