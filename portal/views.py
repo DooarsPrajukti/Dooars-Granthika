@@ -1016,7 +1016,9 @@ def member_library_catalog(request):
     q = (request.GET.get("q") or "").strip()
     lib_id = (request.GET.get("library_id") or "").strip()
 
-    public_libraries = Library.objects.filter(institute_type__in=PUBLIC_LIBRARY_TYPES).order_by("library_name")
+    public_libraries = Library.objects.exclude(
+        institute_type__in=Library.ACADEMIC_INSTITUTE_TYPES
+    ).order_by("library_name")
     owner_user_ids = list(public_libraries.values_list("user_id", flat=True))
     lib_by_owner = {lib.user_id: lib for lib in public_libraries}
 

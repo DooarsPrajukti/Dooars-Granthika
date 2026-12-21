@@ -124,10 +124,14 @@
                 id="instituteType"
                 name="institute_type"
               >
-                <option value="" disabled selected>Library Type</option>
-                <option value="Institution">Institution</option>
-                <option value="government_rural">Government – Rural</option>
-                <option value="government_urban">Government – Urban</option>
+                <option value="" disabled {% if not request.POST.institute_type %}selected{% endif %}>Library Type</option>
+                {% for group_label, items in library_type_groups %}
+                <optgroup label="{{ group_label }}">
+                  {% for val, label in items %}
+                  <option value="{{ val }}" {% if request.POST.institute_type == val %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
               </select>
             </div>
             <div class="error-message">Institution type is required</div>
@@ -193,43 +197,49 @@
             <div class="error-message">Address is required</div>
           </div>
 
-          <div class="form-group" id="district-group">
+          <div class="form-group" id="country-group">
             <div class="input-wrapper">
-              <div class="input-icon">🏘️</div>
-              <input
-                type="text"
-                id="district"
-                name="district"
-                placeholder="District"
-              />
+              <div class="input-icon">🌍</div>
+              <select
+                id="country"
+                name="country"
+                data-initial="{{ request.POST.country|default:'' }}"
+                required
+              >
+                <option value="" disabled selected>Country</option>
+              </select>
             </div>
-            <div class="error-message">District is required</div>
+            <div class="error-message">Country is required</div>
           </div>
 
           <div class="form-group" id="state-group">
             <div class="input-wrapper">
               <div class="input-icon">🗺️</div>
-              <input
-                type="text"
+              <select
                 id="state"
                 name="state"
-                placeholder="State"
-              />
+                data-initial="{{ request.POST.state|default:'' }}"
+                required
+              >
+                <option value="" disabled selected>State</option>
+              </select>
             </div>
             <div class="error-message">State is required</div>
           </div>
 
-          <div class="form-group" id="country-group">
+          <div class="form-group" id="district-group">
             <div class="input-wrapper">
-              <div class="input-icon">🌍</div>
-              <input
-                type="text"
-                id="country"
-                name="country"
-                placeholder="Country"
-              />
+              <div class="input-icon">🏘️</div>
+              <select
+                id="district"
+                name="district"
+                data-initial="{{ request.POST.district|default:'' }}"
+                required
+              >
+                <option value="" disabled selected>District</option>
+              </select>
             </div>
-            <div class="error-message">Country is required</div>
+            <div class="error-message">District is required</div>
           </div>
 
         </div>
@@ -302,5 +312,6 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/accounts/location_cascade.js' %}"></script>
 <script src="{% static 'js/accounts/sign_up.js' %}"></script>
 {% endblock %}

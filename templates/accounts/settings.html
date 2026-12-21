@@ -370,19 +370,16 @@
                    value="{{ system_settings.org_phone }}" placeholder="+91 00000 00000" />
           </div>
           <div class="field-group">
-            <label class="field-label" for="district">District</label>
-            <input class="field-input" type="text" id="district" name="district"
-                   value="{{ system_settings.district }}" placeholder="District" />
+            <label class="field-label" for="country">Country</label>
+            <select class="field-input" id="country" name="country" data-initial="{{ system_settings.country }}"></select>
           </div>
           <div class="field-group">
             <label class="field-label" for="state">State</label>
-            <input class="field-input" type="text" id="state" name="state"
-                   value="{{ system_settings.state }}" placeholder="State" />
+            <select class="field-input" id="state" name="state" data-initial="{{ system_settings.state }}"></select>
           </div>
           <div class="field-group">
-            <label class="field-label" for="country">Country</label>
-            <input class="field-input" type="text" id="country" name="country"
-                   value="{{ system_settings.country }}" placeholder="Country" />
+            <label class="field-label" for="district">District</label>
+            <select class="field-input" id="district" name="district" data-initial="{{ system_settings.district }}"></select>
           </div>
         </div>
       </div>
@@ -680,7 +677,7 @@
         <p class="section-desc">Set how many books each member type can borrow at once.</p>
 
         <div class="form-grid">
-          {% if library.institute_type == "Institution" %}
+          {% if library.is_academic_institution %}
             <div class="field-group">
               <label class="field-label" for="student_borrow_limit">Student Borrow Limit</label>
               <input class="field-input" type="number" id="student_borrow_limit"
@@ -1157,6 +1154,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/accounts/location_cascade.js' %}"></script>
 <script src="{% static 'js/accounts/settings.js' %}"></script>
 <script>
 // Regenerate library code via AJAX so page doesn't hard-reload

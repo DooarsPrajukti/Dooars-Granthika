@@ -206,6 +206,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const field = document.getElementById(fieldId);
     if (!field) return;
     field.addEventListener("blur", () => validateField(fieldId));
+    field.addEventListener("change", () => {
+      if (field.value.trim()) validateField(fieldId);
+    });
     field.addEventListener("input", () => {
       if (document.getElementById(fieldId + "-group")?.classList.contains("error")) {
         validateField(fieldId);
@@ -254,20 +257,27 @@ document.addEventListener("DOMContentLoaded", function () {
   const instituteType      = document.getElementById("instituteType");
   const instituteNameGroup = document.getElementById("instituteName-group");
   const instituteNameInput = document.getElementById("instituteName");
+  const ACADEMIC_TYPES     = new Set([
+    "Institution", "academic_library", "school_library", "college_library",
+    "university_library", "professional_technical_library",
+    "research_institution_library", "open_distance_learning_library",
+    "institution_managed"
+  ]);
+
+  function toggleInstituteNameGroup() {
+    if (!instituteType || !instituteNameGroup || !instituteNameInput) return;
+    if (ACADEMIC_TYPES.has(instituteType.value)) {
+      instituteNameGroup.style.display = "block";
+    } else {
+      instituteNameGroup.style.display = "none";
+      instituteNameInput.value = "";
+      instituteNameGroup.classList.remove("error", "success");
+    }
+  }
 
   if (instituteType && instituteNameGroup && instituteNameInput) {
-    // Hidden on load
-    instituteNameGroup.style.display = "none";
-
-    instituteType.addEventListener("change", function () {
-      if (this.value === "Institution") {
-        instituteNameGroup.style.display = "block";
-      } else {
-        instituteNameGroup.style.display = "none";
-        instituteNameInput.value = "";
-        instituteNameGroup.classList.remove("error", "success");
-      }
-    });
+    toggleInstituteNameGroup();
+    instituteType.addEventListener("change", toggleInstituteNameGroup);
   }
 
   // ── Form submit ───────────────────────────────────────────────

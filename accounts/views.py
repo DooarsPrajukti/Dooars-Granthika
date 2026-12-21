@@ -286,6 +286,7 @@ def view_logout(request):
 def register_library(request):
     session_key = "lib_reg_pending"
     pending = request.session.get(session_key)
+    base_ctx = {"library_type_groups": Library.INSTITUTE_TYPE_CHOICES}
 
     if request.method == "POST":
         action = request.POST.get("action", "send_otp")
@@ -305,7 +306,7 @@ def register_library(request):
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh verification OTP has been sent to {pending['masked_email']}.")
-            return render(request, "accounts/sign_up.html", {"pending": pending})
+            return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
         if action == "verify_otp":
             if not pending:
@@ -322,7 +323,7 @@ def register_library(request):
             )
             if not ok:
                 messages.error(request, err)
-                return render(request, "accounts/sign_up.html", {"pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
             institute_email = pending["institute_email"]
             if User.objects.filter(email__iexact=institute_email).exists() or Library.objects.filter(institute_email__iexact=institute_email).exists():
@@ -422,33 +423,33 @@ def register_library(request):
         missing = [label for label, val in required.items() if not val]
         if missing:
             messages.error(request, f"Please fill in: {', '.join(missing)}.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
         if not declaration:
             messages.error(request, "You must accept the declaration to register.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
         import re
         if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", institute_email):
             messages.error(request, "Please enter a valid email address.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
         if User.objects.filter(email__iexact=institute_email).exists():
             messages.error(request, "An account with this email already exists.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
         if Library.objects.filter(institute_email__iexact=institute_email).exists():
             messages.error(request, "A library with this email is already registered.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
-        valid_types = {c[0] for c in Library.INSTITUTE_TYPE_CHOICES}
+        valid_types = Library.valid_institute_types()
         if institute_type not in valid_types:
             messages.error(request, "Invalid library type selected.")
-            return render(request, "accounts/sign_up.html")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
-        if institute_type == "Institution" and not institute_name:
-            messages.error(request, "Institution name is required for Institutional Libraries.")
-            return render(request, "accounts/sign_up.html")
+        if institute_type in Library.ACADEMIC_INSTITUTE_TYPES and not institute_name:
+            messages.error(request, "Institution name is required for academic/institutional libraries.")
+            return render(request, "accounts/sign_up.html", base_ctx)
 
         logo_b64 = None
         logo_mime = None
@@ -456,10 +457,10 @@ def register_library(request):
             logo_file = request.FILES["library_logo"]
             if logo_file.content_type not in ("image/jpeg", "image/png"):
                 messages.error(request, "Logo must be a JPG or PNG image.")
-                return render(request, "accounts/sign_up.html")
+                return render(request, "accounts/sign_up.html", base_ctx)
             if logo_file.size > 2 * 1024 * 1024:
                 messages.error(request, "Logo file must be under 2 MB.")
-                return render(request, "accounts/sign_up.html")
+                return render(request, "accounts/sign_up.html", base_ctx)
             logo_b64 = base64.b64encode(logo_file.read()).decode("ascii")
             logo_mime = logo_file.content_type
 
@@ -488,9 +489,9 @@ def register_library(request):
         }
         request.session[session_key] = pending
         messages.success(request, f"A 6-digit verification OTP has been sent to {pending['masked_email']}.")
-        return render(request, "accounts/sign_up.html", {"pending": pending})
+        return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
-    return render(request, "accounts/sign_up.html", {"pending": pending})
+    return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
 
 # ==========================================================
@@ -1122,7 +1123,7 @@ def settings_view(request):
 
         # ── Members ───────────────────────────────────────────────
         elif section == "members":
-            if library.institute_type == "Institution":
+            if library.is_academic_institution:
                 member_cfg.student_borrow_limit      = _int(request.POST.get("student_borrow_limit"),     member_cfg.student_borrow_limit)
                 member_cfg.teacher_borrow_limit      = _int(request.POST.get("teacher_borrow_limit"),     member_cfg.teacher_borrow_limit)
             else:

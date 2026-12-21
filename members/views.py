@@ -49,7 +49,10 @@ def _get_role_form(role):
 
 def _get_institute_type(user):
     try:
-        return user.library.institute_type or ""
+        lib = user.library
+        if lib.is_academic_institution:
+            return "Institution"
+        return lib.institute_type or ""
     except Exception:
         return ""
 

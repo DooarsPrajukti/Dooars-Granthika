@@ -29,11 +29,11 @@ PUBLIC_LIBRARY_TYPES = ("government_rural", "government_urban")
 
 
 def is_institution_library(library: Optional[Library]) -> bool:
-    return bool(library and library.institute_type == "Institution")
+    return bool(library and library.is_academic_institution)
 
 
 def is_public_library(library: Optional[Library]) -> bool:
-    return bool(library and library.institute_type in PUBLIC_LIBRARY_TYPES)
+    return bool(library and not library.is_academic_institution)
 
 
 def company_plans_configured() -> bool:

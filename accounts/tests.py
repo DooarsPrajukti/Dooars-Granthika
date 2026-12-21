@@ -192,3 +192,46 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             self.assertFalse(email_service.is_deliverable_recipient("not-an-email"))
             self.assertFalse(email_service.is_deliverable_recipient("fake@example.com"))
             self.assertFalse(email_service.is_deliverable_recipient("user@nonexistent-domain-xyz-99999.invalid"))
+
+    def test_indian_library_types_and_cascading_location_dropdowns(self):
+        signup_page = self.client.get(reverse("accounts:signup"))
+        self.assertEqual(signup_page.status_code, 200)
+        html = signup_page.content.decode("utf-8")
+        self.assertIn("location_cascade.js", html)
+        self.assertIn("<optgroup label=\"Academic Library Sub-Types\">", html)
+        self.assertIn("School Library", html)
+        self.assertIn("District Library", html)
+        self.assertIn("Law / Court Library", html)
+        self.assertIn("Digital Library", html)
+        self.assertIn('<select\n                id="country"', html)
+        self.assertIn('<select\n                id="state"', html)
+        self.assertIn('<select\n                id="district"', html)
+
+        valid_types = Library.valid_institute_types()
+        for expected in (
+            "Institution",
+            "government_rural",
+            "government_urban",
+            "national_library",
+            "school_library",
+            "district_library",
+            "medical_health_library",
+            "digital_library",
+            "government_run",
+        ):
+            self.assertIn(expected, valid_types)
+
+        school_user = User.objects.create_user(username="school1", password="!")
+        school_lib = Library.objects.create(
+            user=school_user,
+            library_name="Alipurduar High School Library",
+            institute_name="Alipurduar High School",
+            institute_type="school_library",
+            institute_email="school1@example.com",
+            address="Station Road",
+            district="Alipurduar",
+            state="West Bengal",
+            country="India",
+        )
+        self.assertTrue(school_lib.is_academic_institution)
+        self.assertEqual(school_lib.get_institute_type_display(), "School Library")
