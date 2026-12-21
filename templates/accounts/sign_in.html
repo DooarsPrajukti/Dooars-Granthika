@@ -66,7 +66,7 @@
     <!-- Heading -->
     <div class="header-section">
       <h2>Welcome Back</h2>
-      <p class="subtitle">Sign in via Email OTP using your Email ID or Institutional ID</p>
+      <p class="subtitle">Sign in using your User ID — an OTP will be sent to your registered email</p>
     </div>
 
     <!-- Django flash messages -->
@@ -116,7 +116,7 @@
       </button>
 
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
-        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change ID / Email</button>
+        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Change User ID</button>
         <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">Resend OTP</button>
       </div>
     </form>
@@ -127,20 +127,20 @@
       <input type="hidden" name="action" value="send_otp" />
 
       <div class="form-group">
-        <label for="username">Email ID or Institutional / Library ID</label>
+        <label for="username">User ID</label>
         <div class="input-wrapper">
           <div class="input-icon">👤</div>
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="Email, Library Code (DG-XXXX), or User ID"
+            placeholder="Enter your User ID (e.g. DG12345678)"
             required
             autofocus
             autocomplete="username"
           />
         </div>
-        <span class="error-message">Please enter your Email ID or Institutional ID.</span>
+        <span class="error-message">Please enter your User ID.</span>
       </div>
 
       <!-- Submit -->

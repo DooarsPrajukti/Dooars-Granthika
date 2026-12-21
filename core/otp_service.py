@@ -175,11 +175,13 @@ def verify_otp(*, scope: str, purpose: str, identifier: str, code: str, otp_id: 
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Account Resolvers (Email ID OR Institutional / Provided ID)
+# Account Resolvers
+# - Company / Superuser / Staff: Employee ID + Email OTP only
+# - Library / Portal Users:      User ID + Email OTP only
 # ─────────────────────────────────────────────────────────────────────────────
 
 def resolve_superuser_account(identifier: str):
-    """Find a User strictly by username (User ID) — email login is not allowed."""
+    """Find a Company Superuser / CEO strictly by Employee ID (`user.username`) — email login is not allowed."""
     clean = (identifier or "").strip()
     if not clean or "@" in clean:
         return None
@@ -192,105 +194,66 @@ def resolve_superuser_account(identifier: str):
 
 
 def resolve_staff_account(identifier: str):
-    """Find a StaffMember by Employee ID, Username, or Email."""
+    """
+    Find a Company Staff / Board Member strictly by Employee ID (`employee_id`).
+    Email ID and User ID are not used for company/staff OTP sign-in.
+    """
     from superuser.models import StaffMember
 
     clean = (identifier or "").strip()
-    if not clean:
+    if not clean or "@" in clean:
         return None
     return (
         StaffMember.objects.select_related("user", "primary_role")
-        .filter(
-            Q(employee_id__iexact=clean)
-            | Q(user__username__iexact=clean)
-            | Q(user__email__iexact=clean)
-        )
+        .filter(employee_id__iexact=clean)
         .first()
     )
 
 
 def resolve_library_account(identifier: str):
     """
-    Find a Library admin User by:
-      - Email (institute_email or user.email)
-      - Institutional / Library Code (DG-XXXX)
-      - Provided Login User ID (user.username, e.g. DG12345678)
+    Find a Library / Institution admin strictly by User ID (`user.username`).
+    Email ID and Library Code are not accepted for sign-in.
     Returns (user, library, email).
     """
     from accounts.models import Library
 
     clean = (identifier or "").strip()
-    if not clean:
+    if not clean or "@" in clean:
         return None, None, ""
 
-    lib = (
-        Library.objects.select_related("user")
-        .filter(
-            Q(library_code__iexact=clean)
-            | Q(institute_email__iexact=clean)
-            | Q(user__username__iexact=clean)
-            | Q(user__email__iexact=clean)
-        )
-        .first()
-    )
-    if lib:
-        email = lib.institute_email or lib.user.email
-        return lib.user, lib, email
-
     User = get_user_model()
-    user = User.objects.filter(
-        Q(username__iexact=clean) | Q(email__iexact=clean)
-    ).first()
-    if user:
-        return user, getattr(user, "library", None), user.email
-    return None, None, ""
+    user = User.objects.filter(username__iexact=clean).first()
+    if not user:
+        return None, None, ""
+
+    lib = Library.objects.filter(user=user).first()
+    email = (lib.institute_email if lib and lib.institute_email else user.email) or ""
+    return user, lib, email
 
 
 def resolve_portal_member(identifier: str, expected_role: str):
     """
-    Find a portal Member for `expected_role` by:
-      - Email ID (member.email or user.email)
-      - Institutional / Member ID (member.member_id)
-      - Provided Portal Username (user.username)
-      - Roll Number (member.roll_number, when unambiguous)
+    Find a portal Member (`student`, `teacher`, `general`) strictly by User ID (`user.username`).
+    Student ID / Member ID / Roll Number and Email ID are NOT accepted for portal sign-in.
     Returns (member, error_message).
     """
     from members.models import Member
 
     clean = (identifier or "").strip()
     if not clean:
-        return None, "Please enter your Email ID or Institutional ID."
+        return None, "Please enter your User ID."
+    if "@" in clean:
+        return None, "Email ID cannot be used here. Please enter your User ID."
 
-    # 1. Exact unique matches first (portal username, member_id, email)
-    matches = list(
+    member = (
         Member.objects.select_related("user", "owner", "owner__library")
-        .filter(
-            Q(user__username__iexact=clean)
-            | Q(member_id__iexact=clean)
-            | Q(email__iexact=clean)
-            | Q(user__email__iexact=clean)
-        )
-        .order_by("id")[:5]
+        .filter(user__username__iexact=clean)
+        .first()
     )
+    if member is None:
+        if Member.objects.filter(Q(member_id__iexact=clean) | Q(roll_number__iexact=clean)).exists():
+            return None, "Student / Member ID cannot be used to sign in. Please enter your User ID sent to your email."
+        return None, "No portal account found for that User ID."
 
-    if not matches:
-        # 2. Fallback to institutional roll_number
-        matches = list(
-            Member.objects.select_related("user", "owner", "owner__library")
-            .filter(roll_number__iexact=clean)
-            .order_by("id")[:5]
-        )
-
-    if not matches:
-        return None, "No matching member account found for that Email or Institutional ID."
-
-    role_matches = [m for m in matches if m.role == expected_role]
-    target_pool = role_matches if role_matches else matches
-
-    if len(target_pool) > 1:
-        return None, (
-            "Multiple accounts matched that ID across libraries. "
-            "Please enter your registered Email ID or Portal Username."
-        )
-
-    return target_pool[0], ""
+    return member, ""

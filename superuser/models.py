@@ -535,6 +535,24 @@ class StaffMember(models.Model):
     One person can hold multiple StaffRoles (primary + secondary).
     added_by: the StaffMember (or None for superuser) who created this record.
     """
+    FOUNDER_ROLE_SLUG    = 'founder-main-admin'
+    CO_FOUNDER_ROLE_SLUG = 'co-founder-director'
+
+    ID_PROOF_AADHAAR = 'aadhaar'
+    ID_PROOF_PAN     = 'pan'
+    ID_PROOF_PASSPORT = 'passport'
+    ID_PROOF_VOTER   = 'voter_id'
+    ID_PROOF_DL      = 'driving_license'
+    ID_PROOF_OTHER   = 'other'
+    ID_PROOF_TYPE_CHOICES = [
+        (ID_PROOF_AADHAAR,  'Aadhaar Card'),
+        (ID_PROOF_PAN,      'PAN Card'),
+        (ID_PROOF_PASSPORT, 'Passport'),
+        (ID_PROOF_VOTER,    'Voter ID'),
+        (ID_PROOF_DL,       'Driving License'),
+        (ID_PROOF_OTHER,    'Other Govt ID'),
+    ]
+
     STATUS_ACTIVE    = 'active'
     STATUS_INACTIVE  = 'inactive'
     STATUS_ON_LEAVE  = 'on_leave'
@@ -563,6 +581,13 @@ class StaffMember(models.Model):
     phone         = models.CharField(max_length=20, blank=True)
     avatar_color  = models.CharField(max_length=7, default='#3d6bff',
                                       help_text='Hex color for avatar placeholder')
+    photo         = models.BinaryField(blank=True, null=True)
+    photo_mime    = models.CharField(max_length=50, blank=True, default='')
+    id_proof_type     = models.CharField(max_length=30, choices=ID_PROOF_TYPE_CHOICES, blank=True, default='')
+    id_proof_number   = models.CharField(max_length=60, blank=True, default='')
+    id_proof_file     = models.BinaryField(blank=True, null=True)
+    id_proof_mime     = models.CharField(max_length=100, blank=True, default='')
+    id_proof_filename = models.CharField(max_length=255, blank=True, default='')
     bio           = models.TextField(blank=True)
     status        = models.CharField(max_length=20, choices=STATUS_CHOICES,
                                       default=STATUS_ACTIVE)
@@ -609,6 +634,18 @@ class StaffMember(models.Model):
     @property
     def hierarchy_level(self):
         return self.primary_role.level
+
+    @property
+    def has_photo(self):
+        return bool(self.photo)
+
+    @property
+    def has_id_proof(self):
+        return bool(self.id_proof_file)
+
+    @property
+    def is_id_proof_image(self):
+        return (self.id_proof_mime or '').startswith('image/')
 
     def can_add_staff_at_level(self, target_level):
         """

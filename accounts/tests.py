@@ -67,36 +67,19 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn(lib.user.username, mail.outbox[-1].body)
         self.assertIn(lib.library_code, mail.outbox[-1].body)
 
-        # Login Option A: Using Email ID + OTP
+        # Email ID & Library Code are rejected on Library Sign-In (User ID + OTP only)
+        before_count = len(mail.outbox)
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": "libadmin@example.com",
         })
-        otp_a = _extract_otp(mail.outbox[-1])
-        login_a = self.client.post(reverse("accounts:signin"), {
-            "action": "verify_otp",
-            "otp_code": otp_a,
-        })
-        self.assertRedirects(login_a, "/authentication/admin_dashboard/", fetch_redirect_response=False)
-        self.assertEqual(mail.outbox[-1].to, ["libadmin@example.com"])
-        self.assertIn("Login Confirmation", mail.outbox[-1].subject)
-        self.assertIn(lib.user.username, mail.outbox[-1].body)
-        self.client.get(reverse("accounts:signout"))
-
-        # Login Option B: Using Institutional Library Code (DG-XXXX) + OTP
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": lib.library_code,
         })
-        otp_b = _extract_otp(mail.outbox[-1])
-        login_b = self.client.post(reverse("accounts:signin"), {
-            "action": "verify_otp",
-            "otp_code": otp_b,
-        })
-        self.assertRedirects(login_b, "/authentication/admin_dashboard/", fetch_redirect_response=False)
-        self.client.get(reverse("accounts:signout"))
+        self.assertEqual(len(mail.outbox), before_count)
 
-        # Login Option C: Using Provided User ID (username) + OTP
+        # Login using Provided User ID (username) + OTP succeeds
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": lib.user.username,
@@ -107,6 +90,9 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp_c,
         })
         self.assertRedirects(login_c, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.assertEqual(mail.outbox[-1].to, ["libadmin@example.com"])
+        self.assertIn("Login Confirmation", mail.outbox[-1].subject)
+        self.assertIn(lib.user.username, mail.outbox[-1].body)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_portal_student_otp_login_by_email_and_institutional_id(self, _mock_mail):
@@ -150,10 +136,27 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             gender="F",
         )
 
-        # Login Option A: Institutional Member ID -> OTP sent to student email
+        from portal.services import provision_portal_account
+        portal_user, _, _ = provision_portal_account(student, library=lib, send_email=False)
+        self.assertIsNotNone(portal_user)
+        self.assertTrue(portal_user.username.startswith("USR"))
+        self.assertNotEqual(portal_user.username, student.member_id)
+
+        # Student ID & Email ID are rejected on Student Portal login (User ID + OTP only)
         self.client.post(reverse("portal:student_login"), {
             "action": "send_otp",
             "username": "INST-STU-007",
+        })
+        self.client.post(reverse("portal:student_login"), {
+            "action": "send_otp",
+            "username": "ananya@example.com",
+        })
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Login strictly using User ID -> OTP sent to student email
+        self.client.post(reverse("portal:student_login"), {
+            "action": "send_otp",
+            "username": portal_user.username,
         })
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
@@ -165,19 +168,7 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertRedirects(resp1, reverse("portal:student_dashboard"))
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         self.assertIn("Login Confirmation", mail.outbox[-1].subject)
-        self.client.get(reverse("portal:portal_logout"))
-
-        # Login Option B: Email ID -> OTP
-        self.client.post(reverse("portal:student_login"), {
-            "action": "send_otp",
-            "username": "ananya@example.com",
-        })
-        otp2 = _extract_otp(mail.outbox[-1])
-        resp2 = self.client.post(reverse("portal:student_login"), {
-            "action": "verify_otp",
-            "otp_code": otp2,
-        })
-        self.assertRedirects(resp2, reverse("portal:student_dashboard"))
+        self.assertIn(portal_user.username, mail.outbox[-1].body)
 
     def test_email_anti_spam_headers_and_recipient_validation(self):
         html = email_service.build_html_email("Verification", "<p>Your code is 123456.</p>")

@@ -11,7 +11,7 @@
   </div>
 </div>
 
-<form method="post" action="{% url 'superuser:staff_edit' member.pk %}">
+<form method="post" action="{% url 'superuser:staff_edit' member.pk %}" enctype="multipart/form-data">
   {% csrf_token %}
   <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
     <div>
@@ -26,7 +26,66 @@
             <div class="form-group"><label class="form-label">Email</label><input type="email" name="email" class="form-control" value="{{ member.email }}"></div>
             <div class="form-group"><label class="form-label">Phone</label><input type="tel" name="phone" class="form-control" value="{{ member.phone }}"></div>
           </div>
-          <div style="font-size:12px; color:var(--text-muted);">🔐 Staff login uses Email OTP via <code>/staff/login/</code> (no password required).</div>
+          <div style="font-size:12px; color:var(--text-muted);">🔐 Staff login uses Email OTP via <code>/staff/login/</code> with Employee ID <code>{{ member.employee_id }}</code>.</div>
+        </div>
+      </div>
+
+      <div class="card mb-2">
+        <div class="card-header">
+          <span class="card-title">Photo &amp; ID Proof</span>
+          <span class="badge badge-neutral">Verification</span>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label class="form-label">Staff Photo</label>
+            <div style="display:flex; align-items:center; gap:14px;">
+              {% if member.has_photo %}
+              <img src="{% url 'superuser:staff_photo' member.pk %}" alt="{{ member.full_name }}" style="width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid var(--accent); flex-shrink:0;">
+              {% else %}
+              <div style="width:56px; height:56px; border-radius:50%; background:{{ member.avatar_color }}22; border:2px solid {{ member.avatar_color }}; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:800; color:{{ member.avatar_color }}; flex-shrink:0;">{{ member.full_name|first|upper }}</div>
+              {% endif %}
+              <div style="flex:1;">
+                <input type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp">
+                <div class="form-hint">JPG, PNG, or WebP (max 5 MB).</div>
+                {% if member.has_photo %}
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--danger); margin-top:6px; cursor:pointer;">
+                  <input type="checkbox" name="remove_photo" value="1"> Remove existing photo
+                </label>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">ID Proof Type</label>
+              <select name="id_proof_type" class="form-control">
+                <option value="">— Select ID type —</option>
+                {% for val, label in id_proof_types %}
+                <option value="{{ val }}" {% if member.id_proof_type == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">ID Proof Number</label>
+              <input type="text" name="id_proof_number" class="form-control" value="{{ member.id_proof_number }}" placeholder="e.g. XXXX-XXXX-1234">
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">ID Proof Document</label>
+            <input type="file" name="id_proof_file" class="form-control" accept="image/jpeg,image/png,image/webp,.pdf">
+            <div class="form-hint">JPG, PNG, WebP, or PDF (max 10 MB).</div>
+            {% if member.has_id_proof %}
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px; padding:8px 10px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:12px;">
+              <span>📎 <strong>{{ member.id_proof_filename|default:"ID Proof" }}</strong></span>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <a href="{% url 'superuser:staff_id_proof' member.pk %}" target="_blank">View</a>
+                <label style="display:inline-flex; align-items:center; gap:4px; color:var(--danger); cursor:pointer;">
+                  <input type="checkbox" name="remove_id_proof" value="1"> Remove
+                </label>
+              </div>
+            </div>
+            {% endif %}
+          </div>
         </div>
       </div>
 

@@ -42,7 +42,13 @@
           <td><span class="badge badge-neutral">{{ role.get_department_display }}</span></td>
           <td class="td-mono" style="font-size:12px;">{{ role.enabled_perm_count }} perm{{ role.enabled_perm_count|pluralize }}</td>
           <td style="font-size:12.5px; color:var(--text-secondary); max-width:220px;">{{ role.description|default:"—"|truncatechars:60 }}</td>
-          <td class="td-mono">{{ role.primary_count }}</td>
+          <td class="td-mono">
+            {% if role.slug == 'founder-main-admin' %}
+              <span class="badge badge-accent" title="Main CEO / Superuser account acts as Founder">Main CEO ({{ superuser_count }})</span>
+            {% else %}
+              {{ role.primary_count }}
+            {% endif %}
+          </td>
           <td class="td-mono">{{ role.secondary_count }}</td>
           <td><span class="badge badge-{% if role.is_active %}active{% else %}neutral{% endif %}">{% if role.is_active %}Active{% else %}Inactive{% endif %}</span></td>
           <td>

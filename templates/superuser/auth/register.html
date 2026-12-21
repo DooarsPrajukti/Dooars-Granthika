@@ -105,7 +105,7 @@
           <span class="alert-icon">✉</span>
           <div class="alert-text">
             Verification OTP sent to <strong>{{ pending.masked_email }}</strong>.<br>
-            <strong>Role:</strong> {{ pending.founder_title|default:"CEO & Founder" }} · User ID: <code>{{ pending.username }}</code>
+            <strong>Role:</strong> {{ pending.founder_title|default:"CEO & Founder" }} · Employee ID: <code>{{ pending.username }}</code>
           </div>
         </div>
 
@@ -141,8 +141,8 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="username">User ID <span style="color:var(--text-muted); font-weight:400;">(optional)</span></label>
-              <input type="text" id="username" name="username" class="form-control" value="{{ post.username|default:'' }}" placeholder="Leave blank to auto-generate">
+              <label class="form-label" for="employee_id">Employee ID <span style="color:var(--text-muted); font-weight:400;">(optional)</span></label>
+              <input type="text" id="employee_id" name="employee_id" class="form-control" value="{{ post.employee_id|default:post.username|default:'' }}" placeholder="Leave blank for EMP-XXXXXX">
             </div>
             <div class="form-group">
               <label class="form-label" for="email">Email <span class="required">*</span></label>

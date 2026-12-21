@@ -290,6 +290,7 @@ def superuser_login(request):
                     username=user.username,
                     display_name=user.get_full_name() or user.username,
                     account_label='Dooars-Granthika Admin',
+                    id_label='Employee ID',
                     ip_address=request.META.get('REMOTE_ADDR', ''),
                 )
             except Exception:
@@ -298,19 +299,19 @@ def superuser_login(request):
             next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
             return redirect(next_url or 'superuser:dashboard')
 
-        # Step 1: Resolve User ID only (no email login) and send OTP to registered email
-        identifier = request.POST.get('username', '').strip()
+        # Step 1: Resolve Employee ID only (no email login) and send OTP to registered email
+        identifier = (request.POST.get('employee_id') or request.POST.get('username') or '').strip()
         if not identifier:
-            messages.error(request, 'Please enter your User ID.')
+            messages.error(request, 'Please enter your Employee ID.')
             return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
 
         if '@' in identifier:
-            messages.error(request, 'Please sign in using your User ID only (email login is disabled).')
+            messages.error(request, 'Please sign in using your Employee ID only (email login is disabled).')
             return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
 
         candidate = resolve_superuser_account(identifier)
         if candidate is None:
-            messages.error(request, 'No account found with that User ID.')
+            messages.error(request, 'No account found with that Employee ID.')
             return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
 
         if not candidate.is_active:
@@ -467,16 +468,17 @@ def superuser_register(request):
                     user.email,
                     username=user.username,
                     account_label=pending.get('founder_title', 'CEO & Founder'),
+                    id_label='Employee ID',
                     extra_details={'Role': pending.get('founder_title', 'CEO & Founder')},
                 )
             except Exception:
                 pass
-            messages.success(request, f'Superuser account "{username}" verified and created! Your User ID is {username}.')
+            messages.success(request, f'Superuser account "{username}" verified and created! Your Employee ID is {username}.')
             return redirect('superuser:dashboard')
 
         # Step 1: Validate registration fields and send OTP
         founder_title = request.POST.get('founder_title', 'CEO & Founder').strip() or 'CEO & Founder'
-        username = request.POST.get('username', '').strip()
+        username = (request.POST.get('employee_id') or request.POST.get('username') or '').strip()
         email = request.POST.get('email', '').strip().lower()
         submitted_key = request.POST.get('registration_key', '').strip()
 
@@ -505,13 +507,13 @@ def superuser_register(request):
             return render(request, 'superuser/auth/register.html', ctx)
 
         if not username:
-            for _ in range(10):
-                cand = generate_username(prefix='SU')
+            for _ in range(12):
+                cand = StaffMember._generate_employee_id()
                 if not User.objects.filter(username__iexact=cand).exists():
                     username = cand
                     break
-        elif User.objects.filter(username__iexact=username).exists():
-            messages.error(request, f'User ID / Username "{username}" is already taken.')
+        elif User.objects.filter(username__iexact=username).exists() or StaffMember.objects.filter(employee_id__iexact=username).exists():
+            messages.error(request, f'Employee ID "{username}" is already taken.')
             return render(request, 'superuser/auth/register.html', ctx)
 
         otp_rec, _ = issue_otp(
@@ -625,9 +627,10 @@ def staff_login(request):
                 from core.email_service import send_login_confirmation_email
                 send_login_confirmation_email(
                     staff.user.email,
-                    username=staff.user.username,
+                    username=staff.employee_id,
                     display_name=staff.full_name,
                     account_label='Company Staff Portal',
+                    id_label='Employee ID',
                     ip_address=request.META.get('REMOTE_ADDR', ''),
                 )
             except Exception:
@@ -636,15 +639,22 @@ def staff_login(request):
             next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
             return redirect(next_url or 'superuser:dashboard')
 
-        # Step 1: Resolve Email or Employee ID / Username and send OTP
+        # Step 1: Resolve strictly by Employee ID (Email ID and User ID are not accepted)
         identifier = request.POST.get('identifier', '').strip()
         if not identifier:
-            messages.error(request, 'Please enter your Email ID or Staff / Employee ID.')
+            messages.error(request, 'Please enter your Employee ID.')
+            return render(request, 'superuser/auth/staff_login.html')
+
+        if '@' in identifier:
+            messages.error(
+                request,
+                'Email login is disabled for Company Staff. Please sign in with your Employee ID.',
+            )
             return render(request, 'superuser/auth/staff_login.html')
 
         staff = resolve_staff_account(identifier)
         if staff is None:
-            messages.error(request, 'No Company Staff account found for that Email or Staff ID.')
+            messages.error(request, 'No Company Staff account found for that Employee ID.')
             return render(request, 'superuser/auth/staff_login.html')
 
         if not staff.user.is_active or staff.status != StaffMember.STATUS_ACTIVE:
@@ -1845,9 +1855,71 @@ def technical_overview(request):
 
 # ── Staff List ────────────────────────────────────────────
 
+def _assignable_roles_for(requesting_staff):
+    """
+    Return active StaffRoles assignable to staff members.
+    The Main CEO / Superuser account IS already Founder / Main Admin, so
+    `founder-main-admin` is never needed as an extra StaffMember account.
+    `co-founder-director` remains assignable by the Superuser and IS counted as Staff.
+    """
+    if requesting_staff:
+        return requesting_staff.get_manageable_roles().exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
+    return StaffRole.objects.filter(is_active=True).exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
+
+
+def _apply_staff_media_uploads(request, member=None, *, allow_remove=False):
+    """
+    Validate & extract photo and ID proof fields from POST/FILES.
+    Returns `(updates_dict, error_message_or_None)`.
+    """
+    valid_id_types = {choice[0] for choice in StaffMember.ID_PROOF_TYPE_CHOICES}
+    raw_id_type = request.POST.get('id_proof_type', '').strip()
+    id_type = raw_id_type if raw_id_type in valid_id_types else ('' if allow_remove or member is None else member.id_proof_type)
+    id_number = request.POST.get('id_proof_number', '').strip()[:60]
+
+    updates = {
+        'id_proof_type': id_type,
+        'id_proof_number': id_number,
+    }
+
+    if allow_remove and request.POST.get('remove_photo') == '1':
+        updates['photo'] = None
+        updates['photo_mime'] = ''
+
+    if 'photo' in request.FILES:
+        photo_file = request.FILES['photo']
+        if photo_file.content_type not in ('image/jpeg', 'image/png', 'image/webp'):
+            return None, 'Staff photo must be a JPG, PNG, or WebP image.'
+        if photo_file.size > 5 * 1024 * 1024:
+            return None, 'Staff photo must be under 5 MB.'
+        updates['photo'] = photo_file.read()
+        updates['photo_mime'] = photo_file.content_type
+
+    if allow_remove and request.POST.get('remove_id_proof') == '1':
+        updates['id_proof_file'] = None
+        updates['id_proof_mime'] = ''
+        updates['id_proof_filename'] = ''
+
+    if 'id_proof_file' in request.FILES:
+        id_file = request.FILES['id_proof_file']
+        allowed_id_mimes = ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')
+        if id_file.content_type not in allowed_id_mimes:
+            return None, 'ID proof must be a JPG, PNG, WebP image, or PDF document.'
+        if id_file.size > 10 * 1024 * 1024:
+            return None, 'ID proof document must be under 10 MB.'
+        updates['id_proof_file'] = id_file.read()
+        updates['id_proof_mime'] = id_file.content_type
+        updates['id_proof_filename'] = os.path.basename(id_file.name or 'id_proof')[:255]
+
+    return updates, None
+
+
 @staff_permission_required('can_view_staff', 'can_manage_staff')
 def staff_list(request):
+    ensure_default_staff_roles(only_if_empty=True)
     requesting_staff = _get_requesting_staff(request)
+    User = get_user_model()
+    founder_accounts = User.objects.filter(is_superuser=True).order_by('date_joined')
 
     qs = StaffMember.objects.select_related(
         'user', 'primary_role', 'added_by', 'added_by__user'
@@ -1870,6 +1942,7 @@ def staff_list(request):
         qs = qs.filter(
             Q(user__first_name__icontains=q) |
             Q(user__last_name__icontains=q)  |
+            Q(user__username__icontains=q)   |
             Q(user__email__icontains=q)      |
             Q(employee_id__icontains=q)      |
             Q(primary_role__name__icontains=q)
@@ -1878,13 +1951,9 @@ def staff_list(request):
     paginator = Paginator(qs, 20)
     page      = paginator.get_page(request.GET.get('page', 1))
 
-    # Roles this user can assign
-    if requesting_staff:
-        assignable_roles = requesting_staff.get_manageable_roles()
-    else:
-        assignable_roles = StaffRole.objects.filter(is_active=True)
+    assignable_roles = _assignable_roles_for(requesting_staff)
 
-    # Stats
+    # Stats (StaffMember count includes Co-Founder / Director, excludes Main CEO Superuser)
     total      = StaffMember.objects.count()
     active     = StaffMember.objects.filter(status=StaffMember.STATUS_ACTIVE).count()
     by_dept    = (StaffMember.objects
@@ -1893,6 +1962,7 @@ def staff_list(request):
                   .order_by('-cnt'))
 
     return render(request, 'superuser/staff/staff_list.html', {
+        'founder_accounts': founder_accounts,
         'staff_members':    page,
         'assignable_roles': assignable_roles,
         'roles':            StaffRole.objects.filter(is_active=True),
@@ -1906,6 +1976,43 @@ def staff_list(request):
         'dept_choices':     StaffRole.DEPT_CHOICES,
         'status_choices':   StaffMember.STATUS_CHOICES,
     })
+
+
+@superuser_view
+def staff_photo(request, pk):
+    """Serve stored StaffMember photo binary image with hierarchy/permission checks."""
+    from django.http import HttpResponse, HttpResponseForbidden, Http404
+
+    requesting_staff = _get_requesting_staff(request)
+    member = get_object_or_404(StaffMember.objects.select_related('primary_role'), pk=pk)
+    if requesting_staff and requesting_staff.pk != member.pk:
+        if not requesting_staff.has_perm_flag('can_view_staff') or member.hierarchy_level <= requesting_staff.hierarchy_level:
+            return HttpResponseForbidden('Permission denied.')
+    if not member.photo:
+        raise Http404('No photo uploaded.')
+    resp = HttpResponse(bytes(member.photo), content_type=member.photo_mime or 'image/png')
+    resp['Cache-Control'] = 'private, max-age=300'
+    return resp
+
+
+@superuser_view
+def staff_id_proof(request, pk):
+    """Serve or download stored StaffMember ID proof document with strict access check."""
+    from django.http import HttpResponse, HttpResponseForbidden, Http404
+
+    requesting_staff = _get_requesting_staff(request)
+    member = get_object_or_404(StaffMember.objects.select_related('primary_role'), pk=pk)
+    if requesting_staff and requesting_staff.pk != member.pk:
+        if not requesting_staff.has_perm_flag('can_view_staff') or member.hierarchy_level <= requesting_staff.hierarchy_level:
+            return HttpResponseForbidden('Permission denied.')
+    if not member.id_proof_file:
+        raise Http404('No ID proof uploaded.')
+    disposition = 'attachment' if request.GET.get('download') == '1' else 'inline'
+    safe_name = os.path.basename(member.id_proof_filename or f'{member.employee_id}_id_proof').replace('"', '')
+    resp = HttpResponse(bytes(member.id_proof_file), content_type=member.id_proof_mime or 'application/octet-stream')
+    resp['Content-Disposition'] = f'{disposition}; filename="{safe_name}"'
+    resp['Cache-Control'] = 'private, no-store'
+    return resp
 
 
 # ── Staff Detail ──────────────────────────────────────────
@@ -1953,18 +2060,28 @@ def staff_add(request):
     ensure_default_staff_roles(only_if_empty=True)
     requesting_staff = _get_requesting_staff(request)
 
-    if requesting_staff:
-        assignable_roles = list(requesting_staff.get_manageable_roles())
-    else:
-        assignable_roles = list(StaffRole.objects.filter(is_active=True))
+    assignable_roles = list(_assignable_roles_for(requesting_staff))
     for _r in assignable_roles:
         _r.permissions_json = json.dumps(_r.permissions or {})
+
+    base_ctx = {
+        'assignable_roles': assignable_roles,
+        'requesting_staff': requesting_staff,
+        'id_proof_types':   StaffMember.ID_PROOF_TYPE_CHOICES,
+    }
 
     if request.method == 'POST':
         # Validate target role level
         role_id = request.POST.get('primary_role')
         try:
             role = StaffRole.objects.get(pk=role_id)
+            if role.slug == StaffMember.FOUNDER_ROLE_SLUG:
+                messages.error(
+                    request,
+                    'The Main CEO / Superuser account already serves as Founder / Main Admin — '
+                    'no extra staff account is needed. Select Co-Founder / Director to add a co-founder.',
+                )
+                return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
             _assert_can_manage_staff(request, target_level=role.level)
         except StaffRole.DoesNotExist:
             messages.error(request, 'Invalid role selected.')
@@ -1973,28 +2090,31 @@ def staff_add(request):
             messages.error(request, str(e))
             return redirect('superuser:staff_add')
 
-        # ── Collect form fields ───────────────────────────────────
-        username   = request.POST.get('username', '').strip()
-        email      = request.POST.get('email', '').strip()
-        first_name = request.POST.get('first_name', '').strip()
-        last_name  = request.POST.get('last_name', '').strip()
-        password   = request.POST.get('password', '').strip()
+        # ── Collect form fields (Company staff use Employee ID, not User ID) ──
+        employee_id = request.POST.get('employee_id', '').strip().upper()
+        email       = request.POST.get('email', '').strip()
+        first_name  = request.POST.get('first_name', '').strip()
+        last_name   = request.POST.get('last_name', '').strip()
 
-        # ── Auto-generate username if left blank ─────────────────
+        media_updates, media_err = _apply_staff_media_uploads(request, allow_remove=False)
+        if media_err:
+            messages.error(request, media_err)
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
+
+        # ── Auto-generate Employee ID if left blank ───────────────
         User = get_user_model()
-        if not username:
-            for _ in range(10):  # up to 10 attempts to find a unique one
-                candidate = generate_username(prefix='DG')
-                if not User.objects.filter(username=candidate).exists():
-                    username = candidate
+        if not employee_id:
+            for _ in range(12):
+                candidate = StaffMember._generate_employee_id()
+                if (
+                    not StaffMember.objects.filter(employee_id__iexact=candidate).exists()
+                    and not User.objects.filter(username__iexact=candidate).exists()
+                ):
+                    employee_id = candidate
                     break
             else:
-                messages.error(request, 'Could not generate a unique username. Please enter one manually.')
-                return render(request, 'superuser/staff/staff_add.html', {
-                    'assignable_roles': assignable_roles,
-                    'requesting_staff': requesting_staff,
-                    'post': request.POST,
-                })
+                messages.error(request, 'Could not generate a unique Employee ID. Please enter one manually.')
+                return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
         # ── Passwordless OTP auth — no password needed ─────────────
         password = None
@@ -2002,35 +2122,22 @@ def staff_add(request):
         # ── Basic validation ──────────────────────────────────────
         if not email:
             messages.error(request, 'Email address is required.')
-            return render(request, 'superuser/staff/staff_add.html', {
-                'assignable_roles': assignable_roles,
-                'requesting_staff': requesting_staff,
-                'post': request.POST,
-            })
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
         if not is_valid_email(email):
             messages.error(request, f'"{email}" is not a valid email address.')
-            return render(request, 'superuser/staff/staff_add.html', {
-                'assignable_roles': assignable_roles,
-                'requesting_staff': requesting_staff,
-                'post': request.POST,
-            })
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
-        if User.objects.filter(username=username).exists():
-            messages.error(request, f'Username "{username}" is already taken.')
-            return render(request, 'superuser/staff/staff_add.html', {
-                'assignable_roles': assignable_roles,
-                'requesting_staff': requesting_staff,
-                'post': request.POST,
-            })
+        if (
+            StaffMember.objects.filter(employee_id__iexact=employee_id).exists()
+            or User.objects.filter(username__iexact=employee_id).exists()
+        ):
+            messages.error(request, f'Employee ID "{employee_id}" is already in use.')
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
         if User.objects.filter(email=email).exists():
             messages.error(request, f'A user with email "{email}" already exists.')
-            return render(request, 'superuser/staff/staff_add.html', {
-                'assignable_roles': assignable_roles,
-                'requesting_staff': requesting_staff,
-                'post': request.POST,
-            })
+            return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
         from django.db import transaction as dj_tx
         with dj_tx.atomic():
@@ -2042,7 +2149,7 @@ def staff_add(request):
                 access_permissions = {}
 
             user = User.objects.create_user(
-                username=username, email=email,
+                username=employee_id, email=email,
                 password=password,
                 first_name=first_name, last_name=last_name,
                 is_staff=can_access_portal,
@@ -2058,6 +2165,7 @@ def staff_add(request):
 
             member = StaffMember.objects.create(
                 user=user,
+                employee_id=employee_id,
                 primary_role=role,
                 added_by=requesting_staff,
                 phone=request.POST.get('phone', ''),
@@ -2066,9 +2174,10 @@ def staff_add(request):
                 joined_date=joined_dt,
                 can_access_portal=can_access_portal,
                 access_permissions=access_permissions,
+                **media_updates,
             )
             if secondary_ids:
-                sec_roles = StaffRole.objects.filter(pk__in=secondary_ids)
+                sec_roles = StaffRole.objects.filter(pk__in=secondary_ids).exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
                 member.secondary_roles.set(sec_roles)
 
         ActivityLog.log(
@@ -2076,17 +2185,17 @@ def staff_add(request):
             user=request.user,
             model_name='StaffMember',
             object_id=member.pk,
-            notes=f'Added {member.full_name} as {role.name}',
+            notes=f'Added {member.full_name} ({member.employee_id}) as {role.name}',
         )
 
-        # ── Send credentials email ────────────────────────────────
+        # ── Send onboarding email with Employee ID ────────────────
         if _EMAIL_AVAILABLE:
             added_by_name = (
                 requesting_staff.full_name if requesting_staff else 'Superuser'
             )
             email_sent = send_staff_credentials_email(
                 staff_member=member,
-                username=username,
+                username=member.employee_id,
                 password='',
                 added_by_name=added_by_name,
             )
@@ -2108,8 +2217,7 @@ def staff_add(request):
         return redirect('superuser:staff_detail', pk=member.pk)
 
     return render(request, 'superuser/staff/staff_add.html', {
-        'assignable_roles': assignable_roles,
-        'requesting_staff': requesting_staff,
+        **base_ctx,
         'post': {},
     })
 
@@ -2127,18 +2235,25 @@ def staff_edit(request, pk):
         messages.error(request, str(e))
         return redirect('superuser:staff_list')
 
-    if requesting_staff:
-        assignable_roles = requesting_staff.get_manageable_roles()
-    else:
-        assignable_roles = StaffRole.objects.filter(is_active=True)
+    assignable_roles = _assignable_roles_for(requesting_staff)
 
     if request.method == 'POST':
         role_id = request.POST.get('primary_role')
         try:
             role = StaffRole.objects.get(pk=role_id)
+            if role.slug == StaffMember.FOUNDER_ROLE_SLUG:
+                raise PermissionError(
+                    'Founder / Main Admin belongs to the Main CEO Superuser account. '
+                    'Select Co-Founder / Director for a co-founder staff member.'
+                )
             _assert_can_manage_staff(request, target_level=role.level)
         except (StaffRole.DoesNotExist, PermissionError) as e:
             messages.error(request, str(e))
+            return redirect('superuser:staff_edit', pk=pk)
+
+        media_updates, media_err = _apply_staff_media_uploads(request, member=member, allow_remove=True)
+        if media_err:
+            messages.error(request, media_err)
             return redirect('superuser:staff_edit', pk=pk)
 
         u = member.user
@@ -2161,13 +2276,17 @@ def staff_edit(request, pk):
         member.bio          = request.POST.get('bio', member.bio)
         member.notes        = request.POST.get('notes', member.notes)
         member.status       = request.POST.get('status', member.status)
+        for field_name, val in media_updates.items():
+            setattr(member, field_name, val)
         joined = request.POST.get('joined_date', '')
         if joined:
             member.joined_date = joined
         member.save()
 
         secondary_ids = request.POST.getlist('secondary_roles')
-        member.secondary_roles.set(StaffRole.objects.filter(pk__in=secondary_ids))
+        member.secondary_roles.set(
+            StaffRole.objects.filter(pk__in=secondary_ids).exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
+        )
 
         ActivityLog.log(
             action='staff_updated',
@@ -2197,6 +2316,7 @@ def staff_edit(request, pk):
         'assignable_roles': assignable_roles,
         'requesting_staff': requesting_staff,
         'status_choices':   StaffMember.STATUS_CHOICES,
+        'id_proof_types':   StaffMember.ID_PROOF_TYPE_CHOICES,
     })
 
 
@@ -2287,9 +2407,11 @@ def roles_list(request):
         role.permissions_json = json.dumps(role.permissions or {})
         role.is_default_blueprint = role.slug in DEFAULT_STAFF_ROLE_SLUGS
         role.enabled_perm_count = sum(1 for v in (role.permissions or {}).values() if v)
+    User = get_user_model()
     return render(request, 'superuser/staff/roles_list.html', {
         'roles': roles,
         'dept_choices': StaffRole.DEPT_CHOICES,
+        'superuser_count': User.objects.filter(is_superuser=True).count(),
     })
 
 

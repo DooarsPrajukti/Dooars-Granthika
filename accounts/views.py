@@ -161,7 +161,7 @@ def view_signin(request):
             user = User.objects.filter(pk=pending.get("user_id"), is_active=True).first()
             if not user or not pending.get("identifier"):
                 request.session.pop(session_key, None)
-                messages.error(request, "Session expired. Please enter your Email or Institutional ID again.")
+                messages.error(request, "Session expired. Please enter your User ID again.")
                 return redirect("accounts:signin")
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
@@ -178,7 +178,7 @@ def view_signin(request):
 
         if action == "verify_otp":
             if not pending:
-                messages.error(request, "Please enter your Email ID or Institutional ID first.")
+                messages.error(request, "Please enter your User ID first.")
                 return redirect("accounts:signin")
 
             otp_code = request.POST.get("otp_code", "").strip()
@@ -214,26 +214,19 @@ def view_signin(request):
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
-        # Step 1: Resolve Email ID or Institutional/Provided ID and send OTP
+        # Step 1: Resolve strictly by User ID + send Email OTP
         identifier = request.POST.get("username", "").strip()
         if not identifier:
-            messages.error(request, "Please enter your Email ID or Institutional / User ID.")
+            messages.error(request, "Please enter your User ID.")
+            return render(request, "accounts/sign_in.html")
+
+        if "@" in identifier:
+            messages.error(request, "Email login is not enabled. Please enter your User ID.")
             return render(request, "accounts/sign_in.html")
 
         user, lib, email = resolve_library_account(identifier)
         if user is None:
-            # Fallback: check if it matches a Member institutional ID
-            from members.models import Member
-            from django.db.models import Q
-            m = Member.objects.select_related("user", "owner__library").filter(
-                Q(member_id__iexact=identifier) | Q(email__iexact=identifier)
-            ).first()
-            if m and m.user:
-                user = m.user
-                email = m.email or m.user.email
-
-        if user is None:
-            messages.error(request, "No account found with that Email or Institutional ID.")
+            messages.error(request, "No account found for that User ID.")
             return render(request, "accounts/sign_in.html")
 
         if not user.is_active:

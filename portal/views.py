@@ -150,17 +150,17 @@ def _handle_role_login(request, expected_role: str):
     role_meta = {
         "student": {
             "title": "Student Portal",
-            "subtitle": "Institution Students — Sign in with Email OTP using your Email ID or Institutional ID",
+            "subtitle": "Institution Students — Sign in with your User ID & Email OTP",
             "badge": "Institution Student",
         },
         "teacher": {
             "title": "Teacher Portal",
-            "subtitle": "Institution Faculty — Sign in with Email OTP using your Email ID or Institutional ID",
+            "subtitle": "Institution Faculty — Sign in with your User ID & Email OTP",
             "badge": "Institution Teacher",
         },
         "general": {
             "title": "Member Portal",
-            "subtitle": "Rural & Urban Libraries — Sign in with Email OTP using your Email ID or Member ID",
+            "subtitle": "Rural & Urban Libraries — Sign in with your User ID & Email OTP",
             "badge": "Library Member",
         },
     }[expected_role]
@@ -188,7 +188,7 @@ def _handle_role_login(request, expected_role: str):
             member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
             if not member or member.status != "active" or not pending.get("email"):
                 request.session.pop(session_key, None)
-                messages.error(request, "Session expired. Please enter your Email or Institutional ID again.")
+                messages.error(request, "Session expired. Please enter your User ID again.")
                 return redirect(get_portal_login_path(expected_role))
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_PORTAL,
@@ -209,7 +209,7 @@ def _handle_role_login(request, expected_role: str):
 
         if action == "verify_otp":
             if not pending:
-                messages.error(request, "Please enter your Email ID or Institutional ID first.")
+                messages.error(request, "Please enter your User ID first.")
                 return redirect(get_portal_login_path(expected_role))
 
             otp_code = request.POST.get("otp_code", "").strip()

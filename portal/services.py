@@ -42,16 +42,15 @@ def get_portal_home_url_name(role: str) -> str:
 
 
 def _unique_portal_username(member) -> str:
-    """Generate a guaranteed-unique Django username based on member.member_id."""
-    base = (member.member_id or f"DG{member.pk}").strip()
-    candidate = base
-    counter = 1
-    while User.objects.filter(username=candidate).exclude(
-        pk=getattr(member.user, "pk", None)
-    ).exists():
-        candidate = f"{base}_{counter}"
-        counter += 1
-    return candidate
+    """Generate a guaranteed-unique User ID (`USR...`) distinct from Student/Member ID."""
+    from accounts.utils import generate_username
+
+    existing_pk = getattr(member.user, "pk", None)
+    for _ in range(12):
+        candidate = generate_username(prefix="USR")
+        if not User.objects.filter(username__iexact=candidate).exclude(pk=existing_pk).exists():
+            return candidate
+    return f"USR{member.pk:06d}"
 
 
 def provision_portal_account(

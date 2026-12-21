@@ -29,7 +29,7 @@ async function login() {
   const username = usernameInput ? usernameInput.value.trim() : "";
 
   if (!username) {
-    showMessage("⚠️ Please enter your Email ID or Institutional ID!", "warning");
+    showMessage("⚠️ Please enter your User ID!", "warning");
     return;
   }
 

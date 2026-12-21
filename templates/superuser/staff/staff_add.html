@@ -15,7 +15,7 @@
 </div>
 
 <div style="display:grid; grid-template-columns:1fr 320px; gap:20px;">
-  <form method="post" action="{% url 'superuser:staff_add' %}">
+  <form method="post" action="{% url 'superuser:staff_add' %}" enctype="multipart/form-data">
     {% csrf_token %}
     <div class="card mb-2">
       <div class="card-header"><span class="card-title">Account Details</span></div>
@@ -32,12 +32,12 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Username <span style="color:var(--text-muted); font-weight:400;">(auto-generated if blank)</span></label>
-            <input type="text" name="username" class="form-control" value="{{ post.username|default:'' }}" placeholder="e.g. DG58219301 — leave blank to auto-generate">
+            <label class="form-label">Employee ID <span style="color:var(--text-muted); font-weight:400;">(auto-generated if blank)</span></label>
+            <input type="text" name="employee_id" class="form-control" value="{{ post.employee_id|default:'' }}" placeholder="e.g. EMP-1A2B3C — leave blank to auto-generate">
           </div>
           <div class="form-group">
             <label class="form-label">Email <span class="required">*</span></label>
-            <input type="email" name="email" class="form-control" required value="{{ post.email|default:'' }}" placeholder="john@company.com">
+            <input type="email" name="email" class="form-control" required value="{{ post.email|default:'' }}" placeholder="name@company.com">
           </div>
         </div>
         <div class="form-row">
@@ -50,6 +50,48 @@
             <div class="form-control" style="background:var(--bg-raised); color:var(--text-secondary); display:flex; align-items:center;">
               🔐 Email OTP (no password needed)
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-header">
+        <span class="card-title">Photo &amp; ID Proof</span>
+        <span class="badge badge-neutral">Verification</span>
+      </div>
+      <div class="card-body">
+        <div class="form-row" style="align-items:center;">
+          <div class="form-group">
+            <label class="form-label">Staff Photo</label>
+            <div style="display:flex; align-items:center; gap:14px;">
+              <img id="staff-photo-preview" src="" alt="" style="display:none; width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid var(--accent);">
+              <div id="staff-photo-placeholder" style="width:56px; height:56px; border-radius:50%; background:var(--bg-raised); border:1px dashed var(--border); display:flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:20px; flex-shrink:0;">👤</div>
+              <div style="flex:1;">
+                <input type="file" name="photo" id="staff-photo-input" class="form-control" accept="image/jpeg,image/png,image/webp">
+                <div class="form-hint">JPG, PNG, or WebP (max 5 MB).</div>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">ID Proof Document</label>
+            <input type="file" name="id_proof_file" class="form-control" accept="image/jpeg,image/png,image/webp,.pdf">
+            <div class="form-hint">Upload Aadhaar, PAN, Passport, etc. (JPG/PNG/WebP/PDF, max 10 MB).</div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">ID Proof Type</label>
+            <select name="id_proof_type" class="form-control">
+              <option value="">— Select ID type —</option>
+              {% for val, label in id_proof_types %}
+              <option value="{{ val }}" {% if post.id_proof_type == val %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">ID Proof Number</label>
+            <input type="text" name="id_proof_number" class="form-control" value="{{ post.id_proof_number|default:'' }}" placeholder="e.g. XXXX-XXXX-1234">
           </div>
         </div>
       </div>
@@ -72,7 +114,7 @@
             </option>
             {% endfor %}
           </select>
-          <div class="form-hint">Your level determines which roles you can assign.</div>
+          <div class="form-hint">Your level determines which roles you can assign. Note: Main CEO / Superuser already acts as Founder / Main Admin; assign <strong>Co-Founder / Director</strong> to add a co-founder to Staff.</div>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label">Secondary Roles</label>
@@ -224,6 +266,23 @@ if (roleSelect) {
         cb.checked = !!perms[cb.dataset.perm];
       });
     } catch (e) {}
+  });
+}
+
+const photoInput = document.getElementById('staff-photo-input');
+const photoPreview = document.getElementById('staff-photo-preview');
+const photoPlaceholder = document.getElementById('staff-photo-placeholder');
+if (photoInput && photoPreview && photoPlaceholder) {
+  photoInput.addEventListener('change', () => {
+    const file = photoInput.files && photoInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      photoPreview.src = ev.target.result;
+      photoPreview.style.display = 'block';
+      photoPlaceholder.style.display = 'none';
+    };
+    reader.readAsDataURL(file);
   });
 }
 </script>

@@ -50,11 +50,11 @@ class SuperuserAuthAndAccessControlTests(TestCase):
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_superuser_otp_self_registration_and_otp_login(self, _mock_mail):
-        # Step 1: Request registration OTP (no password or name fields needed; CEO / Founder role only)
+        # Step 1: Request registration OTP with Employee ID (no password or name fields needed)
         resp = self.client.post(reverse('superuser:register'), {
             'action': 'send_otp',
             'founder_title': 'CEO & Founder',
-            'username': 'rootadmin',
+            'employee_id': 'EMP-CEO001',
             'email': 'root@example.com',
         })
         self.assertEqual(resp.status_code, 200)
@@ -68,7 +68,7 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             'otp_code': '000000',
         })
         self.assertEqual(bad_verify.status_code, 200)
-        self.assertFalse(User.objects.filter(username='rootadmin').exists())
+        self.assertFalse(User.objects.filter(username='EMP-CEO001').exists())
 
         # Correct OTP creates superuser and logs in
         ok_verify = self.client.post(reverse('superuser:register'), {
@@ -76,42 +76,43 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             'otp_code': reg_otp,
         })
         self.assertRedirects(ok_verify, reverse('superuser:dashboard'))
-        su = User.objects.get(username='rootadmin')
+        su = User.objects.get(username='EMP-CEO001')
         self.assertTrue(su.is_superuser)
         self.assertFalse(su.has_usable_password())
-        # Registration confirmation email with User ID sent
+        # Registration confirmation email with Employee ID sent
         self.assertEqual(mail.outbox[-1].to, ['root@example.com'])
         self.assertIn('Registration Confirmed', mail.outbox[-1].subject)
-        self.assertIn('rootadmin', mail.outbox[-1].body)
+        self.assertIn('Employee ID', mail.outbox[-1].body)
+        self.assertIn('EMP-CEO001', mail.outbox[-1].body)
 
         # Logout and verify unauthenticated user cannot register another superuser
         self.client.get(reverse('superuser:logout'))
         resp2 = self.client.post(reverse('superuser:register'), {
             'action': 'send_otp',
-            'username': 'attacker',
+            'employee_id': 'EMP-ATTACK',
             'email': 'att@example.com',
         })
         self.assertRedirects(resp2, reverse('superuser:login'))
-        self.assertFalse(User.objects.filter(username='attacker').exists())
+        self.assertFalse(User.objects.filter(username='EMP-ATTACK').exists())
 
         # Superuser login page works and renders Dooars-Granthika Login
         login_page = self.client.get(reverse('superuser:login'))
         self.assertEqual(login_page.status_code, 200)
         self.assertIn('Dooars-Granthika Login', login_page.content.decode('utf-8'))
 
-        # Email login MUST be rejected on Dooars-Granthika Login (User ID only)
+        # Email login MUST be rejected on Dooars-Granthika Login (Employee ID only)
         before_count = len(mail.outbox)
         email_attempt = self.client.post(reverse('superuser:login'), {
             'action': 'send_otp',
-            'username': 'root@example.com',
+            'employee_id': 'root@example.com',
         })
         self.assertEqual(email_attempt.status_code, 200)
         self.assertEqual(len(mail.outbox), before_count)
 
-        # Login via User ID (username) + OTP succeeds
+        # Login via Employee ID + OTP succeeds
         self.client.post(reverse('superuser:login'), {
             'action': 'send_otp',
-            'username': 'rootadmin',
+            'employee_id': 'EMP-CEO001',
         })
         login_otp = _extract_otp_from_mail(mail.outbox[-1])
         verify_login = self.client.post(reverse('superuser:login'), {
@@ -122,7 +123,7 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         # Login confirmation email sent to superuser email
         self.assertEqual(mail.outbox[-1].to, ['root@example.com'])
         self.assertIn('Login Confirmation', mail.outbox[-1].subject)
-        self.assertIn('rootadmin', mail.outbox[-1].body)
+        self.assertIn('EMP-CEO001', mail.outbox[-1].body)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_separate_staff_otp_login_and_granular_permissions(self, _mock_mail):
@@ -148,7 +149,22 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertEqual(self.client.get(reverse('superuser:staff_login')).status_code, 200)
         self.assertEqual(self.client.get('/staff/login/').status_code, 200)
 
-        # Denied when can_access_portal is False (OTP not even issued)
+        # Denied when using Email ID or separate username (strictly Employee ID only)
+        email_attempt = self.client.post(reverse('superuser:staff_login'), {
+            'action': 'send_otp',
+            'identifier': 'staff1@example.com',
+        })
+        self.assertEqual(email_attempt.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+        username_attempt = self.client.post(reverse('superuser:staff_login'), {
+            'action': 'send_otp',
+            'identifier': 'staff1',
+        })
+        self.assertEqual(username_attempt.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Denied when can_access_portal is False even with Employee ID (OTP not issued)
         denied_resp = self.client.post(reverse('superuser:staff_login'), {
             'action': 'send_otp',
             'identifier': staff.employee_id,
@@ -167,12 +183,29 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertTrue(staff.can_access_portal)
         self.client.logout()
 
-        # Staff cannot request OTP on Superuser login page even with User ID
+        # Staff cannot request OTP on Superuser login page even with Employee ID
         su_login_attempt = self.client.post(reverse('superuser:login'), {
             'action': 'send_otp',
-            'username': 'staff1',
+            'employee_id': staff.employee_id,
         })
         self.assertEqual(su_login_attempt.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Still blocked with Email ID & separate username even after portal access is enabled
+        self.assertEqual(
+            self.client.post(reverse('superuser:staff_login'), {
+                'action': 'send_otp',
+                'identifier': 'staff1@example.com',
+            }).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(reverse('superuser:staff_login'), {
+                'action': 'send_otp',
+                'identifier': 'staff1',
+            }).status_code,
+            200,
+        )
         self.assertEqual(len(mail.outbox), 0)
 
         # Staff logs in via separate staff login page using Employee ID + Email OTP
@@ -189,10 +222,10 @@ class SuperuserAuthAndAccessControlTests(TestCase):
             'otp_code': staff_otp,
         })
         self.assertRedirects(ok_resp, reverse('superuser:dashboard'))
-        # Login confirmation email sent to staff email
+        # Login confirmation email sent to staff email with Employee ID
         self.assertEqual(mail.outbox[-1].to, ['staff1@example.com'])
         self.assertIn('Login Confirmation', mail.outbox[-1].subject)
-        self.assertIn('staff1', mail.outbox[-1].body)
+        self.assertIn(staff.employee_id, mail.outbox[-1].body)
 
         # Staff can access granted views
         self.assertEqual(self.client.get(reverse('superuser:libraries_list')).status_code, 200)
@@ -386,3 +419,72 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         resp_list = self.client.get(reverse('superuser:roles_list'))
         self.assertEqual(resp_list.status_code, 200)
         self.assertEqual(StaffRole.objects.count(), len(DEFAULT_STAFF_ROLES))
+
+    def test_founder_no_extra_account_cofounder_counted_and_staff_photo_id_proof(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        su = User.objects.create_superuser(username='main_ceo', email='ceo@example.com', password='!')
+        self.client.force_login(su)
+
+        # Load staff_add page (auto-seeds default roles; founder-main-admin excluded from assignable roles)
+        add_page = self.client.get(reverse('superuser:staff_add'))
+        self.assertEqual(add_page.status_code, 200)
+        assignable_slugs = {r.slug for r in add_page.context['assignable_roles']}
+        self.assertNotIn(StaffMember.FOUNDER_ROLE_SLUG, assignable_slugs)
+        self.assertIn(StaffMember.CO_FOUNDER_ROLE_SLUG, assignable_slugs)
+
+        founder_role = StaffRole.objects.get(slug=StaffMember.FOUNDER_ROLE_SLUG)
+        cofounder_role = StaffRole.objects.get(slug=StaffMember.CO_FOUNDER_ROLE_SLUG)
+
+        # Attempting to create a separate StaffMember with founder-main-admin fails
+        founder_attempt = self.client.post(reverse('superuser:staff_add'), {
+            'first_name': 'Extra',
+            'last_name': 'Founder',
+            'username': 'extrafounder',
+            'email': 'extra@example.com',
+            'primary_role': founder_role.pk,
+        })
+        self.assertEqual(founder_attempt.status_code, 200)
+        self.assertFalse(StaffMember.objects.filter(user__username='extrafounder').exists())
+
+        # Adding Co-Founder / Director creates a counted StaffMember with Employee ID, photo & ID proof
+        photo_upload = SimpleUploadedFile('photo.png', b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR', content_type='image/png')
+        id_upload = SimpleUploadedFile('pan_card.pdf', b'%PDF-1.4 sample', content_type='application/pdf')
+
+        cf_resp = self.client.post(reverse('superuser:staff_add'), {
+            'first_name': 'Co',
+            'last_name': 'Founder',
+            'employee_id': 'EMP-COF01',
+            'email': 'cofounder@example.com',
+            'primary_role': cofounder_role.pk,
+            'can_access_portal': 'on',
+            'perm_can_view_tasks': 'on',
+            'id_proof_type': StaffMember.ID_PROOF_PAN,
+            'id_proof_number': 'ABCDE1234F',
+            'photo': photo_upload,
+            'id_proof_file': id_upload,
+        })
+        cf = StaffMember.objects.get(employee_id='EMP-COF01')
+        self.assertRedirects(cf_resp, reverse('superuser:staff_detail', args=[cf.pk]))
+        self.assertEqual(cf.user.username, 'EMP-COF01')
+        self.assertEqual(cf.primary_role.slug, StaffMember.CO_FOUNDER_ROLE_SLUG)
+        self.assertTrue(cf.has_photo)
+        self.assertTrue(cf.has_id_proof)
+        self.assertEqual(cf.id_proof_number, 'ABCDE1234F')
+
+        # Co-founder is counted in Staff Directory total alongside Main CEO banner
+        list_resp = self.client.get(reverse('superuser:staff_list'))
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertEqual(list_resp.context['total_staff'], 1)
+        self.assertIn('main_ceo', list_resp.content.decode('utf-8'))
+        self.assertIn('EMP-COF01', list_resp.content.decode('utf-8'))
+
+        # Photo & ID Proof endpoints serve stored files cleanly
+        p_resp = self.client.get(reverse('superuser:staff_photo', args=[cf.pk]))
+        self.assertEqual(p_resp.status_code, 200)
+        self.assertTrue(p_resp.content.startswith(b'\x89PNG'))
+
+        id_resp = self.client.get(reverse('superuser:staff_id_proof', args=[cf.pk]))
+        self.assertEqual(id_resp.status_code, 200)
+        self.assertEqual(id_resp['Content-Type'], 'application/pdf')
+        self.assertTrue(id_resp.content.startswith(b'%PDF-1.4'))

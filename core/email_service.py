@@ -2058,14 +2058,13 @@ Welcome to the Dooars Granthika team! Your staff account has been created.
 Your Staff Details
 ──────────────────
 Staff Login : /staff/login/
-Username    : {username}
-Employee ID : {employee_id}
+Employee ID : {employee_id}  (use this Employee ID to sign in)
 Email       : {recipient}
 Role        : {role_name} (Level {role_level})
 Department  : {department}
 
-🔐  Sign in using Email OTP at /staff/login/ with your Email, Employee ID, or Username.
-    (Access depends on portal permissions enabled by the Superuser.)
+🔐  Sign in using Email OTP at /staff/login/ strictly with your Employee ID ({employee_id}).
+    Email ID and User ID are not used for company staff accounts.
 
 Added by    : {added_by}
 Account created on : {joined_date}
@@ -2078,18 +2077,17 @@ Dooars Granthika — Internal Staff Portal
         <p>Hello <span class="highlight">{full_name}</span>, your staff account at
         <span class="highlight">Dooars Granthika</span> has been set up by
         <span class="highlight">{added_by}</span>.
-        Use your Employee ID, Username, or Email with Email OTP to sign in.</p>
+        Use your assigned <strong>Employee ID</strong> below with Email OTP to sign in.</p>
 
         <div class="credential-box">
-            <p><strong>Username:</strong>    <span>{username}</span></p>
-            <p><strong>Employee ID:</strong> <span>{employee_id}</span></p>
-            <p><strong>Email:</strong>       <span>{recipient}</span></p>
-            <p><strong>Role:</strong>        <span>{role_name} — Level {role_level}</span></p>
-            <p><strong>Department:</strong>  <span>{department}</span></p>
+            <p><strong>Employee ID (For Login):</strong> <span>{employee_id}</span></p>
+            <p><strong>Email (OTP Delivery):</strong>    <span>{recipient}</span></p>
+            <p><strong>Role:</strong>                    <span>{role_name} — Level {role_level}</span></p>
+            <p><strong>Department:</strong>              <span>{department}</span></p>
         </div>
 
         <div class="success-box">
-            🔐 <strong>Passwordless OTP Login:</strong> Visit <code>/staff/login/</code> and enter your Employee ID, Username, or Email to receive a one-time login code on this email.
+            🔐 <strong>Passwordless OTP Login:</strong> Visit <code>/staff/login/</code> and enter your <strong>Employee ID ({employee_id})</strong> to receive a one-time login code on this email.
         </div>
 
         <div class="info-strip">
@@ -2151,11 +2149,10 @@ Your {portal_label} account has been created by {getattr(library, 'library_name'
 Portal Access Details
 ─────────────────────
 Role             : {member.get_role_display()}
-Institutional ID : {member.member_id}
-Username         : {username}
+User ID          : {username}  (use this User ID to sign in)
 Email            : {recipient}{login_note}
 
-Sign in anytime using your Email ID or Institutional ID ({member.member_id}) with Email OTP verification.
+Sign in anytime strictly using your User ID ({username}) with Email OTP verification.
 
 Dooars Granthika — {getattr(library, 'library_name', '')}
 """
@@ -2173,16 +2170,15 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         account at <span class="highlight">{lib_name}</span> is ready.</p>
 
         <div class="credential-box">
-            <p><strong>Portal:</strong>           <span>{escape(portal_label)}</span></p>
-            <p><strong>Institutional ID:</strong> <span>{escape(member.member_id)}</span></p>
-            <p><strong>Username:</strong>         <span>{escape(username)}</span></p>
-            <p><strong>Email:</strong>            <span>{escape(recipient)}</span></p>
+            <p><strong>Portal:</strong>             <span>{escape(portal_label)}</span></p>
+            <p><strong>User ID (For Login):</strong><span>{escape(username)}</span></p>
+            <p><strong>Email (OTP Delivery):</strong><span>{escape(recipient)}</span></p>
         </div>
 
         {button_html}
 
         <div class="success-box">
-            🔐 Sign in with your <strong>Email ID</strong> or <strong>Institutional ID ({escape(member.member_id)})</strong> — a 6-digit OTP will be sent to this email.
+            🔐 Sign in strictly with your <strong>User ID ({escape(username)})</strong> — a 6-digit OTP will be sent to this email.
         </div>
     """
 
@@ -2315,9 +2311,10 @@ def send_registration_confirmation_email(
     *,
     username,
     account_label="Dooars Granthika Account",
+    id_label="User ID",
     extra_details=None,
 ):
-    """Send registration confirmation email with the newly created User ID."""
+    """Send registration confirmation email with the newly created User ID or Employee ID."""
     if not recipient:
         return False
 
@@ -2325,6 +2322,7 @@ def send_registration_confirmation_email(
 
     safe_user = escape(str(username))
     safe_label = escape(str(account_label))
+    safe_id_label = escape(str(id_label))
     safe_email = escape(str(recipient))
     extra_details = extra_details or {}
 
@@ -2334,7 +2332,7 @@ def send_registration_confirmation_email(
         for k, v in extra_details.items() if v
     )
 
-    subject = f"Registration Confirmed — Your {account_label} User ID | Dooars Granthika"
+    subject = f"Registration Confirmed — Your {account_label} {id_label} | Dooars Granthika"
 
     plain_message = f"""
 Hello,
@@ -2343,26 +2341,26 @@ Your registration for {account_label} on Dooars Granthika is confirmed.
 
 Account Details
 ───────────────
-User ID         : {username}
+{id_label:<16}: {username}
 Registered Email: {recipient}{extra_plain}
 
-You can sign in anytime using Email OTP verification.
+You can sign in anytime using your {id_label} and Email OTP verification.
 
 Dooars Granthika
 """
 
     body_content = f"""
         <p class="greeting">Registration Confirmed</p>
-        <p>Your <span class="highlight">{safe_label}</span> has been registered successfully on Dooars Granthika. Keep your User ID below for future logins:</p>
+        <p>Your <span class="highlight">{safe_label}</span> has been registered successfully on Dooars Granthika. Keep your {safe_id_label} below for future logins:</p>
 
         <div class="credential-box">
-            <p><strong>User ID:</strong> <span>{safe_user}</span></p>
-            <p><strong>Email:</strong>   <span>{safe_email}</span></p>
+            <p><strong>{safe_id_label}:</strong> <span>{safe_user}</span></p>
+            <p><strong>Email:</strong>            <span>{safe_email}</span></p>
             {extra_html}
         </div>
 
         <div class="success-box">
-            Your account is active and protected with passwordless Email OTP login.
+            Your account is active and protected with passwordless {safe_id_label} + Email OTP login.
         </div>
     """
 
@@ -2376,6 +2374,7 @@ def send_login_confirmation_email(
     username,
     display_name="",
     account_label="Dooars Granthika",
+    id_label="User ID",
     ip_address="",
 ):
     """Send login confirmation email to the authenticated account's email."""
@@ -2389,6 +2388,7 @@ def send_login_confirmation_email(
     safe_name = escape(str(greeting_name))
     safe_user = escape(str(username))
     safe_label = escape(str(account_label))
+    safe_id_label = escape(str(id_label))
     safe_ip = escape(str(ip_address)) if ip_address else ""
 
     subject = f"Login Confirmation — {account_label} | Dooars Granthika"
@@ -2403,7 +2403,7 @@ Your {account_label} account was just signed in on Dooars Granthika.
 
 Sign-In Summary
 ───────────────
-User ID      : {username}
+{id_label:<13}: {username}
 Account      : {account_label}
 Time         : {login_time}{ip_plain}
 
@@ -2417,9 +2417,9 @@ Dooars Granthika
         <p>Hello <span class="highlight">{safe_name}</span>, your account has just signed in to <strong>{safe_label}</strong>.</p>
 
         <div class="credential-box">
-            <p><strong>User ID:</strong> <span>{safe_user}</span></p>
-            <p><strong>Portal:</strong>  <span>{safe_label}</span></p>
-            <p><strong>Time:</strong>    <span>{escape(login_time)}</span></p>
+            <p><strong>{safe_id_label}:</strong> <span>{safe_user}</span></p>
+            <p><strong>Portal:</strong>          <span>{safe_label}</span></p>
+            <p><strong>Time:</strong>            <span>{escape(login_time)}</span></p>
             {ip_html}
         </div>
 

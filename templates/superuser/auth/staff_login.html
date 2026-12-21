@@ -78,7 +78,7 @@
 
       <span class="staff-badge">Company Staff Portal</span>
       <h1 class="auth-title">Staff OTP Sign In</h1>
-      <p class="auth-sub">Enter your Email ID or Staff / Employee ID to receive a 6-digit login OTP. Access depends on Superuser approval.</p>
+      <p class="auth-sub">Enter your <strong>Employee ID</strong> to receive a 6-digit login OTP on your registered email.</p>
 
       {% if messages %}
         {% for message in messages %}
@@ -116,7 +116,7 @@
         </button>
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change ID / Email</button>
+          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change Employee ID</button>
           <button type="submit" name="action" value="resend_otp" formnovalidate class="btn btn-secondary btn-sm">Resend OTP</button>
         </div>
       </form>
@@ -127,8 +127,9 @@
         {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="identifier">Email ID or Employee / User ID <span class="required">*</span></label>
-          <input type="text" id="identifier" name="identifier" class="form-control" required autofocus placeholder="e.g. EMP-1A2B3C, DG12345678, or email">
+          <label class="form-label" for="identifier">Employee ID <span class="required">*</span></label>
+          <input type="text" id="identifier" name="identifier" class="form-control" required autofocus placeholder="e.g. EMP-1A2B3C">
+          <div class="form-hint">Company staff and board members sign in strictly with their Employee ID + Email OTP.</div>
         </div>
 
         <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">

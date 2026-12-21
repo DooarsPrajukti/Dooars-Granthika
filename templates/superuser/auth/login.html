@@ -94,7 +94,7 @@
       </div>
 
       <h1 class="auth-title">Dooars-Granthika Login</h1>
-      <p class="auth-sub">Sign in using your User ID — a 6-digit OTP will be sent to your registered email.</p>
+      <p class="auth-sub">Sign in using your Employee ID — a 6-digit OTP will be sent to your registered email.</p>
 
       {% if messages %}
         {% for message in messages %}
@@ -132,7 +132,7 @@
         </button>
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change User ID</button>
+          <button type="submit" name="action" value="reset" formnovalidate class="btn btn-ghost btn-sm">← Change Employee ID</button>
           <button type="submit" name="action" value="resend_otp" formnovalidate class="btn btn-secondary btn-sm">Resend OTP</button>
         </div>
       </form>
@@ -143,8 +143,8 @@
         {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
         <div class="form-group">
-          <label class="form-label" for="username">User ID <span class="required">*</span></label>
-          <input type="text" id="username" name="username" class="form-control" required autofocus autocomplete="username" placeholder="Enter your User ID">
+          <label class="form-label" for="employee_id">Employee ID <span class="required">*</span></label>
+          <input type="text" id="employee_id" name="employee_id" class="form-control" required autofocus autocomplete="username" placeholder="e.g. EMP-1A2B3C">
         </div>
 
         <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px 16px;">

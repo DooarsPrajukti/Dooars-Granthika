@@ -6,9 +6,13 @@
 {% block content %}
 <div class="page-header">
   <div style="display:flex; align-items:center; gap:14px;">
+    {% if member.has_photo %}
+    <img src="{% url 'superuser:staff_photo' member.pk %}" alt="{{ member.full_name }}" style="width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid var(--accent); flex-shrink:0;">
+    {% else %}
     <div style="width:52px; height:52px; border-radius:50%; background:{{ member.avatar_color }}22; border:2px solid {{ member.avatar_color }}; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:800; color:{{ member.avatar_color }}; flex-shrink:0;">
       {{ member.full_name|first|upper }}
     </div>
+    {% endif %}
     <div>
       <h1 class="page-title">{{ member.full_name }}
         <span class="badge badge-{% if member.status == 'active' %}active{% elif member.status == 'inactive' %}danger{% else %}warning{% endif %}" style="margin-left:10px; vertical-align:middle;">{{ member.get_status_display }}</span>
@@ -18,7 +22,7 @@
           <span class="badge badge-neutral" style="margin-left:6px; vertical-align:middle;">Portal Access: Blocked</span>
         {% endif %}
       </h1>
-      <p class="page-subtitle">{{ member.employee_id }} · {{ member.primary_role.name }} · {{ member.email }}</p>
+      <p class="page-subtitle">Employee ID: <code>{{ member.employee_id }}</code> · {{ member.primary_role.name }} · {{ member.email }}</p>
     </div>
   </div>
   <div class="page-actions">
@@ -132,7 +136,7 @@
     <div class="card mb-2">
       <div class="card-header"><span class="card-title">Profile</span></div>
       <div class="dl-grid">
-        <div class="dl-item"><div class="dl-label">Employee ID</div><div class="dl-value mono">{{ member.employee_id }}</div></div>
+        <div class="dl-item"><div class="dl-label">Employee ID (Login)</div><div class="dl-value mono">{{ member.employee_id }}</div></div>
         <div class="dl-item"><div class="dl-label">Level</div><div class="dl-value mono">L{{ member.primary_role.level }}</div></div>
         <div class="dl-item"><div class="dl-label">Department</div><div class="dl-value">{{ member.primary_role.get_department_display }}</div></div>
         <div class="dl-item"><div class="dl-label">Phone</div><div class="dl-value mono">{{ member.phone|default:"—" }}</div></div>
@@ -142,6 +146,41 @@
       {% if member.bio %}
       <div style="padding:14px 16px; border-top:1px solid var(--border); font-size:13.5px; color:var(--text-secondary);">{{ member.bio }}</div>
       {% endif %}
+    </div>
+
+    <!-- Identity & ID Proof -->
+    <div class="card mb-2">
+      <div class="card-header">
+        <span class="card-title">Identity &amp; ID Proof</span>
+        {% if member.has_id_proof %}
+        <span class="badge badge-active">Uploaded</span>
+        {% else %}
+        <span class="badge badge-neutral">Not Uploaded</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        <div class="dl-grid" style="margin-bottom:12px;">
+          <div class="dl-item"><div class="dl-label">ID Type</div><div class="dl-value">{{ member.get_id_proof_type_display|default:"—" }}</div></div>
+          <div class="dl-item"><div class="dl-label">ID Number</div><div class="dl-value mono">{{ member.id_proof_number|default:"—" }}</div></div>
+        </div>
+        {% if member.has_id_proof %}
+          {% if member.is_id_proof_image %}
+          <div style="margin-bottom:12px; border:1px solid var(--border); border-radius:var(--radius-md); overflow:hidden; background:var(--bg-raised);">
+            <img src="{% url 'superuser:staff_id_proof' member.pk %}" alt="ID Proof" style="width:100%; max-height:200px; object-fit:contain; display:block;">
+          </div>
+          {% else %}
+          <div style="padding:10px 12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:12.5px; margin-bottom:12px;">
+            📄 <strong>{{ member.id_proof_filename|default:"ID Proof Document" }}</strong>
+          </div>
+          {% endif %}
+          <div style="display:flex; gap:8px;">
+            <a href="{% url 'superuser:staff_id_proof' member.pk %}" target="_blank" class="btn btn-secondary btn-sm">View ID Proof</a>
+            <a href="{% url 'superuser:staff_id_proof' member.pk %}?download=1" class="btn btn-ghost btn-sm">Download</a>
+          </div>
+        {% else %}
+          <div style="font-size:12.5px; color:var(--text-muted);">No ID proof uploaded yet. <a href="{% url 'superuser:staff_edit' member.pk %}">Upload via Edit</a></div>
+        {% endif %}
+      </div>
     </div>
 
     <!-- Roles -->
