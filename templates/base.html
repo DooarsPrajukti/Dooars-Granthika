@@ -49,13 +49,14 @@
         <div class="mobile-auth-buttons">
           {% if user.is_authenticated %}
             {% if user.is_superuser or user.staff_profile %}
-              <a href="{% url 'superuser:logout' %}" class="btn btn-outline">Logout</a>
+              <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Dashboard</a>
+              <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
             {% elif user.member_profile %}
               <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
-              <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
+              <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
             {% else %}
               <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
-              <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
+              <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
             {% endif %}
           {% else %}
             <a href="{% url 'accounts:signin' %}" class="btn btn-primary">Sign In</a>
@@ -68,13 +69,14 @@
       <div class="auth-buttons">
         {% if user.is_authenticated %}
           {% if user.is_superuser or user.staff_profile %}
-            <a href="{% url 'superuser:logout' %}" class="btn btn-outline">Logout</a>
+            <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Dashboard</a>
+            <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
           {% elif user.member_profile %}
             <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
-            <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
+            <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
           {% else %}
             <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
-            <a href="{% url 'accounts:signout' %}" class="btn btn-outline">Logout</a>
+            <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
           {% endif %}
         {% else %}
           <a href="{% url 'accounts:signin' %}" id="loginBtn" class="btn btn-primary">Sign In</a>

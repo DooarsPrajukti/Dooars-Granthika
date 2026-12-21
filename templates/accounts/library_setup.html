@@ -51,6 +51,7 @@
     <div class="setup-main">
       <form method="post" id="setupForm" novalidate>
         {% csrf_token %}
+        <input type="hidden" id="instituteType" value="{{ library.institute_type }}" data-is-academic="{% if library.is_academic_institution %}true{% else %}false{% endif %}" />
 
         <!-- ── Library Identity ── -->
         <div class="form-card">
@@ -88,7 +89,7 @@
               <div class="input-row">
                 <div class="input-icon-wrap"><i class="fas fa-globe"></i></div>
                 <select id="timezone" name="timezone" required>
-                  <option value="" disabled selected>Select time zone…</option>
+                  <option value="" disabled>Select time zone…</option>
                   <optgroup label="Asia">
                     <option value="Asia/Kolkata" selected>Asia/Kolkata — IST (UTC+5:30)</option>
                     <option value="Asia/Dhaka">Asia/Dhaka — BST (UTC+6:00)</option>

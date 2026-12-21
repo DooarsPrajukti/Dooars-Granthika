@@ -129,15 +129,6 @@ document.querySelectorAll('#filter-form select, #filter-form input').forEach(el 
   el.addEventListener('change', () => el.closest('form').submit());
   el.addEventListener('keyup', e => { if (e.key === 'Enter') el.closest('form').submit(); });
 });
-function exportTable(id, filename) {
-  const rows = document.querySelectorAll('#' + id + ' tr');
-  const csv  = Array.from(rows).map(r =>
-    Array.from(r.querySelectorAll('th,td')).slice(0,-1).map(c=>`"${c.textContent.trim()}"`).join(',')
-  ).join('\n');
-  Object.assign(document.createElement('a'), {
-    href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})),
-    download: filename
-  }).click();
-}
+function exportTable(id, filename) { return window.safeExportTable(id, filename); }
 </script>
 {% endblock %}

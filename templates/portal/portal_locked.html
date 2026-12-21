@@ -5,10 +5,14 @@
 <div class="card" style="max-width:640px;">
   <div class="card-title">Portal Access Not Enabled</div>
   <p style="color:#475569; line-height:1.65; margin-bottom:16px;">
-    {% if expected_role in 'student,teacher' and not caps.is_institution %}
+    {% if expected_role == 'student' or expected_role == 'teacher' %}{% if not caps.is_institution %}
       Student and Teacher portals (including classrooms and study materials) are available exclusively for
       <strong>Institutional Libraries</strong>, not Rural or Urban libraries.
-    {% elif expected_role == 'general' and caps.is_institution %}
+    {% else %}
+      Your library's current subscription plan
+      {% if caps.plan %}(<strong>{{ caps.plan.name }}</strong>){% endif %}
+      does not include access to this section. Please ask your library administrator or platform superuser to enable or upgrade the subscription plan.
+    {% endif %}{% elif expected_role == 'general' and caps.is_institution %}
       General Member portal applies to <strong>Rural &amp; Urban public libraries</strong>. Institutional users sign in through the Student or Teacher portal.
     {% else %}
       Your library's current subscription plan
@@ -16,6 +20,9 @@
       does not include access to this section. Please ask your library administrator or platform superuser to enable or upgrade the subscription plan.
     {% endif %}
   </p>
-  <a href="{% url 'portal:portal_logout' %}" class="btn btn-primary">Return to Login</a>
+  <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Return to Login</button>
+  </form>
 </div>
 {% endblock %}

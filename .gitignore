@@ -1,1 +1,16 @@
-node_modules
+node_modules/
+.env
+.env.*
+!.env.example
+db.sqlite3
+db.sqlite3-*
+.dg_secret_key
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+staticfiles/
+*.log
+.DS_Store
+Thumbs.db

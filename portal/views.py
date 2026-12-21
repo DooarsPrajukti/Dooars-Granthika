@@ -13,11 +13,14 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q, Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from accounts.models import Library
@@ -29,7 +32,11 @@ from core.otp_service import (
     verify_otp,
     mask_email,
     resolve_portal_member,
+    check_otp_send_rate_limit,
+    check_otp_verify_rate_limit,
+    seconds_until_resend,
 )
+from core.security import get_client_ip, is_safe_redirect_url, sanitize_filename
 from members.models import Member
 from subscriptions.features import (
     PUBLIC_LIBRARY_TYPES,
@@ -94,7 +101,7 @@ def _portal_required(expected_role: str):
 
             member, library = _resolve_member_and_library(request.user)
             if member is None or library is None:
-                if request.user.is_superuser or request.user.is_staff:
+                if request.user.is_superuser or request.user.is_staff or hasattr(request.user, "staff_profile"):
                     return redirect("superuser:dashboard")
                 if hasattr(request.user, "library"):
                     return redirect("accounts:admin_dashboard")
@@ -138,29 +145,30 @@ def portal_home(request):
         member, _ = _resolve_member_and_library(request.user)
         if member:
             return redirect(get_portal_home_url_name(member.role))
-        if request.user.is_superuser or request.user.is_staff:
+        if request.user.is_superuser or request.user.is_staff or hasattr(request.user, "staff_profile"):
             return redirect("superuser:dashboard")
         if hasattr(request.user, "library"):
             return redirect("accounts:admin_dashboard")
     return render(request, "portal/portal_select.html")
 
 
+@never_cache
 def _handle_role_login(request, expected_role: str):
-    """Shared passwordless Email-OTP login logic for Student, Teacher, and Member portals."""
+    """Shared passwordless Email-OTP login logic for Student, Teacher, and Member portals (User ID or Email ID)."""
     role_meta = {
         "student": {
             "title": "Student Portal",
-            "subtitle": "Institution Students — Sign in with your User ID & Email OTP",
+            "subtitle": "Institution Students — Sign in with your User ID or Email ID & Email OTP",
             "badge": "Institution Student",
         },
         "teacher": {
             "title": "Teacher Portal",
-            "subtitle": "Institution Faculty — Sign in with your User ID & Email OTP",
+            "subtitle": "Institution Faculty — Sign in with your User ID or Email ID & Email OTP",
             "badge": "Institution Teacher",
         },
         "general": {
             "title": "Member Portal",
-            "subtitle": "Rural & Urban Libraries — Sign in with your User ID & Email OTP",
+            "subtitle": "Rural & Urban Libraries — Sign in with your User ID or Email ID & Email OTP",
             "badge": "Library Member",
         },
     }[expected_role]
@@ -169,7 +177,7 @@ def _handle_role_login(request, expected_role: str):
         member, _ = _resolve_member_and_library(request.user)
         if member:
             return redirect(get_portal_home_url_name(member.role))
-        if request.user.is_superuser or request.user.is_staff:
+        if request.user.is_superuser or request.user.is_staff or hasattr(request.user, "staff_profile"):
             return redirect("superuser:dashboard")
         if hasattr(request.user, "library"):
             return redirect("accounts:admin_dashboard")
@@ -179,6 +187,7 @@ def _handle_role_login(request, expected_role: str):
 
     if request.method == "POST":
         action = request.POST.get("action", "send_otp")
+        client_ip = get_client_ip(request)
 
         if action == "reset":
             request.session.pop(session_key, None)
@@ -188,8 +197,35 @@ def _handle_role_login(request, expected_role: str):
             member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
             if not member or member.status != "active" or not pending.get("email"):
                 request.session.pop(session_key, None)
-                messages.error(request, "Session expired. Please enter your User ID again.")
+                messages.error(request, "Session expired. Please enter your User ID or Email ID again.")
                 return redirect(get_portal_login_path(expected_role))
+
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["otp_identifier"],
+            )
+            if wait > 0:
+                messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
+                return render(
+                    request,
+                    "portal/portal_login.html",
+                    {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+                )
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_PORTAL,
+                identifier=pending["otp_identifier"],
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(
+                    request,
+                    "portal/portal_login.html",
+                    {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+                )
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_PORTAL,
                 purpose=OTPVerification.PURPOSE_LOGIN,
@@ -198,6 +234,17 @@ def _handle_role_login(request, expected_role: str):
                 user=member.user,
                 context_label=role_meta["title"],
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
+                )
+                return render(
+                    request,
+                    "portal/portal_login.html",
+                    {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+                )
+
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
@@ -209,8 +256,17 @@ def _handle_role_login(request, expected_role: str):
 
         if action == "verify_otp":
             if not pending:
-                messages.error(request, "Please enter your User ID first.")
+                messages.error(request, "Please enter your User ID or Email ID first.")
                 return redirect(get_portal_login_path(expected_role))
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(
+                    request,
+                    "portal/portal_login.html",
+                    {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+                )
 
             otp_code = request.POST.get("otp_code", "").strip()
             remember = request.POST.get("remember_me")
@@ -253,15 +309,28 @@ def _handle_role_login(request, expected_role: str):
                     username=user.username,
                     display_name=member.full_name,
                     account_label=role_meta["title"],
-                    ip_address=request.META.get("REMOTE_ADDR", ""),
+                    ip_address=client_ip,
                 )
             except Exception:
                 pass
             messages.success(request, f"Welcome back, {member.full_name}!")
             return redirect(get_portal_home_url_name(member.role))
 
-        # Step 1: Resolve Email ID or Institutional ID and send OTP
+        # Step 1: Resolve User ID or Email ID and send OTP
         identifier = (request.POST.get("username") or "").strip()
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_PORTAL,
+            identifier=f"{expected_role}:{identifier}",
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(
+                request,
+                "portal/portal_login.html",
+                {"expected_role": expected_role, "role_meta": role_meta, "pending": pending},
+            )
+
         member, lookup_err = resolve_portal_member(identifier, expected_role)
         if member is None:
             messages.error(request, lookup_err)
@@ -287,16 +356,22 @@ def _handle_role_login(request, expected_role: str):
                     user=member.user,
                     context_label=role_meta["title"],
                 )
-                pending = {
-                    "member_id": member.pk,
-                    "email": recipient_email.lower(),
-                    "otp_identifier": otp_identifier,
-                    "display_identifier": identifier,
-                    "masked_email": mask_email(recipient_email),
-                    "otp_id": otp_rec.pk,
-                }
-                request.session[session_key] = pending
-                messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
+                if otp_rec is None:
+                    messages.error(
+                        request,
+                        "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
+                    )
+                else:
+                    pending = {
+                        "member_id": member.pk,
+                        "email": recipient_email.lower(),
+                        "otp_identifier": otp_identifier,
+                        "display_identifier": identifier,
+                        "masked_email": mask_email(recipient_email),
+                        "otp_id": otp_rec.pk,
+                    }
+                    request.session[session_key] = pending
+                    messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
 
     return render(
         request,
@@ -321,6 +396,7 @@ def member_login(request):
     return _handle_role_login(request, "general")
 
 
+@require_POST
 def portal_logout(request):
     member, _ = _resolve_member_and_library(request.user) if request.user.is_authenticated else (None, None)
     target = get_portal_login_path(member.role) if member else reverse("portal:portal_home")
@@ -342,16 +418,20 @@ def portal_change_password(request):
 
         if not request.user.check_password(current_pw):
             messages.error(request, "Current password is incorrect.")
-        elif len(new_pw) < 8:
-            messages.error(request, "New password must be at least 8 characters.")
         elif new_pw != confirm_pw:
             messages.error(request, "New passwords do not match.")
         else:
-            request.user.set_password(new_pw)
-            request.user.save()
-            update_session_auth_hash(request, request.user)
-            messages.success(request, "Password updated successfully.")
-            return redirect(get_portal_home_url_name(member.role))
+            try:
+                validate_password(new_pw, user=request.user)
+            except DjangoValidationError as exc:
+                for err in exc.messages:
+                    messages.error(request, err)
+            else:
+                request.user.set_password(new_pw)
+                request.user.save()
+                update_session_auth_hash(request, request.user)
+                messages.success(request, "Password updated successfully.")
+                return redirect(get_portal_home_url_name(member.role))
 
     return render(
         request,
@@ -370,7 +450,9 @@ def mark_notification_read(request, pk):
     if not notif.is_read:
         notif.is_read = True
         notif.save(update_fields=["is_read"])
-    next_url = request.POST.get("next") or notif.link_url or reverse(get_portal_home_url_name(member.role))
+    fallback = reverse(get_portal_home_url_name(member.role))
+    candidate = request.POST.get("next") or notif.link_url or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
     return redirect(next_url)
 
 
@@ -382,7 +464,10 @@ def mark_all_notifications_read(request):
         return redirect("portal:portal_home")
     PortalNotification.objects.filter(member=member, library=library, is_read=False).update(is_read=True)
     messages.success(request, "All notifications marked as read.")
-    return redirect(request.POST.get("next") or reverse(get_portal_home_url_name(member.role)))
+    fallback = reverse(get_portal_home_url_name(member.role))
+    candidate = request.POST.get("next") or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
+    return redirect(next_url)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -899,13 +984,14 @@ def download_study_material(request, pk):
         raise Http404("Access denied")
 
     if not mat.has_file:
-        if mat.external_url:
+        if mat.external_url and mat.external_url.lower().startswith(("http://", "https://")):
             return redirect(mat.external_url)
         raise Http404("No file attached")
 
-    resp = HttpResponse(bytes(mat.file_data), content_type=mat.file_mime_type or "application/octet-stream")
-    safe_name = (mat.file_name or f"material_{mat.pk}").replace('"', "")
+    resp = HttpResponse(bytes(mat.file_data), content_type="application/octet-stream")
+    safe_name = sanitize_filename(mat.file_name or f"material_{mat.pk}", default=f"material_{mat.pk}")
     resp["Content-Disposition"] = f'attachment; filename="{safe_name}"'
+    resp["X-Content-Type-Options"] = "nosniff"
     return resp
 
 

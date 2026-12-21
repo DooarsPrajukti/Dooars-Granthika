@@ -1,12 +1,12 @@
 import threading
 import logging
-import socket
 import traceback
 from email.utils import formataddr, parseaddr
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail, EmailMultiAlternatives
 from django.core.validators import validate_email as django_validate_email
+from django.utils.html import escape as _html_escape
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_encode
@@ -21,13 +21,14 @@ logger = logging.getLogger(__name__)
 # Shared HTML Email Base
 # ==============================
 def build_html_email(title, body_content):
+    safe_title = _html_escape(str(title or "Dooars Granthika"))
     return f"""
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>{title}</title>
+    <title>{safe_title}</title>
     <style>
         /* ── Reset & Base ── */
         *, *::before, *::after {{
@@ -394,8 +395,9 @@ _BLOCKED_SMTP_DOMAINS = {"example.com", "example.org", "example.net", "test.com"
 
 def is_deliverable_recipient(recipient):
     """
-    Validate email syntax and, for live SMTP backends, verify the recipient domain
-    exists via DNS so wrong/fake addresses fail early instead of hurting sender reputation.
+    Validate email syntax and block obvious dummy/reserved domains when using
+    live SMTP backends. Does NOT do fragile A/AAAA DNS lookups (MX-only
+    domains and transient resolver failures caused false rejections).
     """
     clean = (recipient or "").strip()
     if not clean:
@@ -409,10 +411,6 @@ def is_deliverable_recipient(recipient):
     if "smtp" in backend:
         domain = clean.rsplit("@", 1)[-1].lower()
         if domain in _BLOCKED_SMTP_DOMAINS or domain.endswith((".invalid", ".local", ".localhost", ".test")):
-            return False
-        try:
-            socket.getaddrinfo(domain, None)
-        except socket.gaierror:
             return False
     return True
 
@@ -437,22 +435,21 @@ def _get_formatted_sender():
 # Basic Email Sender Function
 # ==============================
 def _send_email_task(subject, plain_message, html_message, recipient):
-    """Internal: runs in a background thread — never blocks the request."""
+    """Internal: send a multipart email and return True on success, False on failure."""
 
     if not is_deliverable_recipient(recipient):
         logger.warning("Skipping email send — invalid or undeliverable recipient: %s", recipient)
-        return
+        return False
 
     from_header, reply_addr = _get_formatted_sender()
 
-    # ── Debug: log config before attempting send ──────────────────────────
-    logger.info("=== EMAIL DEBUG ===")
+    logger.info("=== EMAIL SEND ===")
     logger.info("EMAIL_BACKEND     : %s", getattr(settings, "EMAIL_BACKEND", "NOT SET"))
     logger.info("EMAIL_HOST        : %s", getattr(settings, "EMAIL_HOST", "NOT SET"))
     logger.info("FROM              : %s", from_header)
     logger.info("TO                : %s", recipient)
     logger.info("SUBJECT           : %s", subject)
-    logger.info("===================")
+    logger.info("==================")
 
     try:
         email = EmailMultiAlternatives(
@@ -468,15 +465,28 @@ def _send_email_task(subject, plain_message, html_message, recipient):
         )
         if html_message:
             email.attach_alternative(html_message, "text/html")
-        email.send(fail_silently=False)
-        logger.info("✅ Email sent successfully to %s", recipient)
+        sent_count = email.send(fail_silently=False)
+        if not sent_count:
+            logger.error("Email backend returned 0 messages sent to %s", recipient)
+            return False
+        logger.info("Email sent successfully to %s", recipient)
+        return True
     except Exception as e:
-        logger.error("❌ Email sending failed to %s | Error: %s", recipient, e)
+        logger.error("Email sending failed to %s | Error: %s", recipient, e)
         logger.error(traceback.format_exc())
+        return False
+
+
+def send_basic_email_sync(subject, plain_message, html_message, recipient):
+    """Send an email synchronously and return the real delivery result (used for OTPs)."""
+    if not is_deliverable_recipient(recipient):
+        logger.warning("send_basic_email_sync() rejected invalid/undeliverable recipient=%s", recipient)
+        return False
+    return _send_email_task(subject, plain_message, html_message, recipient)
 
 
 def send_basic_email(subject, plain_message, html_message, recipient):
-    """Validate recipient and dispatch email in a background thread."""
+    """Validate recipient and dispatch non-critical email in a background thread."""
     if not is_deliverable_recipient(recipient):
         logger.warning("send_basic_email() rejected invalid/undeliverable recipient=%s", recipient)
         return False
@@ -503,25 +513,28 @@ Your library account has been created successfully.{code_line}
 Login User ID: {Username}
 Registered Email: {email}
 
-Sign in anytime using your Email ID, Library Code, or User ID with Email OTP verification (no password needed).
+Sign in anytime using your User ID or Registered Email ID with Email OTP verification (no password needed).
 """
 
+    safe_code = _html_escape(str(library_code))
+    safe_user = _html_escape(str(Username))
+    safe_email = _html_escape(str(email))
     code_html = (
-        f'<p><strong>Institutional / Library Code:</strong> <span>{library_code}</span></p>'
+        f'<p><strong>Institutional / Library Code:</strong> <span>{safe_code}</span></p>'
         if library_code else ""
     )
     body_content = f"""
         <p class="greeting">Welcome aboard! 🎉</p>
-        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Use any of the identifiers below with Email OTP to sign in:</p>
+        <p>Your account at <span class="highlight">Dooars Granthika</span> has been created successfully. Use your User ID or Email ID below with Email OTP to sign in:</p>
 
         <div class="credential-box">
             {code_html}
-            <p><strong>Login User ID:</strong> <span>{Username}</span></p>
-            <p><strong>Registered Email:</strong> <span>{email}</span></p>
+            <p><strong>Login User ID:</strong> <span>{safe_user}</span></p>
+            <p><strong>Registered Email:</strong> <span>{safe_email}</span></p>
         </div>
 
         <div class="success-box">
-            🔐 <strong>Passwordless OTP Login:</strong> Simply enter your Email ID or Institutional ID on the login page to receive a 6-digit verification OTP.
+            🔐 <strong>Passwordless OTP Login:</strong> Simply enter your User ID or Registered Email ID on the login page to receive a 6-digit verification OTP.
         </div>
 
         <hr class="divider"/>
@@ -539,6 +552,7 @@ Sign in anytime using your Email ID, Library Code, or User ID with Email OTP ver
 # ==============================
 def send_welcome_email(user):
     subject = "Welcome to Dooars Granthika"
+    safe_user = _html_escape(str(user.username))
 
     plain_message = f"""
 Hello {user.username},
@@ -548,7 +562,7 @@ Happy Reading!
 """
 
     body_content = f"""
-        <p class="greeting">Hello, {user.username}! 👋</p>
+        <p class="greeting">Hello, {safe_user}! 👋</p>
         <p>Welcome to the <span class="highlight">Dooars Granthika Library System</span>. We're thrilled to have you as a member!</p>
 
         <div class="success-box">
@@ -573,6 +587,9 @@ Happy Reading!
 # ==============================
 def send_password_reset_email(user, new_password, lib_name, username):
     subject = "Your New Password - Dooars Granthika"
+    safe_lib = _html_escape(str(lib_name))
+    safe_user = _html_escape(str(username))
+    safe_pw = _html_escape(str(new_password))
 
     plain_message = f"""
 Hello {lib_name},
@@ -589,11 +606,11 @@ If you did not request this, please contact support.
 
     body_content = f"""
         <p class="greeting">Password Reset</p>
-        <p>Hello <span class="highlight">{lib_name}</span>, your password has been reset successfully. Use the temporary password below to log in:</p>
+        <p>Hello <span class="highlight">{safe_lib}</span>, your password has been reset successfully. Use the temporary password below to log in:</p>
 
         <div class="credential-box">
-            <p><strong>Username:</strong> <span>{username}</span></p>
-            <p><strong>New Password:</strong> <span>{new_password}</span></p>
+            <p><strong>Username:</strong> <span>{safe_user}</span></p>
+            <p><strong>New Password:</strong> <span>{safe_pw}</span></p>
         </div>
 
         <div class="warning-box">
@@ -668,18 +685,22 @@ Happy Reading!
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_role = _html_escape(str(member.get_role_display()))
+    safe_phone = _html_escape(str(member.phone)) if getattr(member, 'phone', None) else ''
     phone_row = (
-        f'<p><strong>Phone:</strong> <span>{member.phone}</span></p>'
-        if getattr(member, 'phone', None) else ''
+        f'<p><strong>Phone:</strong> <span>{safe_phone}</span></p>'
+        if safe_phone else ''
     )
 
     body_content = f"""
         <p class="greeting">Membership Confirmed! 🎊</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, congratulations! Your membership at <span class="highlight">Dooars Granthika Library</span> has been officially confirmed.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, congratulations! Your membership at <span class="highlight">Dooars Granthika Library</span> has been officially confirmed.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member.full_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_full}</span></p>
             <p><strong>Registered On:</strong> <span>{member.created_at.strftime('%d %b %Y') if member.created_at else 'N/A'}</span></p>
             {phone_row}
         </div>
@@ -691,7 +712,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Member ID</div>
-                <div class="info-value">{member.member_id}</div>
+                <div class="info-value">{safe_mid}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Status</div>
@@ -699,7 +720,7 @@ Dooars Granthika
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Role</div>
-                <div class="info-value" style="font-size:13px;">{member.get_role_display()}</div>
+                <div class="info-value" style="font-size:13px;">{safe_role}</div>
             </div>
         </div>
 
@@ -733,18 +754,22 @@ Happy Reading!
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_role = _html_escape(str(member.get_role_display()))
+    safe_phone = _html_escape(str(member.phone)) if getattr(member, 'phone', None) else ''
     phone_row = (
-        f'<p><strong>Phone:</strong> <span>{member.phone}</span></p>'
-        if getattr(member, 'phone', None) else ''
+        f'<p><strong>Phone:</strong> <span>{safe_phone}</span></p>'
+        if safe_phone else ''
     )
 
     body_content = f"""
         <p class="greeting">Welcome Back! 🎉</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, your membership at <span class="highlight">Dooars Granthika Library</span> has been successfully reactivated.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, your membership at <span class="highlight">Dooars Granthika Library</span> has been successfully reactivated.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member.full_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_full}</span></p>
             {phone_row}
         </div>
 
@@ -755,7 +780,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Member ID</div>
-                <div class="info-value">{member.member_id}</div>
+                <div class="info-value">{safe_mid}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Status</div>
@@ -763,7 +788,7 @@ Dooars Granthika
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Role</div>
-                <div class="info-value" style="font-size:13px;">{member.get_role_display()}</div>
+                <div class="info-value" style="font-size:13px;">{safe_role}</div>
             </div>
         </div>
 
@@ -809,16 +834,20 @@ certificate from the library if required.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_dept = _html_escape(str(dept_name))
+    safe_cleared = _html_escape(str(cleared_by_name))
     body_content = f"""
         <p class="greeting">Clearance Confirmed! ✅</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, we are pleased to confirm that your library clearance at <span class="highlight">Dooars Granthika</span> has been completed successfully.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, we are pleased to confirm that your library clearance at <span class="highlight">Dooars Granthika</span> has been completed successfully.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member.full_name}</span></p>
-            <p><strong>Department:</strong> <span>{dept_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_full}</span></p>
+            <p><strong>Department:</strong> <span>{safe_dept}</span></p>
             <p><strong>Clearance Date:</strong> <span>{clearance_date_str}</span></p>
-            <p><strong>Cleared By:</strong> <span>{cleared_by_name}</span></p>
+            <p><strong>Cleared By:</strong> <span>{safe_cleared}</span></p>
         </div>
 
         <div class="success-box">
@@ -893,30 +922,32 @@ Dooars Granthika
 """
 
     # Build HTML table rows for each overdue transaction
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
     book_rows = ""
     for t in overdue_list:
         due_date = t.due_date
         if hasattr(due_date, 'date'):
             days_overdue = (timezone.now().date() - due_date.date()).days
         else:
-            days_overdue = 0
+            days_overdue = (timezone.now().date() - due_date).days if due_date else 0
 
         book_rows += f"""
             <tr>
-                <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#2c3e50;">{t.book.title}</td>
+                <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#2c3e50;">{_html_escape(str(t.book.title))}</td>
                 <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#666; text-align:center;">{t.issue_date.strftime('%d %b %Y')}</td>
                 <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#e53e3e; text-align:center; font-weight:600;">{t.due_date.strftime('%d %b %Y')}</td>
-                <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#e53e3e; text-align:center;">{days_overdue}d</td>
+                <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; color:#e53e3e; text-align:center;">{max(0, days_overdue)}d</td>
                 <td style="padding:10px 14px; border-bottom:1px solid #e8edf2; font-size:14px; font-weight:700; color:#742a2a; text-align:right;">₹{t.fine_amount or 0}</td>
             </tr>
         """
 
     body_content = f"""
         <p class="greeting">Overdue Notice ⚠️</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, this is a friendly reminder that you have overdue books at <span class="highlight">Dooars Granthika Library</span>. Please return them as soon as possible to avoid further fines.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, this is a friendly reminder that you have overdue books at <span class="highlight">Dooars Granthika Library</span>. Please return them as soon as possible to avoid further fines.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
             <p><strong>Overdue Books:</strong> <span>{book_count} book(s)</span></p>
             <p><strong>Total Fine:</strong> <span>₹{total_fine:.2f}</span></p>
         </div>
@@ -993,13 +1024,15 @@ done in error, please contact our library team immediately.
 Thank you for being a member of Dooars Granthika.
 """
 
+    safe_name = _html_escape(str(member_name))
+    safe_mid = _html_escape(str(member_id))
     body_content = f"""
         <p class="greeting">Membership Closed</p>
-        <p>Hello <span class="highlight">{member_name}</span>, we are writing to inform you that your membership at <span class="highlight">Dooars Granthika Library</span> has been closed.</p>
+        <p>Hello <span class="highlight">{safe_name}</span>, we are writing to inform you that your membership at <span class="highlight">Dooars Granthika Library</span> has been closed.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_name}</span></p>
             <p><strong>Status:</strong> <span>Closed</span></p>
         </div>
 
@@ -1062,14 +1095,18 @@ Happy Reading!
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_title = _html_escape(str(transaction.book.title))
+    safe_copy = _html_escape(str(copy_id_str))
     body_content = f"""
         <p class="greeting">Book Issued! 📖</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, a book has been successfully issued to you from <span class="highlight">Dooars Granthika Library</span>.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, a book has been successfully issued to you from <span class="highlight">Dooars Granthika Library</span>.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book Title:</strong> <span>{transaction.book.title}</span></p>
-            <p><strong>Copy ID:</strong> <span>{copy_id_str}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book Title:</strong> <span>{safe_title}</span></p>
+            <p><strong>Copy ID:</strong> <span>{safe_copy}</span></p>
             <p><strong>Issue Date:</strong> <span>{issue_date_str}</span></p>
             <p><strong>Due Date:</strong> <span>{due_date_str}</span></p>
         </div>
@@ -1085,12 +1122,12 @@ Dooars Granthika
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Fine / Day</div>
-                <div class="info-value" style="font-size:13px;">₹{fine_rate}</div>
+                <div class="info-value" style="font-size:13px;">₹{_html_escape(str(fine_rate))}</div>
             </div>
         </div>
 
         <div class="warning-box">
-            📅 <strong>Return Reminder:</strong> Please return <strong>{transaction.book.title}</strong> on or before <strong>{due_date_str}</strong> to avoid late fines of ₹{fine_rate} per day.
+            📅 <strong>Return Reminder:</strong> Please return <strong>{safe_title}</strong> on or before <strong>{due_date_str}</strong> to avoid late fines of ₹{_html_escape(str(fine_rate))} per day.
         </div>
 
         <hr class="divider"/>
@@ -1163,13 +1200,16 @@ Thank you for returning the book.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_title = _html_escape(str(transaction.book.title))
     body_content = f"""
         <p class="greeting">Book Returned! ✅</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, your book has been successfully returned to <span class="highlight">Dooars Granthika Library</span>. Thank you!</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, your book has been successfully returned to <span class="highlight">Dooars Granthika Library</span>. Thank you!</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book Title:</strong> <span>{transaction.book.title}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book Title:</strong> <span>{safe_title}</span></p>
             <p><strong>Issue Date:</strong> <span>{issue_date_str}</span></p>
             <p><strong>Due Date:</strong> <span>{due_date_str}</span></p>
             <p><strong>Returned On:</strong> <span>{return_date_str}</span></p>
@@ -1227,8 +1267,13 @@ def send_fine_payment_confirmation_email(member, fine, payment_reference=None):
     except Exception:
         pass
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_book = _html_escape(str(book_title))
+    safe_type = _html_escape(str(fine_type_display))
+    safe_ref = _html_escape(str(payment_reference)) if payment_reference else ''
     ref_row = (
-        f'<p><strong>Receipt Ref:</strong> <span>{payment_reference}</span></p>'
+        f'<p><strong>Receipt Ref:</strong> <span>{safe_ref}</span></p>'
         if payment_reference else ''
     )
     ref_plain = f"Receipt Ref : {payment_reference}\n" if payment_reference else ""
@@ -1251,12 +1296,12 @@ Dooars Granthika
 
     body_content = f"""
         <p class="greeting">Payment Confirmed! 💳</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, your fine payment at <span class="highlight">Dooars Granthika Library</span> has been successfully processed.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, your fine payment at <span class="highlight">Dooars Granthika Library</span> has been successfully processed.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book:</strong> <span>{book_title}</span></p>
-            <p><strong>Fine Type:</strong> <span>{fine_type_display}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book:</strong> <span>{safe_book}</span></p>
+            <p><strong>Fine Type:</strong> <span>{safe_type}</span></p>
             <p><strong>Amount Paid:</strong> <span>₹{fine.amount}</span></p>
             <p><strong>Paid On:</strong> <span>{paid_on_str}</span></p>
             {ref_row}
@@ -1269,7 +1314,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Fine Type</div>
-                <div class="info-value" style="font-size:13px;">{fine_type_display}</div>
+                <div class="info-value" style="font-size:13px;">{safe_type}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Amount Paid</div>
@@ -1348,13 +1393,15 @@ it expires to avoid any interruption to your borrowing privileges.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
     body_content = f"""
         <p class="greeting">Renewal Reminder 🔔</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, this is a friendly reminder that your membership at <span class="highlight">Dooars Granthika Library</span> is approaching its expiry date.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, this is a friendly reminder that your membership at <span class="highlight">Dooars Granthika Library</span> is approaching its expiry date.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member.full_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_full}</span></p>
             <p><strong>Expiry Date:</strong> <span>{expiry_date_str}</span></p>
             <p><strong>Days Remaining:</strong> <span style="color:{urgency_colour}; font-weight:700;">{days_remaining} day(s)</span></p>
         </div>
@@ -1364,7 +1411,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Member ID</div>
-                <div class="info-value">{member.member_id}</div>
+                <div class="info-value">{safe_mid}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Expires On</div>
@@ -1439,13 +1486,16 @@ Please return the book on or before the new due date to avoid further fines.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_title = _html_escape(str(transaction.book.title))
     body_content = f"""
         <p class="greeting">Loan Renewed! 🔄</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, your book loan at <span class="highlight">Dooars Granthika Library</span> has been successfully renewed.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, your book loan at <span class="highlight">Dooars Granthika Library</span> has been successfully renewed.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book Title:</strong> <span>{transaction.book.title}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book Title:</strong> <span>{safe_title}</span></p>
             <p><strong>New Due Date:</strong> <span>{new_due_date_str}</span></p>
             <p><strong>Renewal Count:</strong> <span>{transaction.renewal_count}</span></p>
         </div>
@@ -1470,7 +1520,7 @@ Dooars Granthika
         {fine_block}
 
         <div class="warning-box">
-            📅 <strong>New Return Deadline:</strong> Please return <strong>{transaction.book.title}</strong>
+            📅 <strong>New Return Deadline:</strong> Please return <strong>{safe_title}</strong>
             on or before <strong>{new_due_date_str}</strong> to avoid further late fines.
         </div>
 
@@ -1486,14 +1536,16 @@ Dooars Granthika
 # ==============================
 # 1️⃣4️⃣ Book Lost Notification Email  ← NEW
 # ==============================
-def send_book_lost_email(member, transaction):
+def send_book_lost_email(member, transaction, penalty_amount=None):
     """
     Notify a member that their borrowed book has been marked as lost
     (either manually via mark_lost or automatically by the overdue daemon).
 
     Args:
-        member      – Member model instance
-        transaction – Transaction instance (.book.title, .lost_date, .fine_amount).
+        member         – Member model instance
+        transaction    – Transaction instance (.book.title, .lost_date, .fine_amount).
+        penalty_amount – Explicit Decimal/float penalty amount (preferred over transaction.fine_amount,
+                         which returns 0 once status is set to STATUS_LOST).
     """
     subject = "Book Marked as Lost — Dooars Granthika"
 
@@ -1501,7 +1553,11 @@ def send_book_lost_email(member, transaction):
         transaction.lost_date.strftime('%d %b %Y')
         if getattr(transaction, 'lost_date', None) else 'N/A'
     )
-    fine_amount = getattr(transaction, 'fine_amount', None) or 0
+    fine_amount = penalty_amount if penalty_amount is not None else (getattr(transaction, 'fine_amount', None) or 0)
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_title = _html_escape(str(transaction.book.title))
+    safe_title_short = _html_escape(str(transaction.book.title[:20]) + ('…' if len(transaction.book.title) > 20 else ''))
 
     plain_message = f"""
 Hello {member.full_name},
@@ -1520,11 +1576,11 @@ Dooars Granthika
 
     body_content = f"""
         <p class="greeting">Book Marked as Lost 📕</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, the following book on your account has been marked as <strong>Lost</strong> at <span class="highlight">Dooars Granthika Library</span>.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, the following book on your account has been marked as <strong>Lost</strong> at <span class="highlight">Dooars Granthika Library</span>.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book Title:</strong> <span>{transaction.book.title}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book Title:</strong> <span>{safe_title}</span></p>
             <p><strong>Marked Lost On:</strong> <span>{lost_date_str}</span></p>
             <p><strong>Fine / Penalty:</strong> <span>₹{fine_amount}</span></p>
         </div>
@@ -1537,7 +1593,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Book</div>
-                <div class="info-value" style="font-size:12px;">{transaction.book.title[:20]}{'…' if len(transaction.book.title) > 20 else ''}</div>
+                <div class="info-value" style="font-size:12px;">{safe_title_short}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Lost On</div>
@@ -1585,13 +1641,15 @@ Please visit the library as soon as possible.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
     body_content = f"""
         <p class="greeting">Account Blocked 🚫</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, your library account at <span class="highlight">Dooars Granthika</span> has been <strong>blocked</strong>.</p>
+        <p>Hello <span class="highlight">{safe_full}</span>, your library account at <span class="highlight">Dooars Granthika</span> has been <strong>blocked</strong>.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Full Name:</strong> <span>{member.full_name}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Full Name:</strong> <span>{safe_full}</span></p>
             <p><strong>Status:</strong> <span style="color:#e53e3e;">Blocked</span></p>
             <p><strong>Reason:</strong> <span>Overdue book(s) not returned</span></p>
         </div>
@@ -1604,7 +1662,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Member ID</div>
-                <div class="info-value">{member.member_id}</div>
+                <div class="info-value">{safe_mid}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Status</div>
@@ -1671,15 +1729,19 @@ Thank you for clearing your dues.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_book = _html_escape(str(book_title))
+    safe_type = _html_escape(str(fine_type_display))
     body_content = f"""
         <p class="greeting">Fine Receipt ✅</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, we confirm that your fine payment at
+        <p>Hello <span class="highlight">{safe_full}</span>, we confirm that your fine payment at
         <span class="highlight">Dooars Granthika Library</span> has been received and your account updated.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book:</strong> <span>{book_title}</span></p>
-            <p><strong>Fine Type:</strong> <span>{fine_type_display}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book:</strong> <span>{safe_book}</span></p>
+            <p><strong>Fine Type:</strong> <span>{safe_type}</span></p>
             <p><strong>Amount Paid:</strong> <span>₹{fine.amount}</span></p>
             <p><strong>Paid On:</strong> <span>{paid_on_str}</span></p>
         </div>
@@ -1692,7 +1754,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Fine Type</div>
-                <div class="info-value" style="font-size:12px;">{fine_type_display}</div>
+                <div class="info-value" style="font-size:12px;">{safe_type}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Amount</div>
@@ -1759,15 +1821,19 @@ Please visit the library to clear this fine at your earliest convenience.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_book = _html_escape(str(book_title))
+    safe_type = _html_escape(str(fine_type_display))
     body_content = f"""
         <p class="greeting">Fine Applied ⚠️</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, a new fine has been applied to your account
+        <p>Hello <span class="highlight">{safe_full}</span>, a new fine has been applied to your account
         at <span class="highlight">Dooars Granthika Library</span>.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book:</strong> <span>{book_title}</span></p>
-            <p><strong>Fine Type:</strong> <span>{fine_type_display}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book:</strong> <span>{safe_book}</span></p>
+            <p><strong>Fine Type:</strong> <span>{safe_type}</span></p>
             <p><strong>Amount Due:</strong> <span>₹{fine.amount}</span></p>
             <p><strong>Applied On:</strong> <span>{created_on_str}</span></p>
         </div>
@@ -1781,7 +1847,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Fine Type</div>
-                <div class="info-value" style="font-size:12px;">{fine_type_display}</div>
+                <div class="info-value" style="font-size:12px;">{safe_type}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Amount Due</div>
@@ -1842,14 +1908,18 @@ related to this book.
 Dooars Granthika
 """
 
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_book = _html_escape(str(book_title))
+    safe_book_short = _html_escape(str(book_title[:20]) + ('…' if len(book_title) > 20 else ''))
     body_content = f"""
         <p class="greeting">Book Recovered! 📗</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, we're pleased to let you know that a book
+        <p>Hello <span class="highlight">{safe_full}</span>, we're pleased to let you know that a book
         previously reported as lost or missing on your account has been <strong>recovered</strong>.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
-            <p><strong>Book Title:</strong> <span>{book_title}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
+            <p><strong>Book Title:</strong> <span>{safe_book}</span></p>
             <p><strong>Originally Reported:</strong> <span>{reported_date}</span></p>
             <p><strong>Recovered On:</strong> <span>{recovered_on_str}</span></p>
         </div>
@@ -1861,7 +1931,7 @@ Dooars Granthika
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Book</div>
-                <div class="info-value" style="font-size:12px;">{book_title[:20]}{'…' if len(book_title) > 20 else ''}</div>
+                <div class="info-value" style="font-size:12px;">{safe_book_short}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Recovered On</div>
@@ -1943,6 +2013,9 @@ Unpaid fines may restrict your borrowing privileges.
 """
 
     # ── Build HTML fine rows ──────────────────────────────────────────────
+    safe_full = _html_escape(str(member.full_name))
+    safe_mid = _html_escape(str(member.member_id))
+    safe_lib_name = _html_escape(str(library_name))
     html_fine_rows = ""
     for fine in unpaid_fines:
         fine_type_label = (
@@ -1955,20 +2028,20 @@ Unpaid fines may restrict your borrowing privileges.
             book_title = "N/A"
         html_fine_rows += f"""
             <p>
-                <strong>{fine_type_label}:</strong>
-                <span>{book_title}</span>
+                <strong>{_html_escape(str(fine_type_label))}:</strong>
+                <span>{_html_escape(str(book_title))}</span>
                 &nbsp;—&nbsp;
                 <span style="color:#e53e3e; font-weight:700;">₹{fine.amount}</span>
             </p>"""
 
     body_content = f"""
         <p class="greeting">Outstanding Fine Reminder 🔔</p>
-        <p>Hello <span class="highlight">{member.full_name}</span>, this is a daily reminder
-        from <span class="highlight">{library_name}</span> that you have unpaid fine(s) on your account.
+        <p>Hello <span class="highlight">{safe_full}</span>, this is a daily reminder
+        from <span class="highlight">{safe_lib_name}</span> that you have unpaid fine(s) on your account.
         Please clear your dues at the earliest to avoid any borrowing restrictions.</p>
 
         <div class="credential-box">
-            <p><strong>Member ID:</strong> <span>{member.member_id}</span></p>
+            <p><strong>Member ID:</strong> <span>{safe_mid}</span></p>
             <p><strong>Total Fines:</strong> <span>{fine_count} unpaid</span></p>
             {html_fine_rows}
             <p style="margin-top:10px; border-top:1px solid #c5d5f0; padding-top:10px;">
@@ -2072,28 +2145,34 @@ Account created on : {joined_date}
 Dooars Granthika — Internal Staff Portal
 """
 
+    safe_full = _html_escape(str(full_name))
+    safe_emp = _html_escape(str(employee_id))
+    safe_rec = _html_escape(str(recipient))
+    safe_role = _html_escape(str(role_name))
+    safe_dept = _html_escape(str(department))
+    safe_added = _html_escape(str(added_by))
     body_content = f"""
         <p class="greeting">Welcome to the Team! 🎉</p>
-        <p>Hello <span class="highlight">{full_name}</span>, your staff account at
+        <p>Hello <span class="highlight">{safe_full}</span>, your staff account at
         <span class="highlight">Dooars Granthika</span> has been set up by
-        <span class="highlight">{added_by}</span>.
+        <span class="highlight">{safe_added}</span>.
         Use your assigned <strong>Employee ID</strong> below with Email OTP to sign in.</p>
 
         <div class="credential-box">
-            <p><strong>Employee ID (For Login):</strong> <span>{employee_id}</span></p>
-            <p><strong>Email (OTP Delivery):</strong>    <span>{recipient}</span></p>
-            <p><strong>Role:</strong>                    <span>{role_name} — Level {role_level}</span></p>
-            <p><strong>Department:</strong>              <span>{department}</span></p>
+            <p><strong>Employee ID (For Login):</strong> <span>{safe_emp}</span></p>
+            <p><strong>Email (OTP Delivery):</strong>    <span>{safe_rec}</span></p>
+            <p><strong>Role:</strong>                    <span>{safe_role} — Level {role_level}</span></p>
+            <p><strong>Department:</strong>              <span>{safe_dept}</span></p>
         </div>
 
         <div class="success-box">
-            🔐 <strong>Passwordless OTP Login:</strong> Visit <code>/staff/login/</code> and enter your <strong>Employee ID ({employee_id})</strong> to receive a one-time login code on this email.
+            🔐 <strong>Passwordless OTP Login:</strong> Visit <code>/staff/login/</code> and enter your <strong>Employee ID ({safe_emp})</strong> to receive a one-time login code on this email.
         </div>
 
         <div class="info-strip">
             <div class="info-strip-item">
                 <div class="info-label">Employee ID</div>
-                <div class="info-value">{employee_id}</div>
+                <div class="info-value">{safe_emp}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Role Level</div>
@@ -2101,7 +2180,7 @@ Dooars Granthika — Internal Staff Portal
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Department</div>
-                <div class="info-value" style="font-size:12px;">{department}</div>
+                <div class="info-value" style="font-size:12px;">{safe_dept}</div>
             </div>
             <div class="info-strip-item">
                 <div class="info-label">Joined</div>
@@ -2152,7 +2231,7 @@ Role             : {member.get_role_display()}
 User ID          : {username}  (use this User ID to sign in)
 Email            : {recipient}{login_note}
 
-Sign in anytime strictly using your User ID ({username}) with Email OTP verification.
+Sign in anytime using your User ID ({username}) or registered Email ID with Email OTP verification.
 
 Dooars Granthika — {getattr(library, 'library_name', '')}
 """
@@ -2178,7 +2257,7 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         {button_html}
 
         <div class="success-box">
-            🔐 Sign in strictly with your <strong>User ID ({escape(username)})</strong> — a 6-digit OTP will be sent to this email.
+            🔐 Sign in using your <strong>User ID ({escape(username)})</strong> or registered <strong>Email ID</strong> — a 6-digit OTP will be sent to this email.
         </div>
     """
 
@@ -2233,7 +2312,7 @@ Dooars Granthika
     """
 
     html_message = build_html_email(f"{purpose_label} OTP", body_content)
-    return send_basic_email(subject, plain_message, html_message, recipient)
+    return send_basic_email_sync(subject, plain_message, html_message, recipient)
 
 def send_prebooking_available_email(prebooking, portal_url=""):
     member = getattr(prebooking, "member", None)

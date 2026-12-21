@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from datetime import date, datetime, timedelta
 
 from django.contrib import messages
@@ -11,6 +12,7 @@ from django.contrib.auth import (
 )
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
 from django.core.validators import validate_email
@@ -24,6 +26,7 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.timesince import timesince
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .models import (
@@ -46,7 +49,11 @@ from core.otp_service import (
     verify_otp,
     mask_email,
     resolve_library_account,
+    check_otp_send_rate_limit,
+    check_otp_verify_rate_limit,
+    seconds_until_resend,
 )
+from core.security import get_client_ip, validate_uploaded_image
 
 # ── Email service ─────────────────────────────────────────────
 # All email functions available:
@@ -142,6 +149,7 @@ def _post_login_redirect(user):
     return redirect("/authentication/admin_dashboard/")
 
 
+@never_cache
 def view_signin(request):
     # Already logged in — route to the right dashboard
     if request.user.is_authenticated:
@@ -152,6 +160,7 @@ def view_signin(request):
 
     if request.method == "POST":
         action = request.POST.get("action", "send_otp")
+        client_ip = get_client_ip(request)
 
         if action == "reset":
             request.session.pop(session_key, None)
@@ -161,8 +170,27 @@ def view_signin(request):
             user = User.objects.filter(pk=pending.get("user_id"), is_active=True).first()
             if not user or not pending.get("identifier"):
                 request.session.pop(session_key, None)
-                messages.error(request, "Session expired. Please enter your User ID again.")
+                messages.error(request, "Session expired. Please enter your User ID or Email ID again.")
                 return redirect("accounts:signin")
+
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=pending["identifier"],
+            )
+            if wait > 0:
+                messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
+                return render(request, "accounts/sign_in.html", {"pending": pending})
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                identifier=pending["identifier"],
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "accounts/sign_in.html", {"pending": pending})
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_LOGIN,
@@ -171,6 +199,13 @@ def view_signin(request):
                 user=user,
                 context_label=pending.get("context_label", "Dooars Granthika"),
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
+                )
+                return render(request, "accounts/sign_in.html", {"pending": pending})
+
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
@@ -178,8 +213,13 @@ def view_signin(request):
 
         if action == "verify_otp":
             if not pending:
-                messages.error(request, "Please enter your User ID first.")
+                messages.error(request, "Please enter your User ID or Email ID first.")
                 return redirect("accounts:signin")
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "accounts/sign_in.html", {"pending": pending})
 
             otp_code = request.POST.get("otp_code", "").strip()
             remember_me = request.POST.get("remember_me")
@@ -195,6 +235,7 @@ def view_signin(request):
                 identifier=pending["identifier"],
                 code=otp_code,
                 otp_id=pending.get("otp_id"),
+                expected_user=user,
             )
             if not ok:
                 messages.error(request, err)
@@ -203,30 +244,43 @@ def view_signin(request):
             request.session.pop(session_key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             request.session.set_expiry(timedelta(days=7) if remember_me else 0)
-            _send_email(
-                "send_login_confirmation_email",
-                pending["identifier"],
-                username=user.username,
-                display_name=user.get_full_name() or pending.get("context_label", user.username),
-                account_label=pending.get("context_label", "Library Admin Portal"),
-                ip_address=request.META.get("REMOTE_ADDR", ""),
-            )
+
+            send_login_notif = True
+            lib_obj = Library.objects.filter(user=user).first()
+            if lib_obj:
+                sec = SecuritySettings.objects.filter(library=lib_obj).first()
+                if sec is not None:
+                    send_login_notif = sec.login_email_notification
+            if send_login_notif:
+                _send_email(
+                    "send_login_confirmation_email",
+                    pending["identifier"],
+                    username=user.username,
+                    display_name=user.get_full_name() or pending.get("context_label", user.username),
+                    account_label=pending.get("context_label", "Library Portal"),
+                    ip_address=client_ip,
+                )
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
-        # Step 1: Resolve strictly by User ID + send Email OTP
+        # Step 1: Resolve by User ID OR Email ID + send Email OTP
         identifier = request.POST.get("username", "").strip()
         if not identifier:
-            messages.error(request, "Please enter your User ID.")
+            messages.error(request, "Please enter your User ID or Email ID.")
             return render(request, "accounts/sign_in.html")
 
-        if "@" in identifier:
-            messages.error(request, "Email login is not enabled. Please enter your User ID.")
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_LIBRARY,
+            identifier=identifier,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
             return render(request, "accounts/sign_in.html")
 
         user, lib, email = resolve_library_account(identifier)
         if user is None:
-            messages.error(request, "No account found for that User ID.")
+            messages.error(request, "No account found for that User ID or Email ID.")
             return render(request, "accounts/sign_in.html")
 
         if not user.is_active:
@@ -255,6 +309,13 @@ def view_signin(request):
             user=user,
             context_label=context_label,
         )
+        if otp_rec is None:
+            messages.error(
+                request,
+                "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
+            )
+            return render(request, "accounts/sign_in.html")
+
         pending = {
             "user_id": user.pk,
             "identifier": recipient_email.lower(),
@@ -273,16 +334,17 @@ def view_signin(request):
 # ==========================================================
 # 🚪 LOGOUT
 # ==========================================================
-@login_required
+@require_POST
 def view_logout(request):
     logout(request)
     messages.success(request, "Logged out successfully.")
-    return redirect("/authentication/sign_in/")
+    return redirect("accounts:signin")
 
 
 # ==========================================================
 # 📝 REGISTER LIBRARY (Email OTP)
 # ==========================================================
+@never_cache
 def register_library(request):
     session_key = "lib_reg_pending"
     pending = request.session.get(session_key)
@@ -290,12 +352,31 @@ def register_library(request):
 
     if request.method == "POST":
         action = request.POST.get("action", "send_otp")
+        client_ip = get_client_ip(request)
 
         if action == "reset":
             request.session.pop(session_key, None)
             return redirect("accounts:signup")
 
         if action == "resend_otp" and pending:
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["institute_email"],
+            )
+            if wait > 0:
+                messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_LIBRARY,
+                identifier=pending["institute_email"],
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
                 purpose=OTPVerification.PURPOSE_REGISTER,
@@ -303,6 +384,13 @@ def register_library(request):
                 recipient_email=pending["institute_email"],
                 context_label=pending.get("library_name", "Library Registration"),
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    "Unable to send verification OTP email right now. Please check email/SMTP settings or try again shortly.",
+                )
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh verification OTP has been sent to {pending['masked_email']}.")
@@ -312,6 +400,11 @@ def register_library(request):
             if not pending:
                 messages.error(request, "Please fill in the registration form first.")
                 return redirect("accounts:signup")
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
             otp_code = request.POST.get("otp_code", "").strip()
             ok, _, err = verify_otp(
@@ -360,7 +453,6 @@ def register_library(request):
 
                     accepted_at = pending.get("accepted_at")
                     try:
-                        from datetime import datetime
                         parsed_accepted_at = datetime.fromisoformat(accepted_at) if accepted_at else timezone.now()
                     except Exception:
                         parsed_accepted_at = timezone.now()
@@ -387,9 +479,10 @@ def register_library(request):
                 messages.error(request, "A library with this email is already registered.")
                 return redirect("accounts:signup")
             except Exception as e:
-                import traceback; traceback.print_exc()
-                messages.error(request, f"Registration failed: {e}")
-                return render(request, "accounts/sign_up.html", {"pending": pending})
+                import logging
+                logging.getLogger(__name__).exception("Library registration failed: %s", e)
+                messages.error(request, "Registration failed due to a server error. Please try again.")
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
 
             request.session.pop(session_key, None)
             _send_email(
@@ -402,9 +495,9 @@ def register_library(request):
 
             messages.success(
                 request,
-                f"✅ Library registered! Library Code: {library.library_code} | User ID: {username}. Sign in using Email OTP.",
+                f"Library registered! Library Code: {library.library_code} | User ID: {username}. Sign in using your User ID or Email ID with OTP.",
             )
-            return redirect("/authentication/sign_in/")
+            return redirect("accounts:signin")
 
         # Step 1: Validate registration fields and send Email OTP
         p = request.POST
@@ -437,49 +530,58 @@ def register_library(request):
         missing = [label for label, val in required.items() if not val]
         if missing:
             messages.error(request, f"Please fill in: {', '.join(missing)}.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         if not (ack_terms and ack_privacy and ack_authority):
             messages.error(
                 request,
                 "Please accept all three required registration acknowledgements (Terms of Service, Privacy Policy, and Institutional Authority Declaration).",
             )
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
-        import re
         if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", institute_email):
             messages.error(request, "Please enter a valid email address.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         if User.objects.filter(email__iexact=institute_email).exists():
             messages.error(request, "An account with this email already exists.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         if Library.objects.filter(institute_email__iexact=institute_email).exists():
             messages.error(request, "A library with this email is already registered.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         valid_types = Library.valid_institute_types()
         if institute_type not in valid_types:
             messages.error(request, "Invalid library type selected.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         if institute_type in Library.ACADEMIC_INSTITUTE_TYPES and not institute_name:
             messages.error(request, "Institution name is required for academic/institutional libraries.")
-            return render(request, "accounts/sign_up.html", base_ctx)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         logo_b64 = None
         logo_mime = None
         if "library_logo" in request.FILES:
-            logo_file = request.FILES["library_logo"]
-            if logo_file.content_type not in ("image/jpeg", "image/png"):
-                messages.error(request, "Logo must be a JPG or PNG image.")
-                return render(request, "accounts/sign_up.html", base_ctx)
-            if logo_file.size > 2 * 1024 * 1024:
-                messages.error(request, "Logo file must be under 2 MB.")
-                return render(request, "accounts/sign_up.html", base_ctx)
-            logo_b64 = base64.b64encode(logo_file.read()).decode("ascii")
-            logo_mime = logo_file.content_type
+            try:
+                raw_logo, logo_mime = validate_uploaded_image(
+                    request.FILES["library_logo"],
+                    max_bytes=2 * 1024 * 1024,
+                    allowed_mimes=("image/jpeg", "image/png"),
+                )
+                logo_b64 = base64.b64encode(raw_logo).decode("ascii")
+            except ValueError as img_err:
+                messages.error(request, str(img_err))
+                return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
+
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_LIBRARY,
+            identifier=institute_email,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         otp_rec, _ = issue_otp(
             scope=OTPVerification.SCOPE_LIBRARY,
@@ -488,6 +590,13 @@ def register_library(request):
             recipient_email=institute_email,
             context_label=library_name,
         )
+        if otp_rec is None:
+            messages.error(
+                request,
+                "Unable to send verification OTP email right now. Please check email/SMTP settings or try again shortly.",
+            )
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
+
         pending = {
             "library_name": library_name,
             "institute_name": institute_name,
@@ -522,6 +631,7 @@ def register_library(request):
 # ==========================================================
 # 🔑 FORGOT PASSWORD
 # ==========================================================
+@never_cache
 def view_forget_password(request):
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
@@ -543,6 +653,7 @@ def view_forget_password(request):
     return render(request, "accounts/forget_password.html")
 
 
+@never_cache
 def view_password_reset_confirm(request, uidb64, token):
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
@@ -557,15 +668,19 @@ def view_password_reset_confirm(request, uidb64, token):
     if request.method == "POST":
         new_pw     = request.POST.get("new_password", "")
         confirm_pw = request.POST.get("confirm_password", "")
-        if len(new_pw) < 8:
-            messages.error(request, "Password must be at least 8 characters.")
-        elif new_pw != confirm_pw:
+        if new_pw != confirm_pw:
             messages.error(request, "Passwords do not match.")
         else:
-            user.set_password(new_pw)
-            user.save()
-            messages.success(request, "Your password has been updated. Please sign in.")
-            return redirect("accounts:signin")
+            try:
+                validate_password(new_pw, user=user)
+            except DjangoValidationError as exc:
+                for err in exc.messages:
+                    messages.error(request, err)
+            else:
+                user.set_password(new_pw)
+                user.save()
+                messages.success(request, "Your password has been updated. Please sign in.")
+                return redirect("accounts:signin")
 
     return render(request, "accounts/reset_password_confirm.html", {
         "uidb64": uidb64,
@@ -619,20 +734,23 @@ def library_setup_view(request):
         if not timezone_val or timezone_val not in _VALID_TIMEZONES:
             errors["timezone"] = "Please select a valid time zone."
 
-        # ── Validate student borrow limit ─────────────────────────
-        sbl_val = _int(student_borrow_limit, None)
-        if sbl_val is None or not (1 <= sbl_val <= 50):
-            errors["student_borrow_limit"] = "Enter a value between 1 and 50."
-
-        # ── Validate teacher borrow limit ─────────────────────────
-        tbl_val = _int(teacher_borrow_limit, None)
-        if tbl_val is None or not (1 <= tbl_val <= 50):
-            errors["teacher_borrow_limit"] = "Enter a value between 1 and 50."
-
-        # ── Validate max books per member ─────────────────────────
-        mb_val = _int(max_books, None)
-        if mb_val is None or not (1 <= mb_val <= 50):
-            errors["max_books_per_member"] = "Enter a value between 1 and 50."
+        # ── Validate borrow limits based on library type ──────────
+        if library.is_academic_institution:
+            sbl_val = _int(student_borrow_limit, None)
+            if sbl_val is None or not (1 <= sbl_val <= 50):
+                errors["student_borrow_limit"] = "Enter a value between 1 and 50."
+            tbl_val = _int(teacher_borrow_limit, None)
+            if tbl_val is None or not (1 <= tbl_val <= 50):
+                errors["teacher_borrow_limit"] = "Enter a value between 1 and 50."
+            mb_val = _int(max_books, None)
+            if mb_val is None or not (1 <= mb_val <= 50):
+                mb_val = max(sbl_val or 3, tbl_val or 5)
+        else:
+            mb_val = _int(max_books, None)
+            if mb_val is None or not (1 <= mb_val <= 50):
+                errors["max_books_per_member"] = "Enter a value between 1 and 50."
+            sbl_val = rules.student_borrow_limit or 3
+            tbl_val = rules.teacher_borrow_limit or 5
 
         # ── Validate late fine ────────────────────────────────────
         lf_val = _dec(late_fine, None)
@@ -750,7 +868,10 @@ def regenerate_library_code(request):
         attempts += 1
         if attempts > 50:
             return JsonResponse({"ok": False, "error": "Could not generate code."}, status=500)
-    return JsonResponse({"ok": True, "code": code})
+    if request.POST.get("persist") == "1":
+        library.library_code = code
+        library.save(update_fields=["library_code", "updated_at"])
+    return JsonResponse({"ok": True, "code": code, "library_code": code})
 
 
 def _is_setup_complete(library, rules):
@@ -1021,24 +1142,28 @@ def settings_view(request):
             user.email      = new_email
             user.save()
 
-            library.library_name   = request.POST.get("library_name",   library.library_name).strip()
-            library.institute_name = request.POST.get("institute_name", library.institute_name).strip()
-            library.phone_number   = request.POST.get("phone_number",   library.phone_number or "").strip()
-            library.address        = request.POST.get("address",        library.address).strip()
+            profile_phone = (
+                request.POST.get("profile_phone_number")
+                if "profile_phone_number" in request.POST
+                else request.POST.get("phone_number", library.phone_number or "")
+            ).strip()
+            library.phone_number = profile_phone or library.phone_number
 
             from subscriptions.features import library_has_feature
             _can_brand = library_has_feature(library, "custom_branding")
             if "library_logo" in request.FILES:
                 if _can_brand:
-                    logo_file = request.FILES["library_logo"]
-                    if logo_file.content_type not in ("image/jpeg", "image/png", "image/webp"):
-                        messages.error(request, "Logo must be a JPG, PNG, or WebP image.")
+                    try:
+                        raw_logo, logo_mime = validate_uploaded_image(
+                            request.FILES["library_logo"],
+                            max_bytes=2 * 1024 * 1024,
+                            allowed_mimes=("image/jpeg", "image/png", "image/webp"),
+                        )
+                        library.library_logo      = raw_logo
+                        library.library_logo_mime = logo_mime
+                    except ValueError as img_err:
+                        messages.error(request, str(img_err))
                         return redirect("/authentication/settings/")
-                    if logo_file.size > 2 * 1024 * 1024:
-                        messages.error(request, "Logo file must be under 2 MB.")
-                        return redirect("/authentication/settings/")
-                    library.library_logo      = logo_file.read()
-                    library.library_logo_mime = logo_file.content_type
                 else:
                     messages.warning(request, "Custom logo upload is not available on your current plan. Upgrade to unlock branding features.")
             elif request.POST.get("remove_logo") == "1":
@@ -1056,31 +1181,39 @@ def settings_view(request):
             new_pw     = request.POST.get("new_password", "")
             confirm_pw = request.POST.get("confirm_password", "")
 
-            if current_pw and new_pw and confirm_pw:
-                if not user.check_password(current_pw):
+            if current_pw or new_pw or confirm_pw:
+                if not (current_pw and new_pw and confirm_pw):
+                    messages.warning(request, "Please fill in all password fields to change your password.")
+                elif not user.check_password(current_pw):
                     messages.error(request, "Current password is incorrect.")
                 elif new_pw != confirm_pw:
                     messages.error(request, "New passwords do not match.")
-                elif len(new_pw) < 8:
-                    messages.error(request, "Password must be at least 8 characters.")
                 else:
-                    user.set_password(new_pw)
-                    user.save()
-                    update_session_auth_hash(request, user)
-                    messages.success(request, "Password updated successfully.")
-            else:
-                messages.warning(request, "Please fill in all password fields.")
+                    try:
+                        validate_password(new_pw, user=user)
+                    except DjangoValidationError as exc:
+                        for err in exc.messages:
+                            messages.error(request, err)
+                    else:
+                        user.set_password(new_pw)
+                        user.save()
+                        update_session_auth_hash(request, user)
+                        messages.success(request, "Password updated successfully.")
 
             security.two_factor_auth             = request.POST.get("two_factor_auth")             == "on"
             security.lock_after_failed_attempts  = request.POST.get("lock_after_failed_attempts")  == "on"
             security.force_password_reset        = request.POST.get("force_password_reset")        == "on"
             security.login_email_notification    = request.POST.get("login_email_notification")    == "on"
             security.allow_multiple_device_login = request.POST.get("allow_multiple_device_login") == "on"
-            security.failed_login_attempts_limit = _int(
-                request.POST.get("failed_login_attempts_limit"),
-                security.failed_login_attempts_limit,
+            security.failed_login_attempts_limit = max(
+                1,
+                min(
+                    20,
+                    _int(request.POST.get("failed_login_attempts_limit"), security.failed_login_attempts_limit),
+                ),
             )
             security.save()
+            messages.success(request, "Security settings saved.")
 
         # ── System ────────────────────────────────────────────────
         elif section == "system":
@@ -1094,8 +1227,15 @@ def settings_view(request):
                 messages.error(request, "Another library is already registered with this email.")
                 return redirect("/authentication/settings/")
 
+            sys_phone = (
+                request.POST.get("system_phone_number")
+                if "system_phone_number" in request.POST
+                else request.POST.get("phone_number", library.phone_number or "")
+            ).strip()
+            library.library_name    = request.POST.get("library_name",    library.library_name).strip() or library.library_name
+            library.institute_name  = request.POST.get("institute_name",  library.institute_name).strip()
             library.institute_email = new_inst_email
-            library.phone_number    = request.POST.get("phone_number",    library.phone_number or "").strip()
+            library.phone_number    = sys_phone
             library.address         = request.POST.get("address",         library.address).strip()
             library.district        = request.POST.get("district",        library.district).strip()
             library.state           = request.POST.get("state",           library.state).strip()
@@ -1103,7 +1243,13 @@ def settings_view(request):
             library.save()
             from subscriptions.features import library_has_feature
             if library_has_feature(library, "custom_branding"):
-                appearance.primary_color = request.POST.get("primary_color", appearance.primary_color).strip()
+                raw_color = request.POST.get("primary_color", appearance.primary_color).strip()
+                if re.match(r"^#[0-9a-fA-F]{6}$", raw_color):
+                    appearance.primary_color = raw_color
+            appearance.dark_mode            = request.POST.get("dark_mode")            == "on"
+            appearance.compact_view         = request.POST.get("compact_view")         == "on"
+            appearance.dashboard_animation  = request.POST.get("dashboard_animation")  == "on"
+            appearance.show_welcome_message = request.POST.get("show_welcome_message") == "on"
             appearance.save()
             messages.success(request, "System settings updated successfully.")
 
@@ -1128,12 +1274,13 @@ def settings_view(request):
 
         # ── Fine & Loans ──────────────────────────────────────────
         elif section == "fine":
-            rules.max_books_per_member  = _int(request.POST.get("max_books_per_member"),  rules.max_books_per_member)
-            rules.borrowing_period      = _int(request.POST.get("loan_period_days"),      rules.borrowing_period)
-            rules.max_renewal_count     = _int(request.POST.get("renewal_limit"),         rules.max_renewal_count)
-            rules.grace_period          = _int(request.POST.get("grace_period_days"),     rules.grace_period)
-            rules.late_fine             = _dec(request.POST.get("fine_per_day"),          rules.late_fine)
-            rules.auto_fine             = request.POST.get("auto_fine")             == "on"
+            rules.max_books_per_member     = max(1, _int(request.POST.get("max_books_per_member"),  rules.max_books_per_member))
+            rules.borrowing_period         = max(1, min(365, _int(request.POST.get("loan_period_days"), rules.borrowing_period)))
+            rules.max_renewal_count        = max(0, _int(request.POST.get("renewal_limit"),         rules.max_renewal_count))
+            rules.grace_period             = max(0, _int(request.POST.get("grace_period_days"),     rules.grace_period))
+            rules.late_fine                = max(0, _dec(request.POST.get("fine_per_day"),          rules.late_fine))
+            rules.lost_book_charge_formula = request.POST.get("lost_book_charge_formula", rules.lost_book_charge_formula or "").strip()[:255]
+            rules.auto_fine                = request.POST.get("auto_fine")             == "on"
             rules.allow_renewal         = request.POST.get("allow_renewal")         == "on"
             rules.allow_partial_payment = request.POST.get("allow_partial_payment") == "on"
             rules.auto_mark_lost        = request.POST.get("auto_mark_lost")        == "on"

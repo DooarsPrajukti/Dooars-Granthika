@@ -130,9 +130,12 @@
     </ul>
 
     <div class="sidebar-footer">
-      <a class="nav-item logout" href="{% url 'accounts:signout' %}">
-        <span class="nav-icon"><i class="fas fa-sign-out-alt"></i></span> Sign Out
-      </a>
+      <form method="post" action="{% url 'accounts:signout' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="nav-item logout" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;font-family:inherit;">
+          <span class="nav-icon"><i class="fas fa-sign-out-alt"></i></span> Sign Out
+        </button>
+      </form>
     </div>
   </nav>
 

@@ -21,16 +21,17 @@ document.addEventListener("DOMContentLoaded", function () {
   const regenBtn     = document.getElementById("regenBtn");
   const codeInput    = document.getElementById("libraryCode");
 
-  // Institute type from server
-  const instituteType = (document.getElementById("instituteType")?.value || "").trim();
-  const isInstitution = instituteType === "Institution";
+  // Institute type from server (supports all academic library types)
+  const instEl = document.getElementById("instituteType");
+  const instituteType = (instEl?.value || "").trim();
+  const isInstitution = instEl?.dataset?.isAcademic === "true" || instituteType === "Institution";
 
   // ── CSRF ─────────────────────────────────────────────────────
   function getCookie(name) {
     const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
     return m ? decodeURIComponent(m[1]) : null;
   }
-  const csrfToken = getCookie("csrftoken");
+  const csrfToken = form?.querySelector('[name="csrfmiddlewaretoken"]')?.value || getCookie("csrftoken");
 
   // ── Show / hide borrow-limit fields by institute type ────────
   function applyInstituteType() {

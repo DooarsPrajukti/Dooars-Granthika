@@ -15,22 +15,28 @@ Queries the REAL models:
   superuser.ActivityLog     — audit trail
 """
 
+import hmac
 import json
 import os
+from datetime import date as _date
 from functools import wraps
 from decimal import Decimal
 from calendar import month_abbr
+from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.paginator import Paginator
+from django.db import transaction as dj_tx
 from django.db.models import Count, Sum, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from django.core.cache import cache
 
@@ -47,6 +53,16 @@ from core.otp_service import (
     mask_email,
     resolve_superuser_account,
     resolve_staff_account,
+    check_otp_send_rate_limit,
+    check_otp_verify_rate_limit,
+    seconds_until_resend,
+)
+from core.security import (
+    check_rate_limit,
+    get_client_ip,
+    sanitize_filename,
+    validate_uploaded_image,
+    validate_uploaded_pdf,
 )
 from subscriptions.models import Plan
 from .forms import (
@@ -133,7 +149,7 @@ def _is_superuser_or_staff(user):
 def _unauthorized_portal_redirect(request):
     """Redirect unauthenticated or unauthorized users to the right login page."""
     if not request.user.is_authenticated:
-        next_url = request.get_full_path()
+        next_url = quote(request.get_full_path(), safe='')
         return redirect(f"{reverse('superuser:login')}?next={next_url}")
     if hasattr(request.user, 'staff_profile'):
         messages.error(
@@ -161,7 +177,7 @@ def superuser_only(fn):
     @wraps(fn)
     def _wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:
-            next_url = request.get_full_path()
+            next_url = quote(request.get_full_path(), safe='')
             return redirect(f"{reverse('superuser:login')}?next={next_url}")
         if not request.user.is_superuser:
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -212,6 +228,7 @@ def _safe_superuser_next(next_url):
     return None
 
 
+@never_cache
 def superuser_login(request):
     """Dedicated Superuser passwordless Email OTP login page ('Dooars-Granthika Login')."""
     if request.user.is_authenticated and request.user.is_superuser:
@@ -224,6 +241,7 @@ def superuser_login(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', 'send_otp')
+        client_ip = get_client_ip(request)
 
         if action == 'reset':
             request.session.pop(session_key, None)
@@ -233,8 +251,35 @@ def superuser_login(request):
             user = User.objects.filter(pk=pending.get('user_id'), is_superuser=True, is_active=True).first()
             if not user or not user.email:
                 request.session.pop(session_key, None)
-                messages.error(request, 'Session expired. Please enter your User ID again.')
+                messages.error(request, 'Session expired. Please enter your Employee ID again.')
                 return redirect('superuser:login')
+
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_SUPERUSER,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=user.email,
+            )
+            if wait > 0:
+                messages.warning(request, f'Please wait {wait} seconds before requesting another OTP.')
+                return render(request, 'superuser/auth/login.html', {
+                    'has_superuser': has_superuser,
+                    'pending': pending,
+                    'next': request.POST.get('next', ''),
+                })
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_SUPERUSER,
+                identifier=user.email,
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/login.html', {
+                    'has_superuser': has_superuser,
+                    'pending': pending,
+                    'next': request.POST.get('next', ''),
+                })
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_SUPERUSER,
                 purpose=OTPVerification.PURPOSE_LOGIN,
@@ -243,6 +288,17 @@ def superuser_login(request):
                 user=user,
                 context_label='Dooars-Granthika Login',
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    'Unable to send OTP email right now. Please check email/SMTP settings or try again shortly.',
+                )
+                return render(request, 'superuser/auth/login.html', {
+                    'has_superuser': has_superuser,
+                    'pending': pending,
+                    'next': request.POST.get('next', ''),
+                })
+
             pending['otp_id'] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
@@ -256,6 +312,15 @@ def superuser_login(request):
             if not pending:
                 messages.error(request, 'Please request an OTP first.')
                 return redirect('superuser:login')
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/login.html', {
+                    'has_superuser': has_superuser,
+                    'pending': pending,
+                    'next': request.POST.get('next', ''),
+                })
 
             otp_code = request.POST.get('otp_code', '').strip()
             remember_me = request.POST.get('remember_me')
@@ -271,6 +336,7 @@ def superuser_login(request):
                 identifier=pending['identifier'],
                 code=otp_code,
                 otp_id=pending.get('otp_id'),
+                expected_user=user,
             )
             if not ok:
                 messages.error(request, err)
@@ -282,7 +348,7 @@ def superuser_login(request):
 
             request.session.pop(session_key, None)
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-            request.session.set_expiry(604800 if remember_me else 0)
+            request.session.set_expiry(86400 * 3 if remember_me else 0)
             try:
                 from core.email_service import send_login_confirmation_email
                 send_login_confirmation_email(
@@ -291,7 +357,7 @@ def superuser_login(request):
                     display_name=user.get_full_name() or user.username,
                     account_label='Dooars-Granthika Admin',
                     id_label='Employee ID',
-                    ip_address=request.META.get('REMOTE_ADDR', ''),
+                    ip_address=client_ip,
                 )
             except Exception:
                 pass
@@ -301,36 +367,35 @@ def superuser_login(request):
 
         # Step 1: Resolve Employee ID only (no email login) and send OTP to registered email
         identifier = (request.POST.get('employee_id') or request.POST.get('username') or '').strip()
+        saved_next = request.POST.get('next', '')
         if not identifier:
             messages.error(request, 'Please enter your Employee ID.')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
 
         if '@' in identifier:
             messages.error(request, 'Please sign in using your Employee ID only (email login is disabled).')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
+
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_SUPERUSER,
+            identifier=identifier,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
 
         candidate = resolve_superuser_account(identifier)
-        if candidate is None:
-            messages.error(request, 'No account found with that Employee ID.')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
-
-        if not candidate.is_active:
-            messages.error(request, 'This account has been deactivated.')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
-
-        if not candidate.is_superuser:
-            if hasattr(candidate, 'staff_profile'):
-                messages.error(
-                    request,
-                    'Company staff accounts must sign in using the Company Staff Login page.',
-                )
+        if candidate is None or not candidate.is_active or not candidate.is_superuser:
+            if candidate is not None and hasattr(candidate, 'staff_profile'):
+                messages.error(request, 'Company staff accounts must sign in using the Company Staff Login page.')
             else:
-                messages.error(request, 'This login is restricted to Superuser accounts.')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
+                messages.error(request, 'No active Superuser account found for that Employee ID.')
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
 
         if not candidate.email:
             messages.error(request, 'No email address is registered on this account to receive OTP.')
-            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser})
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
 
         otp_rec, _ = issue_otp(
             scope=OTPVerification.SCOPE_SUPERUSER,
@@ -340,6 +405,13 @@ def superuser_login(request):
             user=candidate,
             context_label='Dooars-Granthika Login',
         )
+        if otp_rec is None:
+            messages.error(
+                request,
+                'Unable to send OTP email right now. Please check email/SMTP settings or try again shortly.',
+            )
+            return render(request, 'superuser/auth/login.html', {'has_superuser': has_superuser, 'next': saved_next})
+
         pending = {
             'user_id': candidate.pk,
             'identifier': candidate.email.lower(),
@@ -352,7 +424,7 @@ def superuser_login(request):
         return render(request, 'superuser/auth/login.html', {
             'has_superuser': has_superuser,
             'pending': pending,
-            'next': request.POST.get('next', ''),
+            'next': saved_next,
         })
 
     return render(request, 'superuser/auth/login.html', {
@@ -362,6 +434,7 @@ def superuser_login(request):
     })
 
 
+@never_cache
 def superuser_register(request):
     """
     Passwordless Email-OTP Superuser self-registration view.
@@ -377,6 +450,7 @@ def superuser_register(request):
     pending = request.session.get(session_key)
 
     if request.method == 'POST':
+        client_ip = get_client_ip(request)
         if not registration_open:
             request.session.pop(session_key, None)
             messages.error(
@@ -392,6 +466,36 @@ def superuser_register(request):
             return redirect('superuser:register')
 
         if action == 'resend_otp' and pending:
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_SUPERUSER,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending['email'],
+            )
+            if wait > 0:
+                messages.warning(request, f'Please wait {wait} seconds before requesting another OTP.')
+                return render(request, 'superuser/auth/register.html', {
+                    'has_superuser': has_superuser,
+                    'require_key': has_superuser and not is_existing_superuser,
+                    'registration_open': registration_open,
+                    'pending': pending,
+                    'post': pending,
+                })
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_SUPERUSER,
+                identifier=pending['email'],
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/register.html', {
+                    'has_superuser': has_superuser,
+                    'require_key': has_superuser and not is_existing_superuser,
+                    'registration_open': registration_open,
+                    'pending': pending,
+                    'post': pending,
+                })
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_SUPERUSER,
                 purpose=OTPVerification.PURPOSE_REGISTER,
@@ -399,6 +503,19 @@ def superuser_register(request):
                 recipient_email=pending['email'],
                 context_label='Superuser Registration',
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    'Unable to send verification OTP email right now. Please check email/SMTP settings or try again shortly.',
+                )
+                return render(request, 'superuser/auth/register.html', {
+                    'has_superuser': has_superuser,
+                    'require_key': has_superuser and not is_existing_superuser,
+                    'registration_open': registration_open,
+                    'pending': pending,
+                    'post': pending,
+                })
+
             pending['otp_id'] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
@@ -414,6 +531,17 @@ def superuser_register(request):
             if not pending:
                 messages.error(request, 'Please fill in your details and request an OTP first.')
                 return redirect('superuser:register')
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/register.html', {
+                    'has_superuser': has_superuser,
+                    'require_key': has_superuser and not is_existing_superuser,
+                    'registration_open': registration_open,
+                    'pending': pending,
+                    'post': pending,
+                })
 
             otp_code = request.POST.get('otp_code', '').strip()
             ok, _, err = verify_otp(
@@ -435,24 +563,36 @@ def superuser_register(request):
 
             username = pending['username']
             email = pending['email']
-            if User.objects.filter(username__iexact=username).exists():
-                request.session.pop(session_key, None)
-                messages.error(request, f'Username "{username}" was taken. Please register again.')
-                return redirect('superuser:register')
-            if User.objects.filter(email__iexact=email).exists():
-                request.session.pop(session_key, None)
-                messages.error(request, f'Email "{email}" is already registered.')
-                return redirect('superuser:register')
+            with dj_tx.atomic():
+                # Re-check inside transaction to prevent concurrent initial-superuser race
+                if (
+                    User.objects.select_for_update().filter(is_superuser=True).exists()
+                    and not is_existing_superuser
+                    and not pending.get('key_verified')
+                ):
+                    request.session.pop(session_key, None)
+                    messages.error(request, 'A superuser account has already been created.')
+                    return redirect('superuser:login')
 
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=None,
-                first_name=pending.get('first_name', ''),
-                last_name=pending.get('last_name', ''),
-                is_superuser=True,
-                is_staff=True,
-            )
+                if User.objects.filter(username__iexact=username).exists():
+                    request.session.pop(session_key, None)
+                    messages.error(request, f'Employee ID "{username}" was taken. Please register again.')
+                    return redirect('superuser:register')
+                if User.objects.filter(email__iexact=email).exists():
+                    request.session.pop(session_key, None)
+                    messages.error(request, f'Email "{email}" is already registered.')
+                    return redirect('superuser:register')
+
+                user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=None,
+                    first_name=pending.get('first_name', ''),
+                    last_name=pending.get('last_name', ''),
+                    is_superuser=True,
+                    is_staff=True,
+                )
+
             request.session.pop(session_key, None)
             ActivityLog.log(
                 action='superuser_registered',
@@ -489,10 +629,12 @@ def superuser_register(request):
             'post': request.POST,
         }
 
+        key_verified = False
         if has_superuser and not is_existing_superuser:
-            if not reg_key_env or submitted_key != reg_key_env:
+            if not reg_key_env or not hmac.compare_digest(submitted_key, reg_key_env):
                 messages.error(request, 'Invalid registration key.')
                 return render(request, 'superuser/auth/register.html', ctx)
+            key_verified = True
 
         if not email:
             messages.error(request, 'Email address is required.')
@@ -516,6 +658,15 @@ def superuser_register(request):
             messages.error(request, f'Employee ID "{username}" is already taken.')
             return render(request, 'superuser/auth/register.html', ctx)
 
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_SUPERUSER,
+            identifier=email,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(request, 'superuser/auth/register.html', ctx)
+
         otp_rec, _ = issue_otp(
             scope=OTPVerification.SCOPE_SUPERUSER,
             purpose=OTPVerification.PURPOSE_REGISTER,
@@ -523,6 +674,13 @@ def superuser_register(request):
             recipient_email=email,
             context_label='Superuser Registration',
         )
+        if otp_rec is None:
+            messages.error(
+                request,
+                'Unable to send verification OTP email right now. Please check email/SMTP settings or try again shortly.',
+            )
+            return render(request, 'superuser/auth/register.html', ctx)
+
         pending = {
             'founder_title': founder_title,
             'first_name': '',
@@ -531,6 +689,7 @@ def superuser_register(request):
             'email': email,
             'masked_email': mask_email(email),
             'otp_id': otp_rec.pk,
+            'key_verified': key_verified,
         }
         request.session[session_key] = pending
         messages.success(request, f"A 6-digit verification OTP has been sent to {pending['masked_email']}.")
@@ -551,6 +710,7 @@ def superuser_register(request):
     })
 
 
+@never_cache
 def staff_login(request):
     """Separate passwordless Email-OTP login page exclusively for Company Staff members."""
     if _is_superuser_or_staff(request.user) and not request.user.is_superuser:
@@ -561,6 +721,8 @@ def staff_login(request):
 
     if request.method == 'POST':
         action = request.POST.get('action', 'send_otp')
+        client_ip = get_client_ip(request)
+        saved_next = request.POST.get('next', '')
 
         if action == 'reset':
             request.session.pop(session_key, None)
@@ -572,6 +734,25 @@ def staff_login(request):
                 request.session.pop(session_key, None)
                 messages.error(request, 'Staff access is unavailable. Please start again or contact Superuser.')
                 return redirect('superuser:staff_login')
+
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_STAFF,
+                purpose=OTPVerification.PURPOSE_LOGIN,
+                identifier=staff.user.email,
+            )
+            if wait > 0:
+                messages.warning(request, f'Please wait {wait} seconds before requesting another OTP.')
+                return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_STAFF,
+                identifier=staff.user.email,
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
+
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_STAFF,
                 purpose=OTPVerification.PURPOSE_LOGIN,
@@ -580,18 +761,27 @@ def staff_login(request):
                 user=staff.user,
                 context_label='Company Staff Portal',
             )
+            if otp_rec is None:
+                messages.error(
+                    request,
+                    'Unable to send OTP email right now. Please check email/SMTP settings or try again shortly.',
+                )
+                return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
+
             pending['otp_id'] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
-            return render(request, 'superuser/auth/staff_login.html', {
-                'pending': pending,
-                'next': request.POST.get('next', ''),
-            })
+            return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
 
         if action == 'verify_otp':
             if not pending:
-                messages.error(request, 'Please enter your Staff ID or Email to request an OTP first.')
+                messages.error(request, 'Please enter your Employee ID to request an OTP first.')
                 return redirect('superuser:staff_login')
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
 
             otp_code = request.POST.get('otp_code', '').strip()
             remember_me = request.POST.get('remember_me')
@@ -612,17 +802,15 @@ def staff_login(request):
                 identifier=pending['identifier'],
                 code=otp_code,
                 otp_id=pending.get('otp_id'),
+                expected_user=staff.user,
             )
             if not ok:
                 messages.error(request, err)
-                return render(request, 'superuser/auth/staff_login.html', {
-                    'pending': pending,
-                    'next': request.POST.get('next', ''),
-                })
+                return render(request, 'superuser/auth/staff_login.html', {'pending': pending, 'next': saved_next})
 
             request.session.pop(session_key, None)
             login(request, staff.user, backend='django.contrib.auth.backends.ModelBackend')
-            request.session.set_expiry(604800 if remember_me else 0)
+            request.session.set_expiry(86400 * 3 if remember_me else 0)
             try:
                 from core.email_service import send_login_confirmation_email
                 send_login_confirmation_email(
@@ -631,49 +819,52 @@ def staff_login(request):
                     display_name=staff.full_name,
                     account_label='Company Staff Portal',
                     id_label='Employee ID',
-                    ip_address=request.META.get('REMOTE_ADDR', ''),
+                    ip_address=client_ip,
                 )
             except Exception:
                 pass
             messages.success(request, f'Welcome back, {staff.full_name}.')
-            next_url = _safe_superuser_next(request.GET.get('next') or request.POST.get('next'))
+            next_url = _safe_superuser_next(request.GET.get('next') or saved_next)
             return redirect(next_url or 'superuser:dashboard')
 
         # Step 1: Resolve strictly by Employee ID (Email ID and User ID are not accepted)
         identifier = request.POST.get('identifier', '').strip()
         if not identifier:
             messages.error(request, 'Please enter your Employee ID.')
-            return render(request, 'superuser/auth/staff_login.html')
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
 
         if '@' in identifier:
             messages.error(
                 request,
                 'Email login is disabled for Company Staff. Please sign in with your Employee ID.',
             )
-            return render(request, 'superuser/auth/staff_login.html')
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
+
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_STAFF,
+            identifier=identifier,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
 
         staff = resolve_staff_account(identifier)
-        if staff is None:
-            messages.error(request, 'No Company Staff account found for that Employee ID.')
-            return render(request, 'superuser/auth/staff_login.html')
-
-        if not staff.user.is_active or staff.status != StaffMember.STATUS_ACTIVE:
+        if (
+            staff is None
+            or not staff.user.is_active
+            or staff.status != StaffMember.STATUS_ACTIVE
+            or not staff.can_access_portal
+        ):
             messages.error(
                 request,
-                f'Your staff account is currently {staff.get_status_display().lower()}. Please contact the Superuser.',
+                'Unable to issue login OTP for that Employee ID. Verify your ID or contact the Superuser if portal access is disabled.',
             )
-            return render(request, 'superuser/auth/staff_login.html')
-
-        if not staff.can_access_portal:
-            messages.error(
-                request,
-                'Portal access has not been granted for your account. Please ask the Superuser to enable your access.',
-            )
-            return render(request, 'superuser/auth/staff_login.html')
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
 
         if not staff.user.email:
             messages.error(request, 'No email address is registered for this staff account to receive OTP.')
-            return render(request, 'superuser/auth/staff_login.html')
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
 
         otp_rec, _ = issue_otp(
             scope=OTPVerification.SCOPE_STAFF,
@@ -683,6 +874,13 @@ def staff_login(request):
             user=staff.user,
             context_label='Company Staff Portal',
         )
+        if otp_rec is None:
+            messages.error(
+                request,
+                'Unable to send OTP email right now. Please check email/SMTP settings or try again shortly.',
+            )
+            return render(request, 'superuser/auth/staff_login.html', {'next': saved_next})
+
         pending = {
             'staff_id': staff.pk,
             'identifier': staff.user.email.lower(),
@@ -694,7 +892,7 @@ def staff_login(request):
         messages.success(request, f"A 6-digit login OTP has been sent to {pending['masked_email']}.")
         return render(request, 'superuser/auth/staff_login.html', {
             'pending': pending,
-            'next': request.POST.get('next', ''),
+            'next': saved_next,
         })
 
     return render(request, 'superuser/auth/staff_login.html', {
@@ -703,6 +901,7 @@ def staff_login(request):
     })
 
 
+@require_POST
 def superuser_logout(request):
     """Log out superuser or company staff and route to their respective login page."""
     is_su = request.user.is_authenticated and request.user.is_superuser
@@ -1420,6 +1619,13 @@ def invoices(request):
 @require_POST
 def invoice_remind(request, pk):
     invoice = get_object_or_404(Invoice.objects.select_related('library'), pk=pk)
+    if invoice.status not in (Invoice.STATUS_UNPAID, Invoice.STATUS_OVERDUE):
+        messages.warning(request, f'Invoice {invoice.number} is {invoice.get_status_display().lower()} — reminder not sent.')
+        return redirect('superuser:invoices')
+    allowed, _ = check_rate_limit(f'invoice_remind:{invoice.pk}', limit=1, window_seconds=3600)
+    if not allowed:
+        messages.warning(request, f'A reminder for invoice {invoice.number} was already sent recently. Please wait an hour.')
+        return redirect('superuser:invoices')
     sent = False
     recipient = getattr(invoice.library, 'institute_email', '') if invoice.library_id else ''
     if recipient:
@@ -1440,8 +1646,15 @@ def invoice_remind(request, pk):
             sent = bool(send_basic_email(subj, plain, html, recipient))
         except Exception:
             sent = False
+    ActivityLog.log(
+        action='invoice_reminder_sent' if sent else 'invoice_reminder_failed',
+        user=request.user,
+        model_name='Invoice',
+        object_id=invoice.pk,
+        notes=f'Reminder attempted for {invoice.number} ({recipient or "no email"})',
+    )
     if sent:
-        messages.success(request, f'Payment reminder emailed for invoice {invoice.number}.')
+        messages.success(request, f'Payment reminder queued for invoice {invoice.number}.')
     else:
         messages.warning(request, f'Reminder logged for invoice {invoice.number} (email delivery unavailable).')
     return redirect('superuser:invoices')
@@ -1458,6 +1671,7 @@ def revenue_report(request):
         year = int(request.GET.get('year', now.year))
     except (TypeError, ValueError):
         year = now.year
+    year = max(2020, min(now.year + 1, year))
 
     monthly_data = []
     cumulative   = Decimal('0')
@@ -1657,15 +1871,24 @@ def settings_save(request, section):
 
     section_booleans = {
         'general':       ['allow_registrations', 'allow_trials', 'maintenance_mode'],
+        'features':      ['allow_registrations', 'allow_trials', 'maintenance_mode'],
+        'plans':         ['auto_activate_on_payment'],
         'billing':       ['auto_invoice_email', 'auto_payment_reminder', 'auto_activate_on_payment'],
         'notifications': ['notify_new_library', 'notify_expiry_7d', 'notify_failed_payment', 'notify_weekly_digest'],
         'security':      ['require_staff'],
     }
+    allowed_keys = {
+        'site_name', 'support_email', 'timezone', 'currency', 'default_trial_days',
+        'grace_period_days', 'tax_rate', 'invoice_prefix', 'notify_emails',
+        'allow_registrations', 'allow_trials', 'maintenance_mode',
+        'auto_invoice_email', 'auto_payment_reminder', 'auto_activate_on_payment',
+        'notify_new_library', 'notify_expiry_7d', 'notify_failed_payment', 'notify_weekly_digest',
+        'require_staff', 'max_login_attempts', 'session_timeout_hours',
+    }
     data = {}
     for key, value in request.POST.items():
-        if key == 'csrfmiddlewaretoken':
-            continue
-        data[key] = value
+        if key in allowed_keys:
+            data[key] = value
 
     # Only toggle booleans belonging to this section (preserve other tabs' settings)
     for field in section_booleans.get(section, []):
@@ -1713,15 +1936,17 @@ def branding_cms(request):
                 cfg.site_logo = None
                 cfg.site_logo_mime = ''
             elif 'site_logo' in request.FILES:
-                logo_file = request.FILES['site_logo']
-                if logo_file.content_type not in ('image/jpeg', 'image/png', 'image/webp'):
-                    messages.error(request, 'Logo must be a PNG, JPG, or WebP image.')
+                try:
+                    raw_logo, canonical_mime = validate_uploaded_image(
+                        request.FILES['site_logo'],
+                        max_bytes=2 * 1024 * 1024,
+                        allowed_mimes=('image/jpeg', 'image/png', 'image/webp'),
+                    )
+                    cfg.site_logo = raw_logo
+                    cfg.site_logo_mime = canonical_mime
+                except ValueError as img_err:
+                    messages.error(request, str(img_err))
                     return redirect('superuser:branding_cms')
-                if logo_file.size > 2 * 1024 * 1024:
-                    messages.error(request, 'Logo image must be under 2 MB.')
-                    return redirect('superuser:branding_cms')
-                cfg.site_logo = logo_file.read()
-                cfg.site_logo_mime = logo_file.content_type
 
             cfg.save()
             ActivityLog.log(
@@ -1832,17 +2057,18 @@ def technical_overview(request):
     }
 
     recent_logs = ActivityLog.objects.select_related('user').order_by('-created_at')[:15]
+    is_su = request.user.is_superuser
 
     return render(request, 'superuser/dashboard/technical_overview.html', {
         'python_version': sys.version.split()[0],
         'django_version': django.get_version(),
-        'debug_mode': dj_settings.DEBUG,
-        'allowed_hosts': ', '.join(dj_settings.ALLOWED_HOSTS),
+        'debug_mode': dj_settings.DEBUG if is_su else False,
+        'allowed_hosts': ', '.join(dj_settings.ALLOWED_HOSTS) if is_su else '(restricted)',
         'db_engine': db_cfg.get('ENGINE', '').split('.')[-1],
         'db_ok': db_ok,
         'applied_migrations': applied_migrations,
         'email_backend': dj_settings.EMAIL_BACKEND.split('.')[-1],
-        'email_host': getattr(dj_settings, 'EMAIL_HOST', '') or 'Not configured',
+        'email_host': (getattr(dj_settings, 'EMAIL_HOST', '') or 'Not configured') if is_su else 'Configured',
         'table_counts': table_counts,
         'recent_logs': recent_logs,
     })
@@ -1887,13 +2113,16 @@ def _apply_staff_media_uploads(request, member=None, *, allow_remove=False):
         updates['photo_mime'] = ''
 
     if 'photo' in request.FILES:
-        photo_file = request.FILES['photo']
-        if photo_file.content_type not in ('image/jpeg', 'image/png', 'image/webp'):
-            return None, 'Staff photo must be a JPG, PNG, or WebP image.'
-        if photo_file.size > 5 * 1024 * 1024:
-            return None, 'Staff photo must be under 5 MB.'
-        updates['photo'] = photo_file.read()
-        updates['photo_mime'] = photo_file.content_type
+        try:
+            raw_photo, photo_mime = validate_uploaded_image(
+                request.FILES['photo'],
+                max_bytes=5 * 1024 * 1024,
+                allowed_mimes=('image/jpeg', 'image/png', 'image/webp'),
+            )
+            updates['photo'] = raw_photo
+            updates['photo_mime'] = photo_mime
+        except ValueError as img_err:
+            return None, str(img_err)
 
     if allow_remove and request.POST.get('remove_id_proof') == '1':
         updates['id_proof_file'] = None
@@ -1902,14 +2131,22 @@ def _apply_staff_media_uploads(request, member=None, *, allow_remove=False):
 
     if 'id_proof_file' in request.FILES:
         id_file = request.FILES['id_proof_file']
-        allowed_id_mimes = ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')
-        if id_file.content_type not in allowed_id_mimes:
-            return None, 'ID proof must be a JPG, PNG, WebP image, or PDF document.'
-        if id_file.size > 10 * 1024 * 1024:
-            return None, 'ID proof document must be under 10 MB.'
-        updates['id_proof_file'] = id_file.read()
-        updates['id_proof_mime'] = id_file.content_type
-        updates['id_proof_filename'] = os.path.basename(id_file.name or 'id_proof')[:255]
+        raw_name = os.path.basename(id_file.name or 'id_proof')
+        ext = os.path.splitext(raw_name)[1].lower()
+        try:
+            if ext == '.pdf' or id_file.content_type == 'application/pdf':
+                raw_id, id_mime = validate_uploaded_pdf(id_file, max_bytes=10 * 1024 * 1024)
+            else:
+                raw_id, id_mime = validate_uploaded_image(
+                    id_file,
+                    max_bytes=10 * 1024 * 1024,
+                    allowed_mimes=('image/jpeg', 'image/png', 'image/webp'),
+                )
+            updates['id_proof_file'] = raw_id
+            updates['id_proof_mime'] = id_mime
+            updates['id_proof_filename'] = sanitize_filename(raw_name, default='id_proof')
+        except ValueError as doc_err:
+            return None, f'ID proof invalid: {doc_err}'
 
     return updates, None
 
@@ -1953,10 +2190,13 @@ def staff_list(request):
 
     assignable_roles = _assignable_roles_for(requesting_staff)
 
-    # Stats (StaffMember count includes Co-Founder / Director, excludes Main CEO Superuser)
-    total      = StaffMember.objects.count()
-    active     = StaffMember.objects.filter(status=StaffMember.STATUS_ACTIVE).count()
-    by_dept    = (StaffMember.objects
+    # Stats scoped to visible queryset
+    stats_base = StaffMember.objects.filter(
+        primary_role__level__gt=requesting_staff.hierarchy_level
+    ) if requesting_staff else StaffMember.objects.all()
+    total      = stats_base.count()
+    active     = stats_base.filter(status=StaffMember.STATUS_ACTIVE).count()
+    by_dept    = (stats_base
                   .values('primary_role__department')
                   .annotate(cnt=Count('id'))
                   .order_by('-cnt'))
@@ -1992,6 +2232,7 @@ def staff_photo(request, pk):
         raise Http404('No photo uploaded.')
     resp = HttpResponse(bytes(member.photo), content_type=member.photo_mime or 'image/png')
     resp['Cache-Control'] = 'private, max-age=300'
+    resp['X-Content-Type-Options'] = 'nosniff'
     return resp
 
 
@@ -2008,10 +2249,11 @@ def staff_id_proof(request, pk):
     if not member.id_proof_file:
         raise Http404('No ID proof uploaded.')
     disposition = 'attachment' if request.GET.get('download') == '1' else 'inline'
-    safe_name = os.path.basename(member.id_proof_filename or f'{member.employee_id}_id_proof').replace('"', '')
+    safe_name = sanitize_filename(member.id_proof_filename or f'{member.employee_id}_id_proof', default='id_proof')
     resp = HttpResponse(bytes(member.id_proof_file), content_type=member.id_proof_mime or 'application/octet-stream')
     resp['Content-Disposition'] = f'{disposition}; filename="{safe_name}"'
     resp['Cache-Control'] = 'private, no-store'
+    resp['X-Content-Type-Options'] = 'nosniff'
     return resp
 
 
@@ -2135,11 +2377,10 @@ def staff_add(request):
             messages.error(request, f'Employee ID "{employee_id}" is already in use.')
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
-        if User.objects.filter(email=email).exists():
+        if User.objects.filter(email__iexact=email).exists():
             messages.error(request, f'A user with email "{email}" already exists.')
             return render(request, 'superuser/staff/staff_add.html', {**base_ctx, 'post': request.POST})
 
-        from django.db import transaction as dj_tx
         with dj_tx.atomic():
             if request.user.is_superuser:
                 can_access_portal = (request.POST.get('can_access_portal') == 'on')
@@ -2149,17 +2390,16 @@ def staff_add(request):
                 access_permissions = {}
 
             user = User.objects.create_user(
-                username=employee_id, email=email,
+                username=employee_id, email=email.lower(),
                 password=password,
                 first_name=first_name, last_name=last_name,
-                is_staff=can_access_portal,
+                is_staff=False,
             )
 
             secondary_ids = request.POST.getlist('secondary_roles')
             joined_raw = request.POST.get('joined_date', '').strip()
             try:
-                from datetime import date as _d
-                joined_dt = _d.fromisoformat(joined_raw) if joined_raw else timezone.now().date()
+                joined_dt = _date.fromisoformat(joined_raw) if joined_raw else timezone.now().date()
             except ValueError:
                 joined_dt = timezone.now().date()
 
@@ -2177,7 +2417,8 @@ def staff_add(request):
                 **media_updates,
             )
             if secondary_ids:
-                sec_roles = StaffRole.objects.filter(pk__in=secondary_ids).exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
+                allowed_sec_qs = _assignable_roles_for(requesting_staff)
+                sec_roles = allowed_sec_qs.filter(pk__in=secondary_ids)
                 member.secondary_roles.set(sec_roles)
 
         ActivityLog.log(
@@ -2257,36 +2498,56 @@ def staff_edit(request, pk):
             return redirect('superuser:staff_edit', pk=pk)
 
         u = member.user
-        u.first_name = request.POST.get('first_name', u.first_name)
-        u.last_name  = request.POST.get('last_name', u.last_name)
-        u.email      = request.POST.get('email', u.email)
-        new_pass = request.POST.get('password', '').strip()
-        if new_pass:
-            u.set_password(new_pass)
+        new_email = request.POST.get('email', u.email).strip().lower()
+        if not new_email or not is_valid_email(new_email):
+            messages.error(request, 'Please provide a valid email address.')
+            return redirect('superuser:staff_edit', pk=pk)
+        User = get_user_model()
+        if User.objects.exclude(pk=u.pk).filter(email__iexact=new_email).exists():
+            messages.error(request, f'Another user with email "{new_email}" already exists.')
+            return redirect('superuser:staff_edit', pk=pk)
 
-        if request.user.is_superuser:
-            member.can_access_portal = (request.POST.get('can_access_portal') == 'on')
-            member.access_permissions = _extract_permissions_from_post(request.POST)
-            u.is_staff = member.can_access_portal
+        raw_status = request.POST.get('status', member.status)
+        valid_statuses = {c[0] for c in StaffMember.STATUS_CHOICES}
+        if raw_status not in valid_statuses:
+            messages.error(request, 'Invalid staff status.')
+            return redirect('superuser:staff_edit', pk=pk)
 
-        u.save()
+        joined_raw = request.POST.get('joined_date', '').strip()
+        joined_dt = member.joined_date
+        if joined_raw:
+            try:
+                joined_dt = _date.fromisoformat(joined_raw)
+            except ValueError:
+                messages.error(request, 'Invalid joined date format (use YYYY-MM-DD).')
+                return redirect('superuser:staff_edit', pk=pk)
 
-        member.primary_role = role
-        member.phone        = request.POST.get('phone', member.phone)
-        member.bio          = request.POST.get('bio', member.bio)
-        member.notes        = request.POST.get('notes', member.notes)
-        member.status       = request.POST.get('status', member.status)
-        for field_name, val in media_updates.items():
-            setattr(member, field_name, val)
-        joined = request.POST.get('joined_date', '')
-        if joined:
-            member.joined_date = joined
-        member.save()
+        with dj_tx.atomic():
+            u.first_name = request.POST.get('first_name', u.first_name).strip()
+            u.last_name  = request.POST.get('last_name', u.last_name).strip()
+            u.email      = new_email
+            u.is_active  = (raw_status == StaffMember.STATUS_ACTIVE)
 
-        secondary_ids = request.POST.getlist('secondary_roles')
-        member.secondary_roles.set(
-            StaffRole.objects.filter(pk__in=secondary_ids).exclude(slug=StaffMember.FOUNDER_ROLE_SLUG)
-        )
+            if request.user.is_superuser:
+                member.can_access_portal = (request.POST.get('can_access_portal') == 'on')
+                member.access_permissions = _extract_permissions_from_post(request.POST)
+                u.is_staff = False  # Company staff authenticate via OTP at /staff/login/, not Django /admin/
+
+            u.save()
+
+            member.primary_role = role
+            member.phone        = request.POST.get('phone', member.phone).strip()
+            member.bio          = request.POST.get('bio', member.bio)
+            member.notes        = request.POST.get('notes', member.notes)
+            member.status       = raw_status
+            member.joined_date  = joined_dt
+            for field_name, val in media_updates.items():
+                setattr(member, field_name, val)
+            member.save()
+
+            secondary_ids = request.POST.getlist('secondary_roles')
+            allowed_sec_qs = _assignable_roles_for(requesting_staff)
+            member.secondary_roles.set(allowed_sec_qs.filter(pk__in=secondary_ids))
 
         ActivityLog.log(
             action='staff_updated',
@@ -2295,18 +2556,6 @@ def staff_edit(request, pk):
             object_id=member.pk,
             notes=f'Updated {member.full_name}',
         )
-
-        # ── Send password-reset email if password was changed ─────
-        if new_pass and _EMAIL_AVAILABLE:
-            try:
-                _send_pw_reset(
-                    user=member.user,
-                    new_password=new_pass,
-                    lib_name=member.full_name,
-                    username=member.user.username,
-                )
-            except Exception:
-                pass  # email failure must never block the save
 
         messages.success(request, f'"{member.full_name}" updated.')
         return redirect('superuser:staff_detail', pk=pk)
@@ -2331,7 +2580,7 @@ def staff_access_update(request, pk):
 
     if mode == 'toggle':
         member.can_access_portal = not member.can_access_portal
-        member.user.is_staff = member.can_access_portal
+        member.user.is_staff = False
         member.user.save(update_fields=['is_staff'])
         member.save(update_fields=['can_access_portal', 'updated_at'])
         state_label = 'enabled' if member.can_access_portal else 'revoked'
@@ -2343,14 +2592,14 @@ def staff_access_update(request, pk):
             notes=f'Portal access {state_label} for {member.full_name}',
         )
         messages.success(request, f'Portal access {state_label} for "{member.full_name}".')
-        next_url = request.POST.get('next')
-        if next_url and next_url.startswith('/superuser/'):
+        next_url = _safe_superuser_next(request.POST.get('next'))
+        if next_url:
             return redirect(next_url)
         return redirect('superuser:staff_detail', pk=pk)
 
     member.can_access_portal = (request.POST.get('can_access_portal') == 'on')
     member.access_permissions = _extract_permissions_from_post(request.POST)
-    member.user.is_staff = member.can_access_portal
+    member.user.is_staff = False
     member.user.save(update_fields=['is_staff'])
     member.save(update_fields=['can_access_portal', 'access_permissions', 'updated_at'])
 
@@ -2450,7 +2699,12 @@ def role_save(request, pk=None):
     if not role.name:
         messages.error(request, 'Role name is required.')
         return redirect('superuser:roles_list')
-    role.department = request.POST.get('department', 'tech')
+    dept = request.POST.get('department', 'tech').strip()
+    valid_depts = {c[0] for c in StaffRole.DEPT_CHOICES}
+    if dept not in valid_depts:
+        messages.error(request, 'Invalid department selected.')
+        return redirect('superuser:roles_list')
+    role.department = dept
     try:
         role.level = max(0, int(request.POST.get('level', 10)))
     except (TypeError, ValueError):
@@ -2495,11 +2749,18 @@ def role_delete(request, pk):
         messages.error(request, 'Only superusers can delete roles.')
         return redirect('superuser:roles_list')
     role = get_object_or_404(StaffRole, pk=pk)
-    if role.primary_staff.exists():
-        messages.error(request, f'Cannot delete "{role.name}" — staff members still hold this as primary role.')
+    if role.primary_staff.exists() or role.secondary_staff.exists():
+        messages.error(request, f'Cannot delete "{role.name}" — staff members still hold this role.')
         return redirect('superuser:roles_list')
+    role_name = role.name
     role.delete()
-    messages.success(request, f'Role "{role.name}" deleted.')
+    ActivityLog.log(
+        action='role_deleted',
+        user=request.user,
+        model_name='StaffRole',
+        notes=f'Deleted role "{role_name}"',
+    )
+    messages.success(request, f'Role "{role_name}" deleted.')
     return redirect('superuser:roles_list')
 
 
@@ -2584,32 +2845,58 @@ def task_save(request, pk=None):
     requesting_staff = _get_requesting_staff(request)
 
     if pk:
-        task = get_object_or_404(StaffTask, pk=pk)
+        task = get_object_or_404(StaffTask.objects.select_related('assigned_to__primary_role'), pk=pk)
+        if requesting_staff and task.assigned_to_id != requesting_staff.pk and task.assigned_to.hierarchy_level <= requesting_staff.hierarchy_level:
+            messages.error(request, 'You do not have permission to edit this task.')
+            return redirect('superuser:tasks_list')
     else:
         task = StaffTask()
 
     assignee_id = request.POST.get('assigned_to')
     try:
-        assignee = StaffMember.objects.get(pk=assignee_id)
-    except StaffMember.DoesNotExist:
+        assignee = StaffMember.objects.select_related('primary_role').get(pk=assignee_id)
+    except (StaffMember.DoesNotExist, TypeError, ValueError):
         messages.error(request, 'Invalid assignee.')
         return redirect('superuser:tasks_list')
 
-    # Verify permission
-    if requesting_staff and not requesting_staff.can_add_staff_at_level(assignee.hierarchy_level):
+    # Verify hierarchy permission using can_manage_tasks (not can_manage_staff)
+    if requesting_staff and assignee.pk != requesting_staff.pk and assignee.hierarchy_level <= requesting_staff.hierarchy_level:
         messages.error(request, 'You cannot assign tasks to this staff member.')
         return redirect('superuser:tasks_list')
 
-    task.title       = request.POST.get('title', '').strip()
+    title = request.POST.get('title', '').strip()
+    if not title:
+        messages.error(request, 'Task title is required.')
+        return redirect('superuser:tasks_list')
+
+    category = request.POST.get('category', 'other')
+    priority = request.POST.get('priority', StaffTask.PRIORITY_MEDIUM)
+    status = request.POST.get('status', StaffTask.STATUS_TODO)
+    if category not in dict(StaffTask.CATEGORY_CHOICES):
+        category = 'other'
+    if priority not in dict(StaffTask.PRIORITY_CHOICES):
+        priority = StaffTask.PRIORITY_MEDIUM
+    if status not in dict(StaffTask.STATUS_CHOICES):
+        status = StaffTask.STATUS_TODO
+
+    due_raw = request.POST.get('due_date', '').strip()
+    due_val = None
+    if due_raw:
+        try:
+            due_val = _date.fromisoformat(due_raw)
+        except ValueError:
+            messages.error(request, 'Invalid due date format (use YYYY-MM-DD).')
+            return redirect('superuser:tasks_list')
+
+    task.title       = title[:200]
     task.description = request.POST.get('description', '')
-    task.category    = request.POST.get('category', 'other')
-    task.priority    = request.POST.get('priority', StaffTask.PRIORITY_MEDIUM)
-    task.status      = request.POST.get('status', StaffTask.STATUS_TODO)
+    task.category    = category
+    task.priority    = priority
+    task.status      = status
     task.assigned_to = assignee
     task.assigned_by = request.user
     task.notes       = request.POST.get('notes', '')
-    due = request.POST.get('due_date', '')
-    task.due_date    = due or None
+    task.due_date    = due_val
     task.save()
 
     messages.success(request, f'Task "{task.title}" saved.')
@@ -2622,11 +2909,13 @@ def task_status_update(request, pk):
     """Quick AJAX-friendly status update."""
     requesting_staff = _get_requesting_staff(request)
     task = get_object_or_404(StaffTask.objects.select_related('assigned_to__primary_role'), pk=pk)
-    if requesting_staff and task.assigned_to_id != requesting_staff.pk and task.assigned_to.hierarchy_level <= requesting_staff.hierarchy_level:
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return JsonResponse({'ok': False, 'error': 'Permission denied.'}, status=403)
-        messages.error(request, 'You do not have permission to update this task.')
-        return redirect('superuser:tasks_list')
+    can_manage = request.user.is_superuser or (requesting_staff and requesting_staff.has_perm_flag('can_manage_tasks'))
+    if requesting_staff and task.assigned_to_id != requesting_staff.pk:
+        if not can_manage or task.assigned_to.hierarchy_level <= requesting_staff.hierarchy_level:
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'ok': False, 'error': 'Permission denied.'}, status=403)
+            messages.error(request, 'You do not have permission to update this task.')
+            return redirect('superuser:tasks_list')
     new_status = request.POST.get('status')
     if new_status in dict(StaffTask.STATUS_CHOICES):
         task.status = new_status

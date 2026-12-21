@@ -122,9 +122,9 @@
           <div style="font-family:'Syne',sans-serif; font-size:20px; font-weight:700;">{{ plan_def.name }}</div>
           <div style="font-family:'JetBrains Mono',monospace; font-size:24px; font-weight:700; color:var(--success); margin-top:4px;">₹{{ plan_def.price }}<span style="font-size:13px; color:var(--text-muted);">/mo</span></div>
         </div>
-        {% if plan_def.features_list %}
+        {% if plan_def.feature_list %}
         <div style="margin-top:14px; display:flex; flex-direction:column; gap:5px; font-size:13px; color:var(--text-secondary);">
-          {% for feature in plan_def.features_list %}<span>✓ {{ feature }}</span>{% endfor %}
+          {% for feature in plan_def.feature_list %}<span>✓ {{ feature }}</span>{% endfor %}
         </div>
         {% endif %}
       </div>

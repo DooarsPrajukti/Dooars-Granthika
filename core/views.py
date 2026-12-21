@@ -330,6 +330,7 @@ def site_logo_view(request):
         if cfg.site_logo:
             resp = HttpResponse(bytes(cfg.site_logo), content_type=cfg.site_logo_mime or "image/png")
             resp["Cache-Control"] = "no-cache, must-revalidate"
+            resp["X-Content-Type-Options"] = "nosniff"
             return resp
     except Exception:
         pass
@@ -338,4 +339,5 @@ def site_logo_view(request):
     with open(default_path, "rb") as f:
         resp = HttpResponse(f.read(), content_type="image/png")
         resp["Cache-Control"] = "no-cache, must-revalidate"
+        resp["X-Content-Type-Options"] = "nosniff"
         return resp

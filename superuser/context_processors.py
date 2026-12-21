@@ -38,7 +38,4 @@ def staff_permissions(request):
     return {
         'requesting_staff': None,
         'staff_perms': {k: False for k in STAFF_PERMISSION_KEYS},
-        'staff_permission_definitions': STAFF_PERMISSION_DEFINITIONS,
-        'staff_access_presets': STAFF_ACCESS_PRESETS,
-        'staff_access_presets_json': presets_json,
     }

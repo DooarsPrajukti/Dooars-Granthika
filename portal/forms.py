@@ -5,7 +5,11 @@ Forms for Teacher Classrooms, Study Material uploads, Book Pre-Booking,
 and Portal password change.
 """
 
+import os
+from urllib.parse import urlparse
+
 from django import forms
+from core.security import ALLOWED_STUDY_MATERIAL_EXTENSIONS, BLOCKED_STUDY_MATERIAL_EXTENSIONS
 from .models import Classroom, StudyMaterial
 
 
@@ -47,7 +51,20 @@ class StudyMaterialForm(forms.ModelForm):
             return None
         if f.size > MAX_MATERIAL_BYTES:
             raise forms.ValidationError("Uploaded file must be 15 MB or smaller.")
+        ext = os.path.splitext(f.name or "")[1].lower()
+        if ext in BLOCKED_STUDY_MATERIAL_EXTENSIONS or (ext and ext not in ALLOWED_STUDY_MATERIAL_EXTENSIONS):
+            raise forms.ValidationError(
+                "Unsupported file type. Allowed formats: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV, images, ZIP."
+            )
         return f
+
+    def clean_external_url(self):
+        url = (self.cleaned_data.get("external_url") or "").strip()
+        if url:
+            parsed = urlparse(url)
+            if parsed.scheme.lower() not in ("http", "https"):
+                raise forms.ValidationError("External URL must start with http:// or https://.")
+        return url
 
     def clean(self):
         cleaned = super().clean()

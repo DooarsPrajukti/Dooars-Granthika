@@ -18,29 +18,30 @@ from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(os.path.join(BASE_DIR, '.env'))
+load_dotenv(os.path.join(BASE_DIR, '.env'), encoding='utf-8-sig')
 
 DEBUG = os.getenv("DEBUG", "False").strip().lower() in ("true", "1", "yes")
 OFFLINE_MODE = os.getenv("DG_OFFLINE_MODE", "False").strip().lower() in ("true", "1", "yes")
-ALLOW_DEMO_CHECKOUT = os.getenv("ALLOW_DEMO_CHECKOUT", "").strip().lower() in ("true", "1", "yes") or DEBUG or OFFLINE_MODE
+ALLOW_DEMO_CHECKOUT = os.getenv("ALLOW_DEMO_CHECKOUT", "").strip().lower() in ("true", "1", "yes")
 
 SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("SK")
 if not SECRET_KEY:
     if OFFLINE_MODE:
         _key_dir = Path(os.getenv("SQLITE_PATH") or (BASE_DIR / "db.sqlite3")).resolve().parent
         _key_file = _key_dir / ".dg_secret_key"
+        import secrets as _secrets
         try:
             _key_dir.mkdir(parents=True, exist_ok=True)
             if _key_file.exists():
                 SECRET_KEY = _key_file.read_text(encoding="utf-8").strip()
             if not SECRET_KEY:
-                import secrets as _secrets
                 SECRET_KEY = _secrets.token_urlsafe(50)
                 _key_file.write_text(SECRET_KEY, encoding="utf-8")
         except Exception:
-            SECRET_KEY = "offline-desktop-fallback-key"
+            SECRET_KEY = _secrets.token_urlsafe(50)
     elif DEBUG:
-        SECRET_KEY = 'dev-only-insecure-fallback-key-change-in-production'
+        import secrets as _secrets
+        SECRET_KEY = os.getenv("DEV_SECRET_KEY") or _secrets.token_urlsafe(50)
     else:
         raise ImproperlyConfigured("SECRET_KEY (or SK) environment variable must be set when DEBUG is False.")
 
@@ -216,22 +217,43 @@ try:
 except (TypeError, ValueError):
     EMAIL_PORT = 587
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").strip().lower() in ("true", "1", "yes")
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER or "noreply@dooarsgranthika.local"
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").strip().lower() in ("true", "1", "yes")
+if EMAIL_USE_SSL:
+    EMAIL_USE_TLS = False
+try:
+    EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT") or 15)
+except (TypeError, ValueError):
+    EMAIL_TIMEOUT = 15
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").strip()
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "").strip() or EMAIL_HOST_USER or "noreply@dooarsgranthika.local"
 
 if EMAIL_HOST and EMAIL_HOST_USER:
-    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
 else:
-    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+    EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 
-# Security hardening for production (configurable via env for local HTTPS/HTTP)
+# Security hardening (baseline headers always active; TLS/HSTS active in production)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "SAMEORIGIN"
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 7  # 7 days max
+
 if not DEBUG:
     SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "True").lower() in ("true", "1", "yes")
     CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "True").lower() in ("true", "1", "yes")
     SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ("true", "1", "yes")
-    SECURE_CONTENT_TYPE_NOSNIFF = True
-    X_FRAME_OPTIONS = "SAMEORIGIN"
+    if os.getenv("SECURE_PROXY_SSL_HEADER", "").lower() in ("true", "1", "yes"):
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    try:
+        SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS") or 31536000)
+    except (TypeError, ValueError):
+        SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("SECURE_HSTS_INCLUDE_SUBDOMAINS", "True").lower() in ("true", "1", "yes")
+    SECURE_HSTS_PRELOAD = os.getenv("SECURE_HSTS_PRELOAD", "False").lower() in ("true", "1", "yes")
 
 env = os.getenv
 

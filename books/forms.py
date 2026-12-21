@@ -75,33 +75,26 @@ class BookForm(forms.ModelForm):
     # Validation
     # ------------------------------------------------------------------
     def clean_cover_image(self):
-        """Read uploaded file into bytes; validate type & size."""
+        """Read & verify uploaded cover image bytes via Pillow (never trusting client MIME)."""
         upload = self.cleaned_data.get("cover_image")
 
-        # ClearableFileInput sends False when the user ticks "Clear"
         if upload is False:
-            return False   # sentinel: caller will wipe the stored image
+            return False
 
         if not upload:
-            # No new file uploaded and no clear requested — keep existing
             return None
 
-        # Size check
-        if upload.size > MAX_IMAGE_BYTES:
-            raise forms.ValidationError(
-                f"Image too large ({upload.size // 1024} KB). Maximum is 5 MB."
+        from core.security import validate_uploaded_image
+        try:
+            raw, mime = validate_uploaded_image(
+                upload,
+                max_bytes=MAX_IMAGE_BYTES,
+                allowed_mimes=("image/jpeg", "image/png", "image/webp"),
             )
+        except ValueError as exc:
+            raise forms.ValidationError(str(exc))
 
-        # MIME type check
-        mime = getattr(upload, "content_type", "")
-        if mime not in ACCEPTED_IMAGE_TYPES:
-            raise forms.ValidationError(
-                f"Unsupported file type '{mime}'. "
-                "Please upload a JPEG, PNG, WEBP, or GIF."
-            )
-
-        # Return a dict so the view can unpack both bytes and mime type
-        return {"data": upload.read(), "mime": mime}
+        return {"data": raw, "mime": mime}
 
     def clean_isbn(self):
         isbn = (self.cleaned_data.get("isbn") or "").strip()
@@ -212,6 +205,7 @@ class ExcelImportForm(forms.Form):
             )
 
         # Try to parse with openpyxl / xlrd to catch corrupt files early
+        wb = None
         try:
             import openpyxl, io as _io
             data = upload.read()
@@ -229,6 +223,9 @@ class ExcelImportForm(forms.Form):
             raise
         except Exception as e:
             raise forms.ValidationError(f"Could not read the file: {e}")
+        finally:
+            if wb is not None:
+                wb.close()
 
         upload.seek(0)
         return upload
@@ -314,31 +311,46 @@ def parse_excel_rows(file_obj, user):
             col_index_map[ci] = key
 
     results = []
+    seen_isbns = set()
+    max_rows = 5000
 
     for row_idx, raw_row in enumerate(
-        all_rows[header_row_idx + 1:],
+        all_rows[header_row_idx + 1: header_row_idx + 1 + max_rows],
         start=header_row_idx + 2,   # 1-based sheet row number
     ):
-        # Skip entirely blank rows and the hint/notes row (row 2 in template)
+        # Skip entirely blank rows and the template hint/notes row
         if all(v is None or str(v).strip() == "" for v in raw_row):
             continue
 
-        # Build raw dict from mapped columns only
         row_dict = {
             key: (raw_row[ci] if ci < len(raw_row) else None)
             for ci, key in col_index_map.items()
         }
 
+        isbn_check = str(row_dict.get("isbn") or "").strip().lower()
+        if "unique per library" in isbn_check or isbn_check.startswith("required —"):
+            continue
+
         errors   = []
         data_out = {}
 
-        # ── ISBN (required) ───────────────────────────────────────────
-        isbn_raw = str(row_dict.get("isbn") or "").strip()
+        # ── ISBN (required; normalize Excel integer floats like 9780743273565.0) ──
+        raw_isbn_val = row_dict.get("isbn")
+        if isinstance(raw_isbn_val, float) and raw_isbn_val.is_integer():
+            isbn_raw = str(int(raw_isbn_val))
+        else:
+            isbn_raw = str(raw_isbn_val or "").strip()
         if not isbn_raw or isbn_raw.lower() == "none":
             errors.append("ISBN is required.")
             results.append({"row": row_idx, "data": {}, "status": "error",
                              "errors": errors, "book": None})
             continue
+        if len(isbn_raw) > 20:
+            errors.append("ISBN must be 20 characters or fewer.")
+        if isbn_raw in seen_isbns:
+            errors.append(f"Duplicate ISBN '{isbn_raw}' appears more than once in this file.")
+        else:
+            seen_isbns.add(isbn_raw)
         data_out["isbn"] = isbn_raw
 
         # ── Title & Author (required) ─────────────────────────────────

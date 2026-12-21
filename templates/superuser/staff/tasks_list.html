@@ -168,7 +168,7 @@
 
 <!-- Task data for board view -->
 <script id="task-data" type="application/json">
-[{% for task in tasks %}{"pk":{{ task.pk }},"title":"{{ task.title|escapejs }}","assignee":"{{ task.assigned_to.full_name|escapejs }}","role":"{{ task.assigned_to.primary_role.name|escapejs }}","priority":"{{ task.priority }}","status":"{{ task.status }}","due":"{{ task.due_date|date:'M d'|default:'' }}","overdue":{{ task.is_overdue|lower }}}{% if not forloop.last %},{% endif %}{% endfor %}]
+[{% for task in tasks %}{"pk":{{ task.pk }},"title":"{{ task.title|escapejs }}","assignee":"{{ task.assigned_to.full_name|escapejs }}","role":"{{ task.assigned_to.primary_role.name|escapejs }}","priority":"{{ task.priority|escapejs }}","status":"{{ task.status|escapejs }}","due":"{{ task.due_date|date:'M d'|default:''|escapejs }}","overdue":{% if task.is_overdue %}true{% else %}false{% endif %}}{% if not forloop.last %},{% endif %}{% endfor %}]
 </script>
 
 <!-- Task Modal -->
@@ -285,12 +285,22 @@ function buildBoard() {
     card.style.cssText = `background:var(--bg-raised); border:1px solid var(--border); border-left:3px solid ${priorityColors[t.priority]||'var(--border)'}; border-radius:var(--radius-md); padding:12px; font-size:13px; transition:box-shadow var(--transition); cursor:pointer;`;
     card.onmouseover = () => card.style.boxShadow = 'var(--shadow-md)';
     card.onmouseout  = () => card.style.boxShadow = '';
-    card.innerHTML = `
-      <div style="font-weight:600; margin-bottom:6px; line-height:1.3;">${t.title}</div>
-      <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--text-muted);">
-        <span>${t.assignee}</span>
-        ${t.due ? `<span style="margin-left:auto; color:${t.overdue ? 'var(--danger)':'var(--text-muted)'};">📅 ${t.due}</span>` : ''}
-      </div>`;
+    const titleEl = document.createElement('div');
+    titleEl.style.cssText = 'font-weight:600; margin-bottom:6px; line-height:1.3;';
+    titleEl.textContent = t.title || '';
+    const metaEl = document.createElement('div');
+    metaEl.style.cssText = 'display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--text-muted);';
+    const assigneeEl = document.createElement('span');
+    assigneeEl.textContent = t.assignee || '';
+    metaEl.appendChild(assigneeEl);
+    if (t.due) {
+      const dueEl = document.createElement('span');
+      dueEl.style.marginLeft = 'auto';
+      dueEl.style.color = t.overdue ? 'var(--danger)' : 'var(--text-muted)';
+      dueEl.textContent = '📅 ' + t.due;
+      metaEl.appendChild(dueEl);
+    }
+    card.append(titleEl, metaEl);
     col.appendChild(card);
   });
   Object.entries(counts).forEach(([s,c]) => {

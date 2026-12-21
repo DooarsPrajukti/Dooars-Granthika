@@ -29,7 +29,7 @@
     <a href="{% url 'superuser:staff_list' %}" class="btn btn-secondary">← Staff</a>
     <a href="{% url 'superuser:staff_edit' member.pk %}" class="btn btn-primary">Edit</a>
     {% if member.status == 'active' %}
-    <form method="post" action="{% url 'superuser:staff_deactivate' member.pk %}" style="display:inline;" onsubmit="return confirm('Deactivate {{ member.full_name }}?')">
+    <form method="post" action="{% url 'superuser:staff_deactivate' member.pk %}" style="display:inline;" data-confirm-msg="Deactivate {{ member.full_name }}?">
       {% csrf_token %}
       <button type="submit" class="btn btn-warning">Deactivate</button>
     </form>

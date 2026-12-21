@@ -101,15 +101,20 @@
       </a>
       <nav class="portal-nav">
         {% block portal_nav %}{% endblock %}
+        {% if user.has_usable_password %}
         <a href="{% url 'portal:change_password' %}" class="{% block nav_pw %}{% endblock %}">
           <i class="fas fa-key"></i> Change Password
         </a>
+        {% endif %}
         <a href="{% url 'home' %}">
           <i class="fas fa-home"></i> Website Home
         </a>
-        <a href="{% url 'portal:portal_logout' %}">
-          <i class="fas fa-sign-out-alt"></i> Sign Out
-        </a>
+        <form method="post" action="{% url 'portal:portal_logout' %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" style="width:100%; background:none; border:none; display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; font-size:13.5px; font-weight:500; color:#cbd5e1; cursor:pointer; font-family:inherit;">
+            <i class="fas fa-sign-out-alt"></i> Sign Out
+          </button>
+        </form>
       </nav>
     </div>
     <div class="portal-user-box">

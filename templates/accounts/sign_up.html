@@ -1,10 +1,14 @@
 {% load static %}
-
-{% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/accounts/sign_up.css' %}" />
-{% endblock %}
-
-{% block content %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Library Registration — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/accounts/sign_up.css' %}" />
+</head>
+<body>
 
 <div class="auth-wrapper">
   <div class="register-container">
@@ -24,11 +28,9 @@
     </div>
 
     {% if messages %}
-      <div id="status-msg" class="status {% for message in messages %}{{ message.tags }}{% endfor %}">
-        {% for message in messages %}
-          {{ message }}
-        {% endfor %}
-      </div>
+      {% for message in messages %}
+        <div id="status-msg" class="status {{ message.tags|default:'info' }}">{{ message }}</div>
+      {% endfor %}
     {% else %}
       <div id="status-msg" class="status"></div>
     {% endif %}
@@ -110,6 +112,7 @@
                 type="text"
                 id="libraryName"
                 name="library_name"
+                value="{{ post.library_name|default:request.POST.library_name|default:'' }}"
                 placeholder="Library Name"
                 autofocus
               />
@@ -144,6 +147,7 @@
                 type="text"
                 id="instituteName"
                 name="institute_name"
+                value="{{ post.institute_name|default:request.POST.institute_name|default:'' }}"
                 placeholder="Institution Name"
               />
             </div>
@@ -165,6 +169,7 @@
                 type="email"
                 id="instituteEmail"
                 name="institute_email"
+                value="{{ post.institute_email|default:request.POST.institute_email|default:'' }}"
                 placeholder="Official Email"
               />
             </div>
@@ -178,6 +183,7 @@
                 type="tel"
                 id="phoneNumber"
                 name="phone_number"
+                value="{{ post.phone_number|default:request.POST.phone_number|default:'' }}"
                 placeholder="Phone Number"
               />
             </div>
@@ -191,6 +197,7 @@
                 type="text"
                 id="address"
                 name="address"
+                value="{{ post.address|default:request.POST.address|default:'' }}"
                 placeholder="Address"
               />
             </div>
@@ -257,6 +264,7 @@
                 type="text"
                 id="adminFullName"
                 name="admin_full_name"
+                value="{{ post.admin_full_name|default:request.POST.admin_full_name|default:'' }}"
                 placeholder="Administrator Full Name"
               />
             </div>
@@ -338,7 +346,7 @@
       </button>
 
       <h6 class='signup-text'>Already have an account?
-        <a class='signup-link' href="/authentication/sign_in/">Login here</a>
+        <a class='signup-link' href="{% url 'accounts:signin' %}">Login here</a>
       </h6>
 
     </form>
@@ -346,9 +354,7 @@
   </div>
 </div>
 
-{% endblock %}
-
-{% block extra_js %}
 <script src="{% static 'js/accounts/location_cascade.js' %}"></script>
 <script src="{% static 'js/accounts/sign_up.js' %}"></script>
-{% endblock %}
+</body>
+</html>

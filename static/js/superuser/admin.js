@@ -116,11 +116,18 @@ const Toast = {
 
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `
-      <span style="color:${colors[type] || colors.info};font-size:16px;font-weight:700;flex-shrink:0;">${icons[type] || icons.info}</span>
-      <span style="flex:1;">${message}</span>
-      <button onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--text-muted);font-size:16px;line-height:1;padding:0;margin-left:8px;cursor:pointer;">×</button>
-    `;
+    const iconSpan = document.createElement('span');
+    iconSpan.style.cssText = `color:${colors[type] || colors.info};font-size:16px;font-weight:700;flex-shrink:0;`;
+    iconSpan.textContent = icons[type] || icons.info;
+    const msgSpan = document.createElement('span');
+    msgSpan.style.flex = '1';
+    msgSpan.textContent = String(message ?? '');
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.style.cssText = 'background:none;border:none;color:var(--text-muted);font-size:16px;line-height:1;padding:0;margin-left:8px;cursor:pointer;';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => toast.remove());
+    toast.append(iconSpan, msgSpan, closeBtn);
 
     this.container.appendChild(toast);
 
@@ -186,6 +193,35 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 });
+
+/* ── Safe Confirm Dialogs (no inline JS injection) ──────── */
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('form[data-confirm-msg]').forEach(form => {
+    form.addEventListener('submit', (e) => {
+      if (!window.confirm(form.dataset.confirmMsg || 'Are you sure?')) {
+        e.preventDefault();
+      }
+    });
+  });
+});
+
+/* ── Formula-Safe CSV Export Helper ─────────────────────── */
+window.safeExportTable = function (id, filename) {
+  const rows = document.querySelectorAll('#' + id + ' tr');
+  const csv = Array.from(rows).map(r =>
+    Array.from(r.querySelectorAll('th,td')).slice(0, -1).map(c => {
+      let val = (c.textContent || '').trim();
+      if (/^[=+\-@\t\r\n]/.test(val)) val = "'" + val;
+      return `"${val.replace(/"/g, '""')}"`;
+    }).join(',')
+  ).join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 
 /* ── Confirm Button Loading State ───────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
