@@ -366,7 +366,7 @@ def register_library(request):
             )
             if wait > 0:
                 messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             ok_rl, err_rl = check_otp_send_rate_limit(
                 scope=OTPVerification.SCOPE_LIBRARY,
@@ -375,7 +375,7 @@ def register_library(request):
             )
             if not ok_rl:
                 messages.error(request, err_rl)
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             otp_rec, _ = issue_otp(
                 scope=OTPVerification.SCOPE_LIBRARY,
@@ -389,12 +389,12 @@ def register_library(request):
                     request,
                     "Unable to send verification OTP email right now. Please check email/SMTP settings or try again shortly.",
                 )
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             pending["otp_id"] = otp_rec.pk
             request.session[session_key] = pending
             messages.success(request, f"A fresh verification OTP has been sent to {pending['masked_email']}.")
-            return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+            return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
         if action == "verify_otp":
             if not pending:
@@ -404,7 +404,7 @@ def register_library(request):
             ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
             if not ok_rl:
                 messages.error(request, err_rl)
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             otp_code = request.POST.get("otp_code", "").strip()
             ok, _, err = verify_otp(
@@ -416,7 +416,7 @@ def register_library(request):
             )
             if not ok:
                 messages.error(request, err)
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             institute_email = pending["institute_email"]
             if User.objects.filter(email__iexact=institute_email).exists() or Library.objects.filter(institute_email__iexact=institute_email).exists():
@@ -482,7 +482,7 @@ def register_library(request):
                 import logging
                 logging.getLogger(__name__).exception("Library registration failed: %s", e)
                 messages.error(request, "Registration failed due to a server error. Please try again.")
-                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+                return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             request.session.pop(session_key, None)
             _send_email(
@@ -623,9 +623,9 @@ def register_library(request):
         }
         request.session[session_key] = pending
         messages.success(request, f"A 6-digit verification OTP has been sent to {pending['masked_email']}.")
-        return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+        return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
-    return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending})
+    return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
 
 # ==========================================================

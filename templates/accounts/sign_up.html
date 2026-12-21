@@ -112,7 +112,7 @@
                 type="text"
                 id="libraryName"
                 name="library_name"
-                value="{{ post.library_name|default:request.POST.library_name|default:'' }}"
+                value="{{ post.library_name|default:'' }}"
                 placeholder="Library Name"
                 autofocus
               />
@@ -147,7 +147,7 @@
                 type="text"
                 id="instituteName"
                 name="institute_name"
-                value="{{ post.institute_name|default:request.POST.institute_name|default:'' }}"
+                value="{{ post.institute_name|default:'' }}"
                 placeholder="Institution Name"
               />
             </div>
@@ -169,7 +169,7 @@
                 type="email"
                 id="instituteEmail"
                 name="institute_email"
-                value="{{ post.institute_email|default:request.POST.institute_email|default:'' }}"
+                value="{{ post.institute_email|default:'' }}"
                 placeholder="Official Email"
               />
             </div>
@@ -183,7 +183,7 @@
                 type="tel"
                 id="phoneNumber"
                 name="phone_number"
-                value="{{ post.phone_number|default:request.POST.phone_number|default:'' }}"
+                value="{{ post.phone_number|default:'' }}"
                 placeholder="Phone Number"
               />
             </div>
@@ -197,7 +197,7 @@
                 type="text"
                 id="address"
                 name="address"
-                value="{{ post.address|default:request.POST.address|default:'' }}"
+                value="{{ post.address|default:'' }}"
                 placeholder="Address"
               />
             </div>
@@ -264,7 +264,7 @@
                 type="text"
                 id="adminFullName"
                 name="admin_full_name"
-                value="{{ post.admin_full_name|default:request.POST.admin_full_name|default:'' }}"
+                value="{{ post.admin_full_name|default:'' }}"
                 placeholder="Administrator Full Name"
               />
             </div>
