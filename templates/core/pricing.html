@@ -112,8 +112,8 @@
         <li style="--feature-index: 14"><span class="check">✓</span> Priority support (24/7)</li>
         {% endif %}
 
-        {# ── Extra features_list from plan model ── #}
-        {% for feature in plan.features_list %}
+        {# ── Extra feature_list from plan model ── #}
+        {% for feature in plan.feature_list %}
         <li style="--feature-index: {{ forloop.counter|add:11 }}"><span class="check">✓</span> {{ feature }}</li>
         {% endfor %}
       </ul>

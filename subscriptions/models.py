@@ -175,8 +175,10 @@ class Plan(models.Model):
     @property
     def active_subscription_count(self):
         try:
-            from accounts.models import Subscription as AccSub
-            return AccSub.objects.filter(plan=self.slug, is_active=True).count()
+            return self.subscriptions.filter(
+                status__in=(Subscription.STATUS_ACTIVE, Subscription.STATUS_TRIAL),
+                expiry_date__gte=date.today(),
+            ).count()
         except Exception:
             return 0
         
@@ -267,6 +269,7 @@ class Subscription(models.Model):
         try:
             from accounts.models import Subscription as AccSub
             valid_plans = {c[0] for c in AccSub.PLAN_CHOICES}
+            is_free_plan = bool(self.plan and (self.plan.is_free or self.plan.tier == Plan.TIER_FREE))
             mapped_plan = self.plan.tier if self.plan and self.plan.tier in valid_plans else "basic"
             AccSub.objects.update_or_create(
                 library=self.library,
@@ -274,7 +277,7 @@ class Subscription(models.Model):
                     "plan":        mapped_plan,
                     "start_date":  self.start_date,
                     "expiry_date": self.expiry_date,
-                    "is_active":   self.status in (self.STATUS_ACTIVE, self.STATUS_TRIAL),
+                    "is_active":   (not is_free_plan) and self.status in (self.STATUS_ACTIVE, self.STATUS_TRIAL),
                 },
             )
         except Exception:
@@ -415,47 +418,55 @@ class Payment(models.Model):
         return f"Payment {self.payment_id} — {self.library} ({self.status})"
 
     def mark_success(self) -> None:
-        """Mark payment as successful, activate the subscription, and record BillingTransaction."""
+        """Atomically mark payment as successful, activate the subscription, and record BillingTransaction."""
         from django.db import transaction as db_txn
         with db_txn.atomic():
-            if self.status == self.STATUS_SUCCESS:
+            locked = Payment.objects.select_for_update().get(pk=self.pk)
+            if locked.status == self.STATUS_SUCCESS:
+                self.status = locked.status
+                self.paid_at = locked.paid_at
+                self.subscription = locked.subscription
                 return
-            self.status  = self.STATUS_SUCCESS
-            self.paid_at = timezone.now()
-            self.save(update_fields=["status", "paid_at", "updated_at"])
+            locked.status  = self.STATUS_SUCCESS
+            locked.paid_at = timezone.now()
+            locked.save(update_fields=["status", "paid_at", "updated_at"])
             sub, _ = Subscription.objects.get_or_create(
-                library=self.library,
-                defaults={"plan": self.plan, "expiry_date": date.today() + timedelta(days=self.plan.duration_days)},
+                library=locked.library,
+                defaults={"plan": locked.plan, "expiry_date": date.today() + timedelta(days=locked.plan.duration_days)},
             )
-            sub.activate(self.plan)
+            sub.activate(locked.plan)
+            locked.subscription = sub
+            locked.save(update_fields=["subscription"])
+            self.status = locked.status
+            self.paid_at = locked.paid_at
             self.subscription = sub
-            self.save(update_fields=["subscription"])
 
             try:
                 from superuser.models import BillingTransaction
-                ref = f"SUB-{self.payment_id.hex[:12].upper()}"
+                ref = f"SUB-{locked.payment_id.hex[:12].upper()}"
                 if not BillingTransaction.objects.filter(reference=ref).exists():
-                    acc_sub = getattr(self.library, "subscription", None)
+                    acc_sub = getattr(locked.library, "subscription", None)
                     BillingTransaction.objects.create(
-                        library=self.library,
+                        library=locked.library,
                         accounts_subscription=acc_sub,
-                        plan_name=self.plan.slug,
-                        library_name=self.library.library_name,
+                        plan_name=locked.plan.slug,
+                        library_name=locked.library.library_name,
                         reference=ref,
                         status=BillingTransaction.STATUS_PAID,
                         type=BillingTransaction.TYPE_UPGRADE if sub.renewal_count > 1 else BillingTransaction.TYPE_INITIAL,
-                        amount=self.amount,
-                        currency=self.currency,
-                        gateway=self.get_payment_method_display(),
-                        gateway_reference=self.gateway_payment_id or self.gateway_order_id,
-                        payment_method=self.payment_method,
-                        subtotal=self.amount,
-                        net_amount=self.amount,
+                        amount=locked.amount,
+                        currency=locked.currency,
+                        gateway=locked.get_payment_method_display(),
+                        gateway_reference=locked.gateway_payment_id or locked.gateway_order_id,
+                        payment_method=locked.payment_method,
+                        subtotal=locked.amount,
+                        net_amount=locked.amount,
                         period_start=sub.start_date,
                         period_end=sub.expiry_date,
                     )
             except Exception:
-                pass
+                import logging
+                logging.getLogger(__name__).exception("BillingTransaction sync failed for payment %s", locked.pk)
 
     def mark_failed(self, notes: str = "") -> None:
         self.status = self.STATUS_FAILED

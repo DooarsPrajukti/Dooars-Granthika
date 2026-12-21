@@ -245,8 +245,8 @@ document.addEventListener('DOMContentLoaded', function() {
         e.preventDefault();
         const query = e.target.value.trim();
         if (query.length > 0) {
-          // Redirect to search results page
-          window.location.href = `/search/?q=${encodeURIComponent(query)}`;
+          // Redirect to Books search (existing endpoint)
+          window.location.href = `/books/?q=${encodeURIComponent(query)}`;
         }
       }
     });

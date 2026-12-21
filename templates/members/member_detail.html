@@ -215,7 +215,7 @@
       <h2>
         <i class="fas fa-history"></i> Recent Transactions
       </h2>
-      <a href="#" class="btn btn-secondary">
+      <a href="{% url 'transactions:transaction_list' %}?q={{ member.member_id|urlencode }}" class="btn btn-secondary">
         View All <i class="fas fa-arrow-right"></i>
       </a>
     </div>
@@ -237,9 +237,9 @@
         {% for transaction in transactions %}
         <tr>
           <td>
-            <strong>{{ transaction.book_title }}</strong>
+            <strong>{{ transaction.book.title|default:transaction.book_title|default:"—" }}</strong>
             <br>
-            <small style="color: #9ca3af;">{{ transaction.book_author|default:"" }}</small>
+            <small style="color: #9ca3af;">{{ transaction.book.author|default:transaction.book_author|default:"" }}</small>
           </td>
           <td>{{ transaction.issue_date|date:"M d, Y" }}</td>
           <td>{{ transaction.due_date|date:"M d, Y" }}</td>

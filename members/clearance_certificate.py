@@ -101,6 +101,9 @@ def _cert_number(member_id: str, institution_name: str, role: str) -> str:
     return f"{short}/{prefix}/{year}/{serial}"
 
 
+from xml.sax.saxutils import escape as _xml_escape
+from core.security import sanitize_filename
+
 def _student_body(
     member_name: str,
     member_id: str,
@@ -117,13 +120,14 @@ def _student_body(
         "As per the library records, there are no dues pending against his/her name.<br/><br/>"
         if show_dues_line else ""
     )
+    e = lambda v: _xml_escape(str(v or ""))
     return (
-        f"This is to certify that Mr./Ms. <b>{member_name}</b>, "
-        f"Registration No.: <b>{member_id}</b>, a member of <b>{department}</b> "
-        f"at <b>{institution_name}</b>, has returned all the books and other library "
-        f"materials borrowed from the {institution_name} Library.<br/><br/>"
+        f"This is to certify that Mr./Ms. <b>{e(member_name)}</b>, "
+        f"Registration No.: <b>{e(member_id)}</b>, a member of <b>{e(department)}</b> "
+        f"at <b>{e(institution_name)}</b>, has returned all the books and other library "
+        f"materials borrowed from the {e(institution_name)} Library.<br/><br/>"
         f"{dues_line}"
-        f"This certificate is issued upon request for the purpose of <b>{purpose}</b>.<br/><br/>"
+        f"This certificate is issued upon request for the purpose of <b>{e(purpose)}</b>.<br/><br/>"
         f"We wish him/her success in future endeavors."
     )
 
@@ -140,14 +144,15 @@ def _teacher_body(
     Certificate body paragraph for Teacher / Faculty members.
     Mirrors TeacherBodytext() in the original.
     """
+    e = lambda v: _xml_escape(str(v or ""))
     return (
-        f"This is to certify that Mr./Ms. <b>{member_name}</b>, "
-        f"Employee ID: <b>{member_id}</b>, working as <b>{designation}</b> "
-        f"in the <b>{department}</b> department of <b>{institution_name}</b>, "
+        f"This is to certify that Mr./Ms. <b>{e(member_name)}</b>, "
+        f"Employee ID: <b>{e(member_id)}</b>, working as <b>{e(designation)}</b> "
+        f"in the <b>{e(department)}</b> department of <b>{e(institution_name)}</b>, "
         f"has returned all the books and other library materials borrowed from "
-        f"the {institution_name} Library.<br/><br/>"
+        f"the {e(institution_name)} Library.<br/><br/>"
         f"As per the library records, there are no dues pending against his/her name.<br/><br/>"
-        f"This certificate is issued upon request for the purpose of <b>{purpose}</b>.<br/><br/>"
+        f"This certificate is issued upon request for the purpose of <b>{e(purpose)}</b>.<br/><br/>"
         f"We wish him/her success in future endeavors."
     )
 
@@ -217,7 +222,7 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
 
     cert_no    = _cert_number(member.member_id, institution_name, role)
     date_today = datetime.today().strftime("%d/%m/%Y")
-    filename   = f"clearance_{member.member_id}.pdf"
+    filename   = sanitize_filename(f"clearance_{member.member_id}.pdf", default="clearance.pdf")
 
     # ── Body text (role-aware) ─────────────────────────────────────────────────
     if role == "teacher":
@@ -265,13 +270,13 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
     # ── Build elements list (mirrors original generate_library_clearance_certificate) ──
     elements = [
         # Institution header
-        Paragraph(institution_name.upper(), bold_center),
+        Paragraph(_xml_escape(institution_name.upper()), bold_center),
         Spacer(1, 0.06 * inch),
-        Paragraph(institution_address, normal_center),
+        Paragraph(_xml_escape(institution_address), normal_center),
     ]
 
     if institution_email:
-        elements.append(Paragraph(f"Email: {institution_email.lower()}", normal_center))
+        elements.append(Paragraph(f"Email: {_xml_escape(institution_email.lower())}", normal_center))
 
     elements += [
         Spacer(1, 0.1 * inch),
@@ -321,7 +326,7 @@ def build_clearance_pdf(member, library=None) -> tuple[bytes, str]:
             HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#e5e7eb")),
             Spacer(1, 0.1 * inch),
             Paragraph(
-                f"Digitally recorded — cleared by: {cleared_by_name} "
+                f"Digitally recorded — cleared by: {_xml_escape(cleared_by_name)} "
                 f"on {member.clearance_date.strftime('%d %B %Y') if member.clearance_date else date_today}",
                 small_gray,
             ),

@@ -47,10 +47,15 @@ def _month_range(n: int = 12):
     ordered oldest first.
     """
     today = date.today()
+    y, m = today.year, today.month
     months = []
-    for i in range(n - 1, -1, -1):
-        d = (today.replace(day=1) - timedelta(days=i * 28)).replace(day=1)
-        months.append((d.year, d.month))
+    for _ in range(n):
+        months.append((y, m))
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    months.reverse()
     return months
 
 
@@ -80,9 +85,12 @@ def library_logo(request):
         or getattr(library, "logo_mime_type", None)
         or "image/jpeg"
     ).strip() or "image/jpeg"
+    if mime_type not in ("image/jpeg", "image/png", "image/webp"):
+        mime_type = "application/octet-stream"
 
     response = HttpResponse(logo_bytes, content_type=mime_type)
     response["Cache-Control"] = "private, max-age=3600"
+    response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -176,7 +184,7 @@ def process_payment(request):
         "fine_id":                fine.fine_id if fine else "",
         "member_id":              member.pk if member else "",
         "members_with_fines":     members_with_fines,
-        "payment_method_choices": Fine.PAYMENT_METHOD_CHOICES,
+        "payment_method_choices": [c for c in Payment.METHOD_CHOICES if c[0] != "waiver"],
     })
 
 
@@ -218,10 +226,16 @@ def cash_payment(request):
     library = _get_library_or_404(request)
 
     fine_id         = request.POST.get("fine_id", "").strip()
+    if not fine_id:
+        messages.error(request, "Fine ID is required.")
+        return redirect("transactions:fine_list")
     pay_all         = request.POST.get("pay_all") == "1"
     raw_method      = request.POST.get("method", Payment.METHOD_CASH).strip()
     valid_methods   = {c[0] for c in Payment.METHOD_CHOICES}
-    method          = raw_method if raw_method in valid_methods else Payment.METHOD_CASH
+    if raw_method not in valid_methods:
+        messages.error(request, "Invalid payment method selected.")
+        return redirect("transactions:fine_list")
+    method          = raw_method
     transaction_ref = request.POST.get("transaction_ref", "").strip()
 
     with db_txn.atomic():
@@ -424,11 +438,9 @@ def confirm_recovery(request):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @login_required
+@require_POST
 def waive_fine(request, fine_id):
-    """Mark a fine as waived (no payment collected)."""
-    if request.method != "POST":
-        return redirect("transactions:fine_list")
-
+    """Mark a fine as waived (no payment collected) and settle parent transaction if clear."""
     library = _get_library_or_404(request)
     fine = get_object_or_404(
         Fine.objects.for_library(library).select_related("transaction__member"),
@@ -436,10 +448,34 @@ def waive_fine(request, fine_id):
     )
 
     if fine.status == Fine.STATUS_UNPAID:
-        fine.status    = Fine.STATUS_WAIVED
-        fine.paid_date = date.today()
-        fine.payment_method = Fine.METHOD_WAIVER
-        fine.save(update_fields=["status", "paid_date", "payment_method", "updated_at"])
+        with db_txn.atomic():
+            fine.status         = Fine.STATUS_WAIVED
+            fine.paid_date      = date.today()
+            fine.payment_method = Fine.METHOD_WAIVER
+            fine.save(update_fields=["status", "paid_date", "payment_method", "updated_at"])
+            # Sync parent transaction & unblock member if no unpaid fines / overdue loans remain
+            if fine.transaction_id:
+                txn = fine.transaction
+                remaining_unpaid = Fine.objects.for_library(library).filter(
+                    transaction=txn, status=Fine.STATUS_UNPAID
+                ).exists()
+                if not remaining_unpaid:
+                    from transactions.models import Transaction as _Txn
+                    txn.fine_paid = True
+                    txn.fine_paid_date = date.today()
+                    upd = ["fine_paid", "fine_paid_date", "updated_at"]
+                    if txn.status == _Txn.STATUS_OVERDUE:
+                        txn.status = _Txn.STATUS_OVERDUE_SETTLED
+                        upd.append("status")
+                    txn.save(update_fields=upd)
+                    member = txn.member
+                    if member and member.status == "blocked":
+                        still_overdue = _Txn.objects.for_library(library).filter(
+                            member=member, status=_Txn.STATUS_OVERDUE
+                        ).exists()
+                        if not still_overdue:
+                            member.status = "active"
+                            member.save(update_fields=["status"])
         member_label = (
             f"{fine.transaction.member.first_name} {fine.transaction.member.last_name}".strip()
             if fine.transaction and fine.transaction.member else (fine.member_name or "Member")
@@ -459,15 +495,16 @@ def waive_fine(request, fine_id):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @login_required
+@require_POST
 def create_online_order(request):
     """
-    POST/GET ?fine_id=<id>
+    POST fine_id=<id>
 
     Creates a Razorpay order and a pending Payment record, returning JSON:
         { order_id, amount (paise), key_id, fine_id, member }
     """
     library = _get_library_or_404(request)
-    fine_id = (request.GET.get("fine_id") or request.POST.get("fine_id") or "").strip()
+    fine_id = (request.POST.get("fine_id") or "").strip()
 
     fine = get_object_or_404(
         Fine.objects.for_library(library), fine_id=fine_id
@@ -510,8 +547,10 @@ def create_online_order(request):
 
     except ImportError:
         return JsonResponse({"error": "razorpay package is not installed."}, status=500)
-    except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=500)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("create_online_order failed")
+        return JsonResponse({"error": "Unable to create payment order. Please try again."}, status=500)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -519,23 +558,25 @@ def create_online_order(request):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @login_required
+@require_POST
 def payment_success(request):
     """
     Handles the Razorpay callback after a successful online payment.
-    Verifies razorpay_signature using the library's key_secret before settling.
+    Verifies razorpay_signature using the library's key_secret and binds the
+    order strictly to a pre-created pending Payment record for this fine.
     """
     library             = _get_library_or_404(request)
-    razorpay_order_id   = (request.POST.get("razorpay_order_id") or request.GET.get("razorpay_order_id") or "").strip()
-    razorpay_payment_id = (request.POST.get("razorpay_payment_id") or request.GET.get("razorpay_payment_id") or "").strip()
-    razorpay_signature  = (request.POST.get("razorpay_signature") or request.GET.get("razorpay_signature") or "").strip()
-    fine_id             = (request.POST.get("fine_id") or request.GET.get("fine_id") or "").strip()
+    razorpay_order_id   = (request.POST.get("razorpay_order_id") or "").strip()
+    razorpay_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    razorpay_signature  = (request.POST.get("razorpay_signature") or "").strip()
+    fine_id             = (request.POST.get("fine_id") or "").strip()
 
     fine = get_object_or_404(Fine.objects.for_library(library), fine_id=fine_id)
 
     # Idempotency check if payment already recorded for this gateway_payment_id
     if razorpay_payment_id:
         existing = Payment.objects.filter(
-            library=library, gateway_payment_id=razorpay_payment_id, status=Payment.STATUS_SUCCESS
+            library=library, fine=fine, gateway_payment_id=razorpay_payment_id, status=Payment.STATUS_SUCCESS
         ).first()
         if existing:
             return redirect("finance:payment_receipt", payment_id=existing.pk)
@@ -565,22 +606,14 @@ def payment_success(request):
         messages.warning(request, "Fine is already settled.")
         return redirect("transactions:fine_list")
 
-    payment = Payment.objects.filter(
-        library=library, fine=fine, gateway_order_id=razorpay_order_id, status=Payment.STATUS_PENDING
-    ).first()
-    if payment is None:
-        payment = Payment.objects.create(
-            fine               = fine,
-            amount             = fine.amount,
-            method             = Payment.METHOD_ONLINE,
-            status             = Payment.STATUS_PENDING,
-            receipt_number     = generate_receipt_number(library),
-            library            = library,
-            gateway_order_id   = razorpay_order_id,
-            gateway_payment_id = razorpay_payment_id,
-            collected_by       = request.user.get_full_name() or request.user.username,
-        )
-    payment.mark_success(gateway_payment_id=razorpay_payment_id)
+    with db_txn.atomic():
+        payment = Payment.objects.select_for_update().filter(
+            library=library, fine=fine, gateway_order_id=razorpay_order_id, status=Payment.STATUS_PENDING
+        ).first()
+        if payment is None:
+            messages.error(request, "No matching pending payment order found for this fine.")
+            return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
+        payment.mark_success(gateway_payment_id=razorpay_payment_id)
 
     return redirect("finance:payment_receipt", payment_id=payment.pk)
 
@@ -594,8 +627,8 @@ def payment_success(request):
 def razorpay_webhook(request, library_id):
     """
     Webhook endpoint: POST /finance/webhook/razorpay/<library_id>/
-    Verifies X-Razorpay-Signature (fail-closed when webhook_secret is set)
-    and transitions pending payments for THIS library to SUCCESS.
+    Fail-closed: requires a configured webhook_secret and valid X-Razorpay-Signature,
+    and checks status/currency/amount before marking pending payments as SUCCESS.
     """
     from accounts.models import Library
 
@@ -605,26 +638,31 @@ def razorpay_webhook(request, library_id):
     except Exception:
         return HttpResponse(status=404)
 
+    if not ps.webhook_secret:
+        return HttpResponse(status=403)
+
     signature = request.headers.get("X-Razorpay-Signature", "")
-    if ps.webhook_secret:
-        if not signature:
-            return HttpResponse(status=400)
-        import hmac, hashlib
-        expected = hmac.new(
-            ps.webhook_secret.encode(),
-            request.body,
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(expected, signature):
-            return HttpResponse(status=400)
+    if not signature:
+        return HttpResponse(status=400)
+    import hmac, hashlib
+    expected = hmac.new(
+        ps.webhook_secret.encode(),
+        request.body,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        return HttpResponse(status=400)
 
     try:
         payload = json.loads(request.body)
         event = payload.get("event", "")
         if event == "payment.captured":
             entity = payload["payload"]["payment"]["entity"]
+            if entity.get("status") != "captured" or entity.get("currency") != "INR":
+                return HttpResponse(status=200)
             pid = entity["id"]
             oid = entity.get("order_id", "")
+            amount_paise = int(entity.get("amount") or 0)
             qs = Payment.objects.filter(
                 library=library,
                 status=Payment.STATUS_PENDING,
@@ -635,9 +673,11 @@ def razorpay_webhook(request, library_id):
                 qs = qs.filter(gateway_payment_id=pid)
 
             for p in qs:
-                p.mark_success(gateway_payment_id=pid)
+                if int(p.amount * 100) == amount_paise:
+                    p.mark_success(gateway_payment_id=pid)
     except Exception:
-        pass
+        import logging
+        logging.getLogger(__name__).exception("razorpay_webhook processing failed for library %s", library_id)
 
     return HttpResponse(status=200)
 
@@ -786,11 +826,12 @@ def expense_list(request):
         writer.writerow(["Date", "Description", "Category", "Amount", "Recorded By", "Notes"])
         for e in expenses:
             writer.writerow([
-                e.date, e.description,
-                e.get_category_display() if e.category else "",
+                e.date,
+                _csv_cell(e.description),
+                _csv_cell(e.get_category_display() if e.category else ""),
                 e.amount,
-                e.recorded_by,
-                e.notes,
+                _csv_cell(e.recorded_by),
+                _csv_cell(e.notes),
             ])
         return response
 
@@ -836,10 +877,11 @@ def add_expense(request, expense_id=None):
         else:
             try:
                 amount = Decimal(amount_raw)
-                if amount <= 0:
-                    raise ValueError("Amount must be positive.")
+                if not amount.is_finite() or amount <= 0 or amount > Decimal("99999999.99"):
+                    raise ValueError("Amount out of range.")
+                amount = amount.quantize(Decimal("0.01"))
             except Exception:
-                messages.error(request, "Enter a valid positive amount.")
+                messages.error(request, "Enter a valid positive amount (max 99,999,999.99).")
                 amount = None
 
             if amount is not None:
@@ -1105,8 +1147,12 @@ def cash_book(request):
         writer.writerow(["Date", "Type", "Description", "Reference", "Amount", "Running Balance"])
         for e in entries:
             writer.writerow([
-                e["date"], e["entry_type"], e["description"],
-                e["ref"], e["amount"], e["running_balance"],
+                e["date"],
+                _csv_cell(e["entry_type"]),
+                _csv_cell(e["description"]),
+                _csv_cell(e["ref"]),
+                e["amount"],
+                e["running_balance"],
             ])
         return response
 

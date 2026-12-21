@@ -354,8 +354,17 @@ class AdminPlanDeleteView(SuperuserRequiredMixin, DeleteView):
     success_url   = reverse_lazy("subscriptions:admin_plan_list")
 
     def form_valid(self, form):
-        messages.success(self.request, "Plan deleted.")
-        return super().form_valid(form)
+        from django.db.models import ProtectedError
+        try:
+            response = super().form_valid(form)
+            messages.success(self.request, "Plan deleted.")
+            return response
+        except ProtectedError:
+            messages.error(
+                self.request,
+                "Cannot delete this plan because active subscriptions or payments still reference it. Deactivate it instead.",
+            )
+            return redirect(self.success_url)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

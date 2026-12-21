@@ -225,31 +225,41 @@ def _auto_mark_lost_sync(library, Transaction, Fine) -> None:
         try:
             from django.db import transaction as _dbt
             with _dbt.atomic():
+                # Compute overdue fine BEFORE flipping status to STATUS_LOST
+                # (txn.overdue_days returns 0 once status == STATUS_LOST)
+                fine_amount = Decimal(max(0, txn.overdue_days)) * (txn.fine_rate_per_day or Decimal("0.00"))
                 txn.status    = Transaction.STATUS_LOST
                 txn.lost_date = _date.today()
                 txn.notes     = (txn.notes or "") + " [Auto-marked lost: overdue > 60 days]"
                 txn.save(update_fields=["status", "lost_date", "notes", "updated_at"])
                 book = txn.book
-                book.total_copies     = max(0, book.total_copies - 1)
-                book.available_copies = min(book.available_copies, book.total_copies)
-                book.save(update_fields=["total_copies", "available_copies"])
+                if txn.book_copy_id:
+                    from books.models import BookCopy as _BC
+                    bc = txn.book_copy
+                    bc.status = _BC.Status.LOST
+                    bc.save(update_fields=["status", "updated_at"])
+                else:
+                    book.total_copies     = max(0, book.total_copies - 1)
+                    book.available_copies = min(book.available_copies, book.total_copies)
+                    book.save(update_fields=["total_copies", "available_copies"])
                 MissingBook.objects.update_or_create(
                     transaction=txn,
                     defaults={
-                        "library":       library,
-                        "book":          book,
-                        "status":        MissingBook.STATUS_LOST,
-                        "reported_date": _date.today(),
-                        "notes":         "Auto-marked lost: overdue > 60 days",
+                        "library":        library,
+                        "book":           book,
+                        "status":         MissingBook.STATUS_LOST,
+                        "reported_date":  _date.today(),
+                        "penalty_amount": fine_amount,
+                        "notes":          "Auto-marked lost: overdue > 60 days",
                     },
                 )
-                if auto_fine:
+                if auto_fine and fine_amount > Decimal("0.00"):
                     Fine.objects.get_or_create(
                         library=library,
                         transaction=txn,
                         fine_type=Fine.TYPE_LOST,
                         defaults={
-                            "amount": Decimal(txn.overdue_days) * txn.fine_rate_per_day,
+                            "amount": fine_amount,
                             "status": Fine.STATUS_UNPAID,
                         },
                     )
@@ -272,6 +282,7 @@ def _auto_block_overdue_members_sync(library, Transaction) -> None:
         )
         if overdue_member_ids:
             Member.objects.filter(
+                owner=library.user,
                 pk__in=overdue_member_ids,
                 status="active",
             ).update(status="blocked")

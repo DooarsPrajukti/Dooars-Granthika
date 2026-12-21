@@ -92,36 +92,30 @@ def _pending_counts(member, owner):
         pass
 
     if library is not None:
-        try:
-            from transactions.models import (
-                Transaction as TxnModel,
-                Fine as FineModel,
-            )
-            from django.db.models import Sum as _Sum
+        from transactions.models import Transaction as TxnModel
+        from finance.models import Fine as FineModel
+        from django.db.models import Sum as _Sum
 
-            pending_books = TxnModel.objects.for_library(library).filter(
-                member=member,
-                status__in=[TxnModel.STATUS_ISSUED, TxnModel.STATUS_OVERDUE],
-            ).count()
+        pending_books = TxnModel.objects.for_library(library).filter(
+            member=member,
+            status__in=[TxnModel.STATUS_ISSUED, TxnModel.STATUS_OVERDUE],
+        ).count()
 
-            lost_items = TxnModel.objects.for_library(library).filter(
-                member=member,
-                status=TxnModel.STATUS_LOST,
-            ).exclude(missing_record__status="recovered").count()
+        lost_items = TxnModel.objects.for_library(library).filter(
+            member=member,
+            status=TxnModel.STATUS_LOST,
+        ).exclude(missing_record__status="recovered").count()
 
-            # All unpaid fines: overdue + damage + lost-book penalties
-            pending_fines = (
-                FineModel.objects.for_library(library).filter(
-                    transaction__member=member,
-                    status=FineModel.STATUS_UNPAID,
-                ).aggregate(total=_Sum("amount"))["total"]
-                or 0
-            )
+        # All unpaid fines: overdue + damage + lost-book penalties
+        pending_fines = (
+            FineModel.objects.for_library(library).filter(
+                transaction__member=member,
+                status=FineModel.STATUS_UNPAID,
+            ).aggregate(total=_Sum("amount"))["total"]
+            or 0
+        )
 
-            return pending_books, pending_fines, lost_items
-
-        except Exception:
-            pass   # transactions app unavailable — fall through
+        return pending_books, pending_fines, lost_items
 
     # Legacy fallback: members.Transaction scoped by owner
     pending_books = Transaction.objects.filter(
@@ -544,11 +538,13 @@ def member_delete(request, pk):
     try:
         member.delete()
         if portal_user and not portal_user.is_superuser and not portal_user.is_staff:
-            try:
-                portal_user.delete()
-            except Exception:
-                portal_user.is_active = False
-                portal_user.save(update_fields=["is_active"])
+            from accounts.models import Library as _Library
+            if not _Library.objects.filter(user=portal_user).exists():
+                try:
+                    portal_user.delete()
+                except Exception:
+                    portal_user.is_active = False
+                    portal_user.save(update_fields=["is_active"])
     except Exception as exc:
         if json_resp:
             return JsonResponse(
@@ -605,6 +601,7 @@ def member_photo(request, pk):
     response = HttpResponse(photo_bytes, content_type=mime)
     response["ETag"] = etag
     response["Cache-Control"] = "private, max-age=0, must-revalidate"
+    response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -630,6 +627,11 @@ def member_reactivate(request, pk):
     member.inactive_since  = None
     member.inactive_reason = None
     member.save()
+    try:
+        from portal.services import sync_member_portal_status
+        sync_member_portal_status(member)
+    except Exception:
+        pass
 
     msg = f"Member {member.full_name} reactivated successfully!"
 
@@ -659,7 +661,8 @@ def member_mark_cleared(request, pk):
     pending_books, pending_fines, lost_items = _pending_counts(member, request.user)
     json_resp = _wants_json(request)
 
-    if pending_books == 0 and float(pending_fines) == 0 and lost_items == 0:
+    from decimal import Decimal as _D
+    if pending_books == 0 and _D(str(pending_fines or 0)) == _D("0.00") and lost_items == 0:
         member.clearance_status = "cleared"
         member.clearance_date   = timezone.now()
         member.cleared_by       = request.user
@@ -672,7 +675,7 @@ def member_mark_cleared(request, pk):
     else:
         msg = (
             f"Cannot clear {member.full_name}. "
-            f"Pending: {pending_books} book(s), ₹{pending_fines} in fines."
+            f"Pending: {pending_books} book(s), {lost_items} lost item(s), ₹{_D(str(pending_fines or 0)):.2f} in fines."
         )
         if json_resp:
             return JsonResponse({"success": False, "message": msg}, status=400)
@@ -682,26 +685,73 @@ def member_mark_cleared(request, pk):
 
 @login_required
 def send_reminder(request, pk):
-    """Send a reminder — POST only, returns JSON { success, message }."""
+    """Send an actual overdue/fine email reminder — POST only, returns JSON { success, message }."""
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed."}, status=405)
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
     pending_books, pending_fines, lost_items = _pending_counts(member, request.user)
 
-    # TODO: plug in actual e-mail / SMS here
+    if not member.email:
+        return JsonResponse(
+            {"success": False, "message": f"{member.full_name} does not have an email address on file."},
+            status=400,
+        )
+
+    library = getattr(request.user, "library", None)
+    sent = False
+    try:
+        from core import email_service
+        from transactions.models import Transaction as TxnModel
+        from finance.models import Fine as FineModel
+
+        overdue_txns = (
+            list(
+                TxnModel.objects.for_library(library)
+                .filter(member=member, status=TxnModel.STATUS_OVERDUE)
+                .select_related("book")
+            )
+            if library is not None else []
+        )
+        unpaid_fines = (
+            list(
+                FineModel.objects.for_library(library)
+                .filter(transaction__member=member, status=FineModel.STATUS_UNPAID)
+                .select_related("transaction", "transaction__book")
+            )
+            if library is not None else []
+        )
+        lib_name = library.library_name if library else "Dooars Granthika"
+        if overdue_txns:
+            sent = bool(email_service.send_overdue_reminder_email(member, overdue_txns))
+        elif unpaid_fines:
+            sent = bool(email_service.send_fine_daily_reminder(member, unpaid_fines, library_name=lib_name))
+        else:
+            return JsonResponse({
+                "success": True,
+                "message": f"{member.full_name} has no overdue books or unpaid fines to remind about.",
+            })
+    except Exception:
+        sent = False
+
+    if not sent:
+        return JsonResponse(
+            {"success": False, "message": f"Failed to queue reminder email to {member.email}."},
+            status=500,
+        )
+
     parts = []
     if pending_books:
         parts.append(f"{pending_books} unreturned book(s)")
     if float(pending_fines) > 0:
-        parts.append(f"₹{pending_fines:.2f} in unpaid fines")
+        parts.append(f"₹{float(pending_fines):.2f} in unpaid fines")
     if lost_items:
         parts.append(f"{lost_items} lost item(s)")
 
-    detail = "; ".join(parts) if parts else "no outstanding items"
+    detail = "; ".join(parts) if parts else "outstanding dues"
     return JsonResponse({
         "success": True,
-        "message": f"Reminder sent to {member.full_name} ({detail}).",
+        "message": f"Reminder email sent to {member.full_name} ({detail}).",
     })
 
 
@@ -717,10 +767,12 @@ def clearance_check(request):
     """
     if request.method == "POST":
         query = (request.POST.get("member_id") or "").strip()
+        if not query:
+            return JsonResponse({"success": False, "message": "Please enter a Member ID or phone number."}, status=400)
         try:
             member = (
                 Member.objects.filter(owner=request.user)
-                .filter(Q(member_id=query) | Q(phone=query))
+                .filter(Q(member_id__iexact=query) | Q(phone=query))
                 .select_related("department")
                 .first()
             )
@@ -741,6 +793,7 @@ def clearance_check(request):
                 "status":           member.status,
                 "clearance_status": member.clearance_status,
                 "pending_books":    pending_books,
+                "lost_items":       lost_items,
                 "pending_fines":    float(pending_fines),
                 "is_cleared":       is_cleared,
                 "clearance_date":   (
@@ -750,8 +803,10 @@ def clearance_check(request):
             }
             return JsonResponse({"success": True, "data": payload})
 
-        except Exception as exc:
-            return JsonResponse({"success": False, "message": str(exc)}, status=500)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("clearance_check failed")
+            return JsonResponse({"success": False, "message": "Could not complete clearance check. Please try again."}, status=500)
 
     # GET — pass departments context so the page renders cleanly
     return render(request, "members/clearance_check.html", _owner_ctx(request))
@@ -904,7 +959,7 @@ def clearance_certificate(request, pk):
         lines = [
             "LIBRARY CLEARANCE CERTIFICATE",
             "=" * 44,
-            f"Institution  : {getattr(library, 'name', 'Library') if library else 'Library'}",
+            f"Institution  : {getattr(library, 'library_name', 'Library') if library else 'Library'}",
             f"Member Name  : {member.full_name}",
             f"Member ID    : {member.member_id}",
             f"Role         : {member.get_role_display()}",
@@ -1038,40 +1093,35 @@ def _build_blocking_reasons(member, owner):
         pass
 
     if library is not None:
-        try:
-            from transactions.models import (
-                Transaction as TxnModel,
-                Fine        as FineModel,
-            )
-            from django.db.models import Sum as _Sum
+        from transactions.models import Transaction as TxnModel
+        from finance.models import Fine as FineModel
+        from django.db.models import Sum as _Sum
 
-            active_loans = TxnModel.objects.for_library(library).filter(
-                member=member,
-                status__in=[TxnModel.STATUS_ISSUED, TxnModel.STATUS_OVERDUE],
-            ).count()
+        active_loans = TxnModel.objects.for_library(library).filter(
+            member=member,
+            status__in=[TxnModel.STATUS_ISSUED, TxnModel.STATUS_OVERDUE],
+        ).count()
 
-            lost_items = TxnModel.objects.for_library(library).filter(
-                member=member,
-                status=TxnModel.STATUS_LOST,
-            ).exclude(missing_record__status="recovered").count()
+        lost_items = TxnModel.objects.for_library(library).filter(
+            member=member,
+            status=TxnModel.STATUS_LOST,
+        ).exclude(missing_record__status="recovered").count()
 
-            unpaid_fine = float(
-                FineModel.objects.for_library(library).filter(
-                    transaction__member=member,
-                    status=FineModel.STATUS_UNPAID,
-                ).aggregate(total=_Sum("amount"))["total"]
-                or _D("0.00")
-            )
+        unpaid_fine = float(
+            FineModel.objects.for_library(library).filter(
+                transaction__member=member,
+                status=FineModel.STATUS_UNPAID,
+            ).aggregate(total=_Sum("amount"))["total"]
+            or _D("0.00")
+        )
 
-            return {
-                "has_blocking": active_loans > 0 or lost_items > 0 or unpaid_fine > 0,
-                "active_loans":  active_loans,
-                "lost_items":    lost_items,
-                "unpaid_fine":   unpaid_fine,
-                "source":        "transactions_app",
-            }
-        except Exception:
-            pass   # fall through to legacy
+        return {
+            "has_blocking": active_loans > 0 or lost_items > 0 or unpaid_fine > 0,
+            "active_loans":  active_loans,
+            "lost_items":    lost_items,
+            "unpaid_fine":   unpaid_fine,
+            "source":        "transactions_app",
+        }
 
     # Legacy fallback
     active_loans = Transaction.objects.filter(

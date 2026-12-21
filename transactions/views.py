@@ -516,39 +516,48 @@ def _auto_mark_lost_overdue_books(library) -> None:
             try:
                 from django.db import transaction as _dbt
                 with _dbt.atomic():
+                    # Compute fine BEFORE setting status = STATUS_LOST
+                    lost_fine_amt = Decimal(str(txn.fine_amount or 0))
                     txn.status    = Transaction.STATUS_LOST
                     txn.lost_date = date.today()
                     txn.notes     = (txn.notes or "") + " [Auto-marked lost: overdue > 60 days]"
                     txn.save(update_fields=["status", "lost_date", "notes", "updated_at"])
                     book = txn.book
-                    book.total_copies     = max(0, book.total_copies - 1)
-                    book.available_copies = min(book.available_copies, book.total_copies)
-                    book.save(update_fields=["total_copies", "available_copies"])
+                    if txn.book_copy_id:
+                        from books.models import BookCopy as _BC
+                        bc = txn.book_copy
+                        bc.status = _BC.Status.LOST
+                        bc.save(update_fields=["status", "updated_at"])
+                    else:
+                        book.total_copies     = max(0, book.total_copies - 1)
+                        book.available_copies = min(book.available_copies, book.total_copies)
+                        book.save(update_fields=["total_copies", "available_copies"])
                     from .models import MissingBook
                     MissingBook.objects.update_or_create(
                         transaction=txn,
                         defaults={
-                            "library":       library,
-                            "book":          book,
-                            "status":        MissingBook.STATUS_LOST,
-                            "reported_date": date.today(),
-                            "notes":         "Auto-marked lost: overdue > 60 days",
+                            "library":        library,
+                            "book":           book,
+                            "status":         MissingBook.STATUS_LOST,
+                            "reported_date":  date.today(),
+                            "penalty_amount": lost_fine_amt,
+                            "notes":          "Auto-marked lost: overdue > 60 days",
                         },
                     )
-                    if _auto_fine_enabled(library):
+                    if _auto_fine_enabled(library) and lost_fine_amt > Decimal("0.00"):
                         from finance.models import Fine as _Fine
                         _Fine.objects.get_or_create(
                             library=library,
                             transaction=txn,
                             fine_type=_Fine.TYPE_LOST,
-                            defaults={"amount": txn.fine_amount or Decimal("0.00"), "status": _Fine.STATUS_UNPAID},
+                            defaults={"amount": lost_fine_amt, "status": _Fine.STATUS_UNPAID},
                         )
                 # ── Email: book auto-marked lost ───────────────────────────────
                 if _member_emails_on(library):
                     try:
                         _member = txn.member if hasattr(txn, "member") else None
                         if _member and getattr(_member, "email", None):
-                            _send_email("send_book_lost_email", _member, txn)
+                            _send_email("send_book_lost_email", _member, txn, penalty_amount=lost_fine_amt)
                     except Exception:
                         pass
             except Exception as exc:
@@ -588,6 +597,7 @@ def _auto_block_overdue_members(library) -> None:
                 members_to_notify = []
 
             Member.objects.filter(
+                owner=library.user,
                 pk__in=overdue_member_ids,
                 status="active",
             ).update(status="blocked")
@@ -1077,6 +1087,18 @@ def issue_book(request):
                     })
 
             with db_transaction.atomic():
+                if book_copy is not None:
+                    from books.models import BookCopy as _IssueBC
+                    locked_copy = _IssueBC.objects.select_for_update().get(pk=book_copy.pk)
+                    if locked_copy.status != _IssueBC.Status.AVAILABLE:
+                        messages.error(request, f'Copy "{locked_copy.copy_id}" is no longer available.')
+                        return redirect("transactions:issue_book")
+                    book_copy = locked_copy
+                else:
+                    if book.available_copy_count <= 0:
+                        messages.error(request, f'No available copies of "{book.title}" are in stock.')
+                        return redirect("transactions:issue_book")
+
                 txn = Transaction.objects.create(
                     library            = library,
                     member             = member,
@@ -1091,10 +1113,12 @@ def issue_book(request):
                     notes              = cd.get("notes", ""),
                 )
 
-                # Mark copy as borrowed (matches BookCopy.Status.BORROWED)
+                # Mark copy as borrowed (sets borrowed_at, clears returned_at, syncs counts)
                 if book_copy is not None:
                     book_copy.status = "borrowed"
-                    book_copy.save(update_fields=["status"])
+                    book_copy.borrowed_at = timezone.now()
+                    book_copy.returned_at = None
+                    book_copy.save(update_fields=["status", "borrowed_at", "returned_at", "updated_at"])
                 else:
                     if hasattr(book, "available_copies"):
                         book.available_copies = max(0, book.available_copies - 1)
@@ -1182,6 +1206,9 @@ def return_book(request, pk):
     if txn.status == Transaction.STATUS_RETURNED:
         messages.info(request, "This book has already been returned.")
         return redirect("transactions:transaction_detail", pk=txn.pk)
+    if txn.status == Transaction.STATUS_LOST:
+        messages.warning(request, "This transaction is marked as lost. Use 'Mark Recovered' in Missing Books instead.")
+        return redirect("transactions:missing_books")
 
     today = date.today()
 
@@ -1230,47 +1257,31 @@ def return_book(request, pk):
                 txn.save()
 
                 # ── Restore / update copy status based on condition ────────────
-                book       = txn.book
+                book = txn.book
                 from books.models import BookCopy as _BookCopy
-                try:
-                    copy_to_return = txn.book_copy or (
-                        _BookCopy.objects
-                        .filter(book=book, status__in=(_BookCopy.Status.BORROWED, "issued", "borrowed"))
-                        .order_by("updated_at")
-                        .first()
-                    )
-                    if copy_to_return:
+                copy_to_return = txn.book_copy
+                if copy_to_return is not None:
+                    try:
                         if is_damaged:
                             copy_to_return.status      = _BookCopy.Status.DAMAGED
-                            copy_to_return.returned_at = return_date
+                            copy_to_return.returned_at = timezone.now()
                         elif is_lost:
                             copy_to_return.status = _BookCopy.Status.LOST
                         else:
                             copy_to_return.status      = _BookCopy.Status.AVAILABLE
-                            copy_to_return.returned_at = return_date
+                            copy_to_return.returned_at = timezone.now()
                         copy_to_return.save(update_fields=["status", "returned_at", "updated_at"])
-                except Exception:
-                    pass
-
-                if hasattr(book, "available_copies") and hasattr(book, "total_copies"):
-                    update_fields = ["total_copies", "available_copies"]
+                    except Exception:
+                        pass
+                elif hasattr(book, "available_copies") and hasattr(book, "total_copies"):
+                    # Only update counts manually when no BookCopy row is tracked
                     if is_damaged or is_lost:
-                        # Copy leaves inventory permanently
                         book.total_copies     = max(0, book.total_copies - 1)
                         book.available_copies = min(book.available_copies, book.total_copies)
-                        # ── Sync book price if staff entered a different amount ──
-                        if damage_charge and damage_charge != (book.price or Decimal("0.00")):
-                            book.price = damage_charge
-                            update_fields.append("price")
+                        book.save(update_fields=["total_copies", "available_copies"])
                     else:
-                        # Normal return — restore one slot
                         book.available_copies = min(book.total_copies, book.available_copies + 1)
-                    book.save(update_fields=update_fields)
-                elif (is_damaged or is_lost) and damage_charge and hasattr(book, "price"):
-                    # Edge case: book model has no copy-count fields but does have price
-                    if damage_charge != (book.price or Decimal("0.00")):
-                        book.price = damage_charge
-                        book.save(update_fields=["price"])
+                        book.save(update_fields=["available_copies"])
 
                 # ── MissingBook record for lost copies ─────────────────────────
                 if is_lost:
@@ -1860,10 +1871,14 @@ def mark_lost(request, pk=None):
     if txn.status == Transaction.STATUS_RETURNED:
         messages.error(request, "Cannot mark a returned transaction as lost.")
         return redirect("transactions:missing_books")
+    if txn.status == Transaction.STATUS_LOST:
+        messages.info(request, "This transaction is already marked as lost.")
+        return redirect("transactions:missing_books")
 
     with db_transaction.atomic():
         fine_paid_now  = form.cleaned_data.get("fine_paid_now", False)
-        penalty_amount = form.cleaned_data.get("book_price") or txn.fine_amount or Decimal("0.00")
+        raw_book_price = form.cleaned_data.get("book_price")
+        penalty_amount = raw_book_price if raw_book_price is not None else (txn.fine_amount or Decimal("0.00"))
 
         txn.status    = Transaction.STATUS_LOST
         txn.lost_date = date.today()
@@ -1874,24 +1889,13 @@ def mark_lost(request, pk=None):
         txn.save(update_fields=["status", "lost_date", "notes", "fine_paid", "fine_paid_date", "updated_at"])
 
         book = txn.book
-        # book.total_copies     = max(0, book.total_copies - 1)
-        # book.available_copies = min(book.available_copies, book.total_copies)
-        book.save(update_fields=["total_copies", "available_copies"])
 
-        # Mark the physical copy as lost (blocks re-issue)
+        # Mark the linked physical copy as lost (blocks re-issue)
         from books.models import BookCopy as _BookCopy
-        try:
-            copy_to_lose = txn.book_copy or (
-                _BookCopy.objects
-                .filter(book=book, status__in=(_BookCopy.Status.BORROWED, "borrowed", "issued"))
-                .order_by("updated_at")
-                .first()
-            )
-            if copy_to_lose:
-                copy_to_lose.status = _BookCopy.Status.LOST
-                copy_to_lose.save(update_fields=["status", "updated_at"])
-        except Exception:
-            pass
+        if txn.book_copy_id:
+            copy_to_lose = txn.book_copy
+            copy_to_lose.status = _BookCopy.Status.LOST
+            copy_to_lose.save(update_fields=["status", "updated_at"])
 
         missing_obj, _ = MissingBook.objects.update_or_create(
             transaction=txn,
@@ -1908,7 +1912,7 @@ def mark_lost(request, pk=None):
         )
 
         # ── Rule 4/7: fine for lost book (only if auto_fine enabled) ──────────
-        if _auto_fine_enabled(library):
+        if _auto_fine_enabled(library) and penalty_amount > Decimal("0.00"):
             fine_obj, created = Fine.objects.get_or_create(
                 library     = library,
                 transaction = txn,
@@ -1919,12 +1923,14 @@ def mark_lost(request, pk=None):
                     "paid_date": date.today() if fine_paid_now else None,
                 },
             )
-            # If row already existed and we're paying now — update it
-            if not created and fine_paid_now and fine_obj.status == Fine.STATUS_UNPAID:
-                fine_obj.amount    = penalty_amount
-                fine_obj.status    = Fine.STATUS_PAID
-                fine_obj.paid_date = date.today()
-                fine_obj.save(update_fields=["amount", "status", "paid_date", "updated_at"])
+            if not created and fine_obj.status == Fine.STATUS_UNPAID:
+                fine_obj.amount = penalty_amount
+                update_cols = ["amount", "updated_at"]
+                if fine_paid_now:
+                    fine_obj.status    = Fine.STATUS_PAID
+                    fine_obj.paid_date = date.today()
+                    update_cols += ["status", "paid_date"]
+                fine_obj.save(update_fields=update_cols)
 
             # Also sweep any other unpaid fines on this txn if paying now
             if fine_paid_now:
@@ -1941,7 +1947,7 @@ def mark_lost(request, pk=None):
     # ── Email: book marked lost notification ───────────────────────────────────
     _member = txn.member if hasattr(txn, "member") else None
     if _member and _member_emails_on(library) and getattr(_member, "email", None):
-        _send_email("send_book_lost_email", _member, txn)
+        _send_email("send_book_lost_email", _member, txn, penalty_amount=penalty_amount)
 
     return redirect("transactions:missing_books")
 
@@ -1979,13 +1985,18 @@ def mark_recovered(request, pk):
             if txn.book_copy:
                 from books.models import BookCopy as _BC
                 txn.book_copy.status = _BC.Status.AVAILABLE
-                txn.book_copy.returned_at = date.today()
+                txn.book_copy.returned_at = timezone.now()
                 txn.book_copy.save(update_fields=["status", "returned_at", "updated_at"])
             else:
                 book = missing.book
                 book.total_copies += 1
                 book.available_copies += 1
                 book.save(update_fields=["total_copies", "available_copies"])
+            try:
+                from portal.services import notify_next_prebooking_for_book
+                notify_next_prebooking_for_book(library, missing.book, request=request)
+            except Exception:
+                pass
 
     messages.success(request, f'"{missing.book.title}" marked as recovered.')
     return redirect("transactions:missing_books")
@@ -2013,7 +2024,13 @@ def add_penalty(request, pk=None):
         return redirect("transactions:missing_books")
 
     cd      = form.cleaned_data
+    if pk is not None and int(cd["missing_id"]) != int(pk):
+        messages.error(request, "Invalid missing-book record reference.")
+        return redirect("transactions:missing_books")
     missing = get_object_or_404(MissingBook.objects.for_library(library), pk=cd["missing_id"])
+    if missing.penalty_paid:
+        messages.warning(request, "Cannot modify the penalty after it has already been paid.")
+        return redirect("transactions:missing_books")
 
     with db_transaction.atomic():
         missing.penalty_amount = cd["penalty_amount"]
@@ -2164,10 +2181,10 @@ def book_search_api(request):
             })
         return JsonResponse({"results": results})
 
-    except Exception as exc:
+    except Exception:
         import logging, traceback
         logging.getLogger("transactions.views").error("book_search_api: %s", traceback.format_exc())
-        return JsonResponse({"results": [], "error": str(exc)}, status=200)
+        return JsonResponse({"results": [], "error": "Unable to search books right now."}, status=500)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2310,16 +2327,18 @@ def book_lookup_api(request):
 
         from books.models import Book, BookCopy
 
-        raw_id = request.GET.get("book_id", "").strip()
+        raw_id = request.GET.get("book_id", "").strip().upper()
         if not raw_id:
             return JsonResponse({"found": False, "error": "No book_id supplied."})
 
         try:
-            copy = BookCopy.objects.select_related("book").get(copy_id=raw_id, book__owner=owner)
+            copy = BookCopy.objects.select_related("book").get(copy_id__iexact=raw_id, book__owner=owner)
         except BookCopy.DoesNotExist:
             return JsonResponse({"found": False, "error": f'Book copy ID "{raw_id}" not found.'})
-        except Exception as e:
-            return JsonResponse({"found": False, "error": f"[copy lookup] {type(e).__name__}: {e}"})
+        except Exception:
+            import logging
+            logging.getLogger("transactions.views").exception("book_lookup_api copy lookup failed")
+            return JsonResponse({"found": False, "error": "Could not look up that copy ID."}, status=500)
 
         book = copy.book
 
@@ -2360,14 +2379,14 @@ def book_lookup_api(request):
             "copy_condition":   getattr(copy, "condition", ""),
         })
 
-    except Exception as exc:
+    except Exception:
         import logging
         logging.getLogger("transactions.views").error(
             "book_lookup_api: %s", traceback.format_exc()
         )
         return JsonResponse(
-            {"found": False, "error": f"Server error: {type(exc).__name__}: {exc}"},
-            status=200,
+            {"found": False, "error": "Unable to look up book right now."},
+            status=500,
         )
 
 

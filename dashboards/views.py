@@ -28,7 +28,7 @@ def admin_dashboard(request):
     library = _get_library_or_404(request)
 
     rules_qs = LibraryRuleSettings.objects.filter(library=library).first()
-    if rules_qs and not getattr(rules_qs, "is_setup_complete", False):
+    if not rules_qs or not getattr(rules_qs, "is_setup_complete", False):
         return redirect("accounts:library_setup")
 
     owner = library.user
@@ -171,7 +171,9 @@ def admin_dashboard(request):
     # ── Chart 5: Member Status (pie) ──────────────────────────
     status_have_data = total_count > 0
 
-    # ── Overdue & Fines ───────────────────────────────────────
+    # ── Overdue & Fines (authoritative finance.Fine / finance.Payment tables) ──
+    from finance.models import Fine as FineModel, Payment as PaymentModel
+
     overdue_qs = (
         base_txns
         .filter(status=Transaction.STATUS_OVERDUE)
@@ -184,28 +186,41 @@ def admin_dashboard(request):
         status=Transaction.STATUS_ISSUED,
     ).count()
 
-    # FIX 3: Replaced ORM date-arithmetic expression (_fine_expr) with
-    # the model's own fine_amount @property — the single source of truth
-    # used everywhere else in the app.  The ORM approach cast timedelta to
-    # IntegerField which returns microseconds on some backends, giving
-    # crore-level totals.
-    total_fines_pending = Decimal("0.00")
-    for txn in base_txns.filter(status=Transaction.STATUS_OVERDUE, fine_paid=False):
-        total_fines_pending += Decimal(str(txn.fine_amount or 0))
-    total_fines_pending = total_fines_pending.quantize(Decimal("0.01"))
+    auto_fine = bool(rules_qs.auto_fine) if rules_qs else True
+    grace_days = int(rules_qs.grace_period or 0) if rules_qs else 0
 
-    total_fines_collected = Decimal("0.00")
-    for txn in base_txns.filter(fine_paid=True):
-        total_fines_collected += Decimal(str(txn.fine_amount or 0))
-    total_fines_collected = total_fines_collected.quantize(Decimal("0.01"))
+    total_fines_pending = (
+        FineModel.objects.for_library(library)
+        .filter(status=FineModel.STATUS_UNPAID)
+        .aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
+    )
+    # Also include live accruing overdue fines not yet synced to Fine table
+    for txn in overdue_qs.filter(fine_paid=False):
+        if not FineModel.objects.for_library(library).filter(
+            transaction=txn, fine_type=FineModel.TYPE_OVERDUE
+        ).exists():
+            days_late = max(0, (today - txn.due_date).days - grace_days)
+            if auto_fine and days_late > 0:
+                total_fines_pending += Decimal(str(txn.fine_rate_per_day or 0)) * days_late
+    total_fines_pending = Decimal(str(total_fines_pending)).quantize(Decimal("0.01"))
 
-    # FIX 4: fine_amount is a read-only @property — assigning to it raises
-    # AttributeError.  Use display_fine instead for the template column.
-    # days_overdue computed directly from date fields via timedelta.days.
+    total_fines_collected = (
+        PaymentModel.objects.filter(library=library, status=PaymentModel.STATUS_SUCCESS)
+        .aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
+    )
+    total_fines_collected = Decimal(str(total_fines_collected)).quantize(Decimal("0.01"))
+
     overdue_transactions = []
     for txn in overdue_qs[:10]:
-        txn.days_overdue = max(0, (today - txn.due_date).days)
-        txn.display_fine = Decimal(str(txn.fine_amount or 0)).quantize(Decimal("0.01"))
+        raw_days = max(0, (today - txn.due_date).days)
+        chargeable = max(0, raw_days - grace_days)
+        txn.days_overdue = raw_days
+        txn.display_fine = (
+            (Decimal(str(txn.fine_rate_per_day or 0)) * chargeable).quantize(Decimal("0.01"))
+            if auto_fine else Decimal("0.00")
+        )
         overdue_transactions.append(txn)
 
     # ── Recent Activity Feed ──────────────────────────────────
@@ -271,15 +286,17 @@ def admin_dashboard(request):
         # ── Section 2: Membership Stats ──────────────────────
         "stats":                 stats,
 
-        # ── Section 4: Charts ────────────────────────────────
-        "monthly_loan_labels":   json.dumps(_loan_labels_raw) if loans_have_data         else "[]",
-        "monthly_loan_data":     json.dumps(_loan_data_raw)   if loans_have_data         else "[]",
-        "category_labels":       json.dumps(_cat_labels_raw)  if categories_have_data    else "[]",
-        "category_data":         json.dumps(_cat_data_raw)    if categories_have_data    else "[]",
-        "member_day_labels":     json.dumps(_day_labels_raw)  if members_chart_have_data else "[]",
-        "member_day_data":       json.dumps(_day_data_raw)    if members_chart_have_data else "[]",
-        "department_labels":     json.dumps(_dept_labels_raw) if dept_have_data else "[]",
-        "department_data":       json.dumps(_dept_data_raw)   if dept_have_data else "[]",
+        # ── Section 4: Charts (raw Python lists serialized safely via json_script) ──
+        "loans_have_data":       loans_have_data,
+        "categories_have_data":  categories_have_data,
+        "monthly_loan_labels":   _loan_labels_raw if loans_have_data else [],
+        "monthly_loan_data":     _loan_data_raw   if loans_have_data else [],
+        "category_labels":       _cat_labels_raw  if categories_have_data else [],
+        "category_data":         _cat_data_raw    if categories_have_data else [],
+        "member_day_labels":     _day_labels_raw  if members_chart_have_data else [],
+        "member_day_data":       _day_data_raw    if members_chart_have_data else [],
+        "department_labels":     _dept_labels_raw if dept_have_data else [],
+        "department_data":       _dept_data_raw   if dept_have_data else [],
         "status_have_data":      status_have_data,
 
         # ── Section 5: Overdue & Fines ───────────────────────

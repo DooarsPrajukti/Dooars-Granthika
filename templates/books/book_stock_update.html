@@ -40,7 +40,7 @@
   <h3 style="margin-bottom:12px;">Filter by Category</h3>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     {% for cat in categories %}
-      <a href="{% url 'books:book_list' %}?category={{ cat.pk }}" class="badge badge-available" style="text-decoration:none; padding:6px 12px;">
+      <a href="{% url 'books:book_list' %}?category={{ cat.slug }}" class="badge badge-available" style="text-decoration:none; padding:6px 12px;">
         {{ cat.name }}
       </a>
     {% endfor %}

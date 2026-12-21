@@ -167,7 +167,7 @@
           <span class="chart-badge">Last 6 months</span>
         </div>
         <div class="chart-body">
-          {% if monthly_loan_labels and monthly_loan_data %}
+          {% if loans_have_data %}
           <canvas id="loansChart" height="100"></canvas>
           {% else %}
           <div class="empty-chart">
@@ -188,7 +188,7 @@
           <span class="chart-badge">Top 8 categories</span>
         </div>
         <div class="chart-body chart-body-doughnut">
-          {% if category_labels and category_data %}
+          {% if categories_have_data %}
           <canvas id="categoryChart" height="100"></canvas>
           {% else %}
           <div class="empty-chart">
@@ -427,11 +427,15 @@
 {% endblock %}
 
 {% block extra_js %}
+{{ monthly_loan_labels|json_script:"monthly-loan-labels" }}
+{{ monthly_loan_data|json_script:"monthly-loan-data" }}
+{{ category_labels|json_script:"category-labels" }}
+{{ category_data|json_script:"category-data" }}
 <script>
-  const monthlyLoanLabels = {{ monthly_loan_labels|default:"[]"|safe }};
-  const monthlyLoanData   = {{ monthly_loan_data|default:"[]"|safe }};
-  const categoryLabels    = {{ category_labels|default:"[]"|safe }};
-  const categoryData      = {{ category_data|default:"[]"|safe }};
+  const monthlyLoanLabels = JSON.parse(document.getElementById('monthly-loan-labels').textContent || '[]');
+  const monthlyLoanData   = JSON.parse(document.getElementById('monthly-loan-data').textContent || '[]');
+  const categoryLabels    = JSON.parse(document.getElementById('category-labels').textContent || '[]');
+  const categoryData      = JSON.parse(document.getElementById('category-data').textContent || '[]');
 </script>
 <script src="{% static 'js/dashboards/admin_dashboard.js' %}"></script>
 {% endblock %}

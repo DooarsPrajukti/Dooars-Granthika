@@ -13,6 +13,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from .forms import BookForm
 from .models import Book, BookCopy, Category
@@ -25,6 +26,25 @@ LOW_STOCK_THRESHOLD = 3
 # ─────────────────────────────────────────────────────────────
 # Internal helpers
 # ─────────────────────────────────────────────────────────────
+
+def _library_admin_required(fn):
+    """Ensure the logged-in user owns a Library (blocks portal members and non-library accounts)."""
+    from functools import wraps
+
+    @wraps(fn)
+    @login_required
+    def _wrapped(request, *args, **kwargs):
+        if hasattr(request.user, "member_profile"):
+            from portal.services import get_portal_home_url_name
+            return redirect(get_portal_home_url_name(request.user.member_profile.role))
+        if not hasattr(request.user, "library"):
+            if request.user.is_superuser or hasattr(request.user, "staff_profile"):
+                return redirect("superuser:dashboard")
+            messages.error(request, "A library account is required to access book management.")
+            return redirect("accounts:signin")
+        return fn(request, *args, **kwargs)
+    return _wrapped
+
 
 def _user_books(user):
     return Book.objects.select_related("category").filter(owner=user)
@@ -100,9 +120,9 @@ def _find_title_author_edition_duplicate(user, title, author, edition):
 # Book List
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def book_list(request):
-    qs = _user_books(request.user)
+    qs = _user_books(request.user).prefetch_related("copies")
     qs = _filter_books(qs, request)
 
     paginator = Paginator(qs, 20)
@@ -120,7 +140,7 @@ def book_list(request):
 # Book Detail
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def book_detail(request, pk):
     book = get_object_or_404(
         _user_books(request.user).prefetch_related("copies"),
@@ -133,7 +153,7 @@ def book_detail(request, pk):
 # Book Create
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def book_create(request):
     from .forms import ExcelImportForm, parse_excel_rows
 
@@ -152,7 +172,8 @@ def book_create(request):
                     cat = d.get("category")
                     d["category_pk"]       = cat.pk   if cat else None
                     d["category_name"]     = cat.name if cat else ""
-                    d["_category_created"] = d.get("_category_created", False)
+                    d["category_created"]  = d.get("_category_created", False)
+                    d.pop("_category_created", None)
                     d.pop("category", None)
                     # Decimal is not JSON-serialisable — store as string
                     if d.get("price") is not None:
@@ -275,7 +296,8 @@ def book_create(request):
                 book.category     = form.cleaned_data["category"]
                 book.total_copies     = total
                 book.available_copies = total
-                book.price            = form.cleaned_data.get("price") or None
+                price_raw             = form.cleaned_data.get("price")
+                book.price            = price_raw if price_raw is not None else None
                 img = form.cleaned_data.get("cover_image")
                 if img:
                     book.cover_image     = img["data"]
@@ -308,59 +330,66 @@ def book_create(request):
 # Book Update
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def book_update(request, pk):
     book = get_object_or_404(Book, pk=pk, owner=request.user)
 
     if request.method == "POST":
         form = BookForm(request.POST, request.FILES, instance=book, user=request.user)
         if form.is_valid():
-            lib_code  = _get_library_code(request.user)
-            new_total = form.cleaned_data.get("total_copies", book.copy_count)
+            try:
+                lib_code = _get_library_code(request.user)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect("books:book_detail", pk=book.pk)
+            new_total     = form.cleaned_data.get("total_copies", book.copy_count)
+            current_total = book.copy_count
+            if new_total > current_total:
+                extra = new_total - current_total
+                library = getattr(request.user, "library", None)
+                from subscriptions.features import check_library_quota
+                ok_copies, err_copies = check_library_quota(library, "book_copies", extra)
+                if not ok_copies:
+                    messages.warning(request, err_copies)
+                    return redirect("subscriptions:plans")
 
             with transaction.atomic():
                 updated          = form.save(commit=False)
                 updated.category = form.cleaned_data["category"]
-                updated.price    = form.cleaned_data.get("price") or None
+                price_raw        = form.cleaned_data.get("price")
+                updated.price    = price_raw if price_raw is not None else None
                 img = form.cleaned_data.get("cover_image")
                 cover_changed = False
                 if img is False:
-                    # User ticked "Clear" — wipe the stored image
                     updated.cover_image     = None
                     updated.cover_mime_type = ""
                     cover_changed = True
                 elif img:
-                    # New file uploaded — replace the stored image
                     updated.cover_image     = img["data"]
                     updated.cover_mime_type = img["mime"]
                     cover_changed = True
                 else:
-                    # No change — preserve the existing image
                     updated.cover_image     = book.cover_image
                     updated.cover_mime_type = book.cover_mime_type
                 updated.save()
 
-                # BinaryField is editable=False by default — Django's UPDATE
-                # query omits it. Force-write cover columns whenever they changed.
                 update_kwargs = {
-                    "total_copies": book.copy_count,
+                    "total_copies": current_total,
                 }
                 if cover_changed:
                     update_kwargs["cover_image"]     = updated.cover_image
                     update_kwargs["cover_mime_type"] = updated.cover_mime_type
                 Book.objects.filter(pk=book.pk).update(**update_kwargs)
 
-                current_total = book.copy_count
                 if new_total > current_total:
                     extra = new_total - current_total
-                    library = getattr(request.user, "library", None)
-                    from subscriptions.features import check_library_quota
-                    ok_copies, err_copies = check_library_quota(library, "book_copies", extra)
-                    if not ok_copies:
-                        messages.warning(request, err_copies)
-                        return redirect("subscriptions:plans")
                     create_book_copies(book, lib_code, extra)
                     messages.info(request, f"{extra} new physical {'copy' if extra == 1 else 'copies'} generated.")
+                elif new_total < current_total:
+                    messages.warning(
+                        request,
+                        f"Existing copy count ({current_total}) cannot be reduced from this form; metadata was updated.",
+                    )
 
             if hasattr(form, "_created_category"):
                 messages.info(request, f'New category "{form._created_category}" was created.')
@@ -382,7 +411,7 @@ def book_update(request, pk):
 # Book Delete
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def book_delete(request, pk):
     book = get_object_or_404(Book, pk=pk, owner=request.user)
     if request.method == "POST":
@@ -397,63 +426,31 @@ def book_delete(request, pk):
 # Borrow / Return a Copy
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
+@require_POST
 def borrow_copy(request):
-    if request.method != "POST":
-        messages.error(request, "Invalid request method.")
-        return redirect("books:book_list")
-
-    copy_id = request.POST.get("copy_id", "").strip().upper()
-    if not copy_id:
-        messages.error(request, "No Copy ID provided.")
-        return redirect("books:book_list")
-
-    copy = get_object_or_404(
-        BookCopy.objects.select_related("book"),
-        copy_id=copy_id,
-        book__owner=request.user,
+    messages.warning(
+        request,
+        "Please issue books through the Transactions module so member loans, due dates, and fines stay in sync.",
     )
-
-    try:
-        copy.borrow()
-        messages.success(request, f'Copy {copy_id} of "{copy.book.title}" has been marked as borrowed.')
-    except ValueError as exc:
-        messages.error(request, str(exc))
-
-    return redirect("books:book_detail", pk=copy.book.pk)
+    return redirect("transactions:issue_book")
 
 
-@login_required
+@_library_admin_required
+@require_POST
 def return_copy(request):
-    if request.method != "POST":
-        messages.error(request, "Invalid request method.")
-        return redirect("books:book_list")
-
-    copy_id = request.POST.get("copy_id", "").strip().upper()
-    if not copy_id:
-        messages.error(request, "No Copy ID provided.")
-        return redirect("books:book_list")
-
-    copy = get_object_or_404(
-        BookCopy.objects.select_related("book"),
-        copy_id=copy_id,
-        book__owner=request.user,
+    messages.warning(
+        request,
+        "Please return books through the Transactions module so loans, fines, and pre-bookings stay in sync.",
     )
-
-    try:
-        copy.return_copy()
-        messages.success(request, f'Copy {copy_id} of "{copy.book.title}" has been returned — now available.')
-    except ValueError as exc:
-        messages.error(request, str(exc))
-
-    return redirect("books:book_detail", pk=copy.book.pk)
+    return redirect("transactions:transaction_list")
 
 
 # ─────────────────────────────────────────────────────────────
 # Stock Dashboard
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def stock_dashboard(request):
     all_books  = _user_books(request.user).prefetch_related("copies")
     total_books = all_books.count()
@@ -553,8 +550,16 @@ def export_books(request):
     })
 
 
-@login_required
+@_library_admin_required
 def export_books_excel(request):
+    from core.security import safe_spreadsheet_cell
+    from subscriptions.features import library_has_feature
+
+    library = getattr(request.user, "library", None)
+    if not library_has_feature(library, "export"):
+        messages.warning(request, "Excel Export is not included in your current subscription plan.")
+        return redirect("subscriptions:plans")
+
     try:
         import openpyxl
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -599,11 +604,11 @@ def export_books_excel(request):
         borrowed = book.borrowed_copy_count
         total    = book.copy_count
         price    = float(book.price) if book.price is not None else ""
-        ws.append([idx, book.title, book.author, book.isbn,
-            book.category.name if book.category else "",
-            book.publisher, book.language, book.edition,
+        ws.append([idx, safe_spreadsheet_cell(book.title), safe_spreadsheet_cell(book.author), safe_spreadsheet_cell(book.isbn),
+            safe_spreadsheet_cell(book.category.name if book.category else ""),
+            safe_spreadsheet_cell(book.publisher), safe_spreadsheet_cell(book.language), safe_spreadsheet_cell(book.edition),
             total, avail, borrowed, price,
-            book.shelf_location, book.created_at.strftime("%d/%m/%Y")])
+            safe_spreadsheet_cell(book.shelf_location), book.created_at.strftime("%d/%m/%Y")])
         r = ws.max_row
         avail_cell = ws.cell(row=r, column=10)
         if avail == 0:                          avail_cell.fill = RED_FILL
@@ -639,8 +644,8 @@ def export_books_excel(request):
 
     for book in books:  # reuse the same list — no second DB hit
         for copy in book.copies.all():
-            ws2.append([copy.copy_id, book.title, book.author, book.isbn,
-                copy.get_status_display(),
+            ws2.append([safe_spreadsheet_cell(copy.copy_id), safe_spreadsheet_cell(book.title), safe_spreadsheet_cell(book.author), safe_spreadsheet_cell(book.isbn),
+                safe_spreadsheet_cell(copy.get_status_display()),
                 copy.borrowed_at.strftime("%d/%m/%Y %H:%M") if copy.borrowed_at else "",
                 copy.returned_at.strftime("%d/%m/%Y %H:%M") if copy.returned_at else "",
                 copy.created_at.strftime("%d/%m/%Y")])
@@ -660,14 +665,14 @@ def export_books_excel(request):
 # Update Stock / Cover / Import / Template
 # ─────────────────────────────────────────────────────────────
 
-@login_required
+@_library_admin_required
 def update_stock(request):
     return render(request, "books/book_stock_update.html", {
         "categories": _user_categories(request.user),
     })
 
 
-@login_required
+@_library_admin_required
 def book_cover(request, pk):
     from django.http import Http404
     book = get_object_or_404(Book, pk=pk, owner=request.user)
@@ -687,10 +692,11 @@ def book_cover(request, pk):
     response = HttpResponse(image_bytes, content_type=mime)
     response["ETag"] = etag
     response["Cache-Control"] = "private, max-age=0, must-revalidate"
+    response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
-@login_required
+@_library_admin_required
 def import_books_excel(request):
     from .forms import ExcelImportForm, parse_excel_rows
 
@@ -739,7 +745,13 @@ def import_books_excel(request):
             return redirect("books:import_books_excel")
 
         selected_rows = set(request.POST.getlist("selected_rows"))
-        lib_code      = _get_library_code(request.user)
+        try:
+            lib_code = _get_library_code(request.user)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return redirect("books:import_books_excel")
+        library = getattr(request.user, "library", None)
+        from subscriptions.features import check_library_quota
         created_count = updated_count = skipped_count = 0
 
         for r in session_rows:
@@ -752,16 +764,28 @@ def import_books_excel(request):
             except (TypeError, ValueError):
                 total = 1
 
+            ok_copies, err_copies = check_library_quota(library, "book_copies", total)
+            if not ok_copies:
+                messages.warning(request, err_copies)
+                break
+
             title   = d.get("title", "")
             author  = d.get("author", "")
             edition = d.get("edition", "")
 
-            existing = _find_title_author_edition_duplicate(request.user, title, author, edition)
+            existing = Book.objects.filter(owner=request.user, isbn=d["isbn"]).first()
+            if not existing and edition:
+                existing = _find_title_author_edition_duplicate(request.user, title, author, edition)
             if existing:
                 with transaction.atomic():
                     create_book_copies(existing, lib_code, total)
                 updated_count += 1
                 continue
+
+            ok_books, err_books = check_library_quota(library, "books", 1)
+            if not ok_books:
+                messages.warning(request, err_books)
+                break
 
             cat = None
             if d.get("category_pk"):
@@ -775,6 +799,7 @@ def import_books_excel(request):
                         updated_count += 1
                         continue
 
+                price_val = d.get("price")
                 book = Book.objects.create(
                     owner=request.user, isbn=d["isbn"],
                     title=title, author=author, category=cat,
@@ -785,7 +810,7 @@ def import_books_excel(request):
                     total_copies=total,
                     available_copies=total,
                     description=d.get("description", ""),
-                    price=d.get("price") or None,
+                    price=price_val if price_val is not None else None,
                 )
                 create_book_copies(book, lib_code, total)
             created_count += 1
@@ -803,7 +828,7 @@ def import_books_excel(request):
     })
 
 
-@login_required
+@_library_admin_required
 def download_import_template(request):
     try:
         import openpyxl

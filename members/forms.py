@@ -71,34 +71,32 @@ def _file(**kw):
 
 def _compress_photo(upload_file, max_size=(400, 400), quality=85):
     """
-    Read an uploaded image file, resize it to fit within max_size,
-    and return (jpeg_bytes, "image/jpeg").
-
-    Requires Pillow: pip install Pillow
-
-    Falls back to raw bytes + original content_type if Pillow is not installed.
+    Validate and resize an uploaded image file using Pillow (never trusting client MIME).
+    Returns (jpeg_bytes, "image/jpeg") or raises forms.ValidationError.
     """
-    # Always seek to the start — Django may have read the file during validation
     try:
         upload_file.seek(0)
     except Exception:
         pass
 
+    from PIL import Image, UnidentifiedImageError
     try:
-        from PIL import Image
         img = Image.open(upload_file)
-        img.load()  # Force full read before the file handle is used elsewhere
-        # Convert palette / RGBA images to RGB so we can save as JPEG
+        img.load()
+        if (img.format or "").upper() not in ("JPEG", "PNG", "WEBP"):
+            raise forms.ValidationError("Photo must be a JPG, PNG, or WebP image.")
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
         img.thumbnail(max_size, Image.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=quality, optimize=True)
         return buf.getvalue(), "image/jpeg"
-    except ImportError:
-        # Pillow not installed — store original bytes unchanged
-        upload_file.seek(0)
-        return upload_file.read(), getattr(upload_file, "content_type", "image/jpeg")
+    except forms.ValidationError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        raise forms.ValidationError("Uploaded file is not a valid image.")
+    except Exception:
+        raise forms.ValidationError("Uploaded photo could not be processed safely.")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
