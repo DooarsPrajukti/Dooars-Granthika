@@ -104,6 +104,16 @@
         </a>
       </li>
       <li>
+        <a class="nav-item {% block nav_notifications %}{% endblock %}"
+           href="{% url 'dashboard:notifications' %}">
+          <span class="nav-icon"><i class="fas fa-bell"></i></span>
+          <span>Notifications</span>
+          {% if admin_unread_notifications_count %}
+            <span class="nav-notif-badge">{{ admin_unread_notifications_count }}</span>
+          {% endif %}
+        </a>
+      </li>
+      <li>
         <a class="nav-item {% block nav_reports %}{% endblock %}"
            href="{% url 'reports:overview' %}">
           <span class="nav-icon"><i class="fas fa-chart-line"></i></span> Reports

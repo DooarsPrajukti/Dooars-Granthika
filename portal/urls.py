@@ -47,6 +47,9 @@ urlpatterns = [
     path("teacher/materials/<int:pk>/download/",  views.download_study_material,  name="teacher_download_material"),
     path("teacher/books/",                        views.teacher_books,            name="teacher_books"),
     path("teacher/loans/",                        views.teacher_loans,            name="teacher_loans"),
+    path("teacher/prebookings/",                  views.teacher_prebookings,      name="teacher_prebookings"),
+    path("teacher/prebook/<int:book_id>/",        views.teacher_prebook_book,     name="teacher_prebook_book"),
+    path("teacher/prebooking/<int:pk>/cancel/",   views.teacher_cancel_prebooking, name="teacher_cancel_prebooking"),
 
     # ── Rural & Urban Library Member Portal ──────────────────────────────────
     path("member/",                       views.member_dashboard,         name="member_dashboard"),

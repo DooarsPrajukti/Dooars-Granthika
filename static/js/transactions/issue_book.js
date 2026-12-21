@@ -586,6 +586,11 @@
         bInput.focus();
       },
     });
+
+    const preMember = new URLSearchParams(window.location.search).get('member_id');
+    if (preMember && typeof window.triggerMemberLookup === 'function') {
+      window.triggerMemberLookup(preMember);
+    }
   }
 
   // Run immediately if DOM is ready (script loaded at bottom of body),

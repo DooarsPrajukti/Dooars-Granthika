@@ -26,15 +26,16 @@ A multi-tenant, SaaS-ready Library Management System built with **Django 6.0.2**
 | Module | Highlights |
 |---|---|
 | 🏛 Library Management | Multi-tenant onboarding, Indian Library Types catalogue (`Library.INSTITUTE_TYPE_CHOICES`), auto-detected Country → State → District cascading dropdowns, auto-generated library codes |
-| 🔐 Passwordless OTP Auth | Email-OTP registration & login: Company/Board/Staff sign in strictly with **Employee ID (`EMP-...`) + Email OTP**; Library & Portal users sign in strictly with **User ID + Email OTP** |
-| 👑 Superuser, Roles & Staff Control | CEO / Founder self-registration (Employee ID), 23 blueprint default roles (`superuser/default_roles.py`) + custom roles, Co-Founder counted in Staff, Staff Photo & ID Proof uploads, separate `/staff/login/`, granular permission flags |
+| 🔐 Passwordless OTP Auth | Email-OTP registration & login: Company/Board/Staff sign in strictly with auto-generated **Employee ID (`EMP-...`) + Email OTP**; Library Admins & Students sign in strictly with **User ID + Email OTP** via unified **Sign In** or **Admin** login |
+| 👑 Superuser, Roles & Staff Control | CEO / Founder self-registration (auto-generated Employee ID), 23 blueprint default roles (`superuser/default_roles.py`) + custom roles, Co-Founder counted in Staff, Staff Photo & ID Proof uploads, separate `/staff/login/`, granular permission flags |
 | 🎨 Branding & Content CMS | Main-admin control over app name, version, uploaded logo (`/site-logo/`), and Home / About / Contact copy (`SiteSettings`) |
 | 📊 Validated Revenue & Analytics | Monthly Revenue charts computed strictly from verified `BillingTransaction` data (no fake fallback charts) + 13 tenant-scoped report functions |
 | 💳 Flexible Subscriptions | Unrestricted access for all customer features while zero company plans exist; strict per-library feature & quota enforcement once plans are published |
 | 📖 Book Catalogue | ISBN tracking, cover images, multi-language, Excel import/export |
 | 📦 Copy Tracking | Physical copy IDs, borrow/return lifecycle, stock dashboard |
-| 🧑‍🎓 Members & Portals | Student / Teacher / General portals, classrooms, study materials, book pre-booking, photo, clearance workflow |
-| 📤 Transactions | Issue, return, renew, lost-book marking, full audit trail |
+| 🧑‍🎓 Members, Portals & Pre-Bookings | Student / Teacher / Member dashboards via unified **Sign In**, specific library branding, classrooms, study materials, book pre-booking for Students, Teachers & Members, active-only onboarding & clearance workflow |
+| 🔔 Admin Notifications & Pre-Booking Queue | Real-time Library Admin **Book Pre-Bookings Queue** on Dashboard, top Notification Bar, interactive Notification Bell Icon, and dedicated `/dashboard/notifications/` alert page |
+| 📤 Transactions | Issue, return, renew, lost-book marking, pre-booking auto-fulfillment & queue promotion, full audit trail |
 | 💰 Fines | Auto-calculated, background sync, payment tracking |
 | 📊 Reports | 13 tenant-scoped report functions, CSV/Excel export |
 | 📜 Clearance PDF | ReportLab-generated clearance certificate per member |
@@ -65,7 +66,7 @@ Account created → Library Code (DG-XXXX) & User ID generated
 → Registration Confirmation Email sent (with User ID & Library Code)
         │
         ▼
-First login (/authentication/sign_in/ strictly via User ID + Email OTP)
+First login (/authentication/admin_login/ or /authentication/sign_in/ strictly via User ID + Email OTP)
 → Login Confirmation Email sent → Redirected to /authentication/library_setup/
         │
         ├── Step 1: Configure borrowing rules (fine rate, loan period, grace period)
@@ -76,9 +77,20 @@ First login (/authentication/sign_in/ strictly via User ID + Email OTP)
 
 Passwordless authentication by audience:
 
-- **Dooars-Granthika Login (`/superuser/login/` & `/superuser/register/`)**: Accessible from the `Dooars-Granthika Login` button in the Contact section of the footer. Main CEO / Founder serves as the `Founder / Main Admin` account (no duplicate staff record required), self-registers via Email OTP with an **Employee ID** (`EMP-XXXXXX`), and signs in strictly using **Employee ID + Email OTP**.
-- **Company Staff & Board Login (`/staff/login/` or `/superuser/staff/login/`)**: Co-Founders, CTO/CFO/COO/CMO, Leads, Executives, Designers, and Interns log in strictly with their **Employee ID (`EMP-XXXXXX`) + Email OTP** (Email ID and User ID are not accepted), governed by `can_access_portal` and `access_permissions`. Staff profiles also support Photo & ID Proof uploads.
-- **Role Portals (`/portal/`)**: Separate **Student**, **Teacher**, and **Member** portals generate dedicated `USR...` **User IDs** and accept **User ID + Email OTP** only (Student/Member IDs and Email IDs are not used for login).
+- **Public Homepage & Header**: Displays **Sign In** (`/authentication/sign_in/`) and **Admin** (`/authentication/admin_login/`). Library registration (**Sign Up**) is placed inside the **Admin** login page.
+- **Admin Login (`/authentication/admin_login/`)**: Library administrators log in strictly with their **User ID + Email OTP** (Email IDs and Library Codes are not accepted).
+- **Unified Sign In (`/authentication/sign_in/`)**: Single login entry point that routes Students, Teachers, General Members, and Library Admins to their respective workspace according to the ID entered. **Library Admins** and **Students** must sign in strictly with **User ID + Email OTP**; **Teachers** and **General Members** may sign in using their User ID or unique Email ID + Email OTP. Portal dashboards display the member's specific Library name and uploaded logo.
+- **Dooars-Granthika Login (`/superuser/login/` & `/superuser/register/`)**: Accessible from the `Dooars-Granthika Login` button in the Contact section of the footer. Main CEO / Founder serves as the `Founder / Main Admin` account (no duplicate staff record required), self-registers via Email OTP with an auto-generated **Employee ID** (`EMP-XXXXXX`), and signs in strictly using **Employee ID + Email OTP**.
+- **Company Staff & Board Login (`/staff/login/` or `/superuser/staff/login/`)**: Co-Founders, CTO/CFO/COO/CMO, Leads, Executives, Designers, and Interns log in strictly with their auto-generated **Employee ID (`EMP-XXXXXX`) + Email OTP** (Email ID and User ID are not accepted), governed by `can_access_portal` and `access_permissions`. Staff profiles also support Photo & ID Proof uploads.
+
+### Book Pre-Bookings & Library Admin Notifications
+
+- **Students, Teachers & General Members** can browse the catalog and place **Book Pre-Bookings** from their portal.
+- Every new pre-booking, queue promotion on book return, or cancellation triggers an in-app **Library Admin Notification**:
+  - **Top Notification Bar** (`site-notif-bar`) across admin dashboard pages showing unread pre-booking alerts.
+  - **Notification Bell Icon & Dropdown** in the Dashboard topbar with unread badge and quick mark-read action.
+  - **Notifications Page (`/dashboard/notifications/`)** & Sidebar badge with filter tabs (`All`, `Unread`, `Pre-Booking Alerts`) and direct **Issue Book** / **Mark Ready** / **Cancel** controls.
+  - **Book Pre-Bookings Queue (`#prebookings-section`)** and **Recent Activity** right on the Admin Dashboard (`/dashboard/`).
 
 Every successful registration sends a confirmation email containing the account's **Employee ID** (company/board) or **User ID** (libraries/members), and every successful login sends a **Login Confirmation Email** to the account email address.
 
@@ -580,10 +592,7 @@ For any production deployment:
 
 Run the test suite per app using Django's standard test runner:
 
-- `python manage.py test accounts portal subscriptions superuser`
-- `python manage.py test books`
-- `python manage.py test members`
-- `python manage.py test transactions`
+- `python manage.py test` (runs the full 70+ test suite across all apps including `accounts`, `books`, `dashboards`, `finance`, `members`, `portal`, `subscriptions`, `superuser`)
 
 ---
 

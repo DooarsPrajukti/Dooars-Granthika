@@ -44,3 +44,58 @@ def site_settings(request):
             "site_cfg": fallback,
             "site_features": [],
         }
+
+
+def library_notifications(request):
+    """
+    Expose Library Admin unread notifications, active pre-booking count, and
+    the top 1-line notification banner (`site_notification`) across all library
+    admin dashboard pages.
+    """
+    empty_ctx = {
+        "admin_unread_notifications_count": 0,
+        "admin_recent_notifications": [],
+        "admin_active_prebookings_count": 0,
+    }
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
+        return empty_ctx
+
+    try:
+        from django.urls import reverse
+        from accounts.models import Library
+        from dashboards.models import LibraryNotification
+        from portal.models import BookPreBooking
+
+        library = Library.objects.filter(user=user).first()
+        if library is None:
+            return empty_ctx
+
+        qs = LibraryNotification.objects.filter(library=library).select_related(
+            "member", "book", "prebooking"
+        )
+        unread_qs = qs.filter(is_read=False)
+        unread_count = unread_qs.count()
+        recent = list(qs[:8])
+        active_prebookings_count = BookPreBooking.objects.filter(
+            library=library,
+            status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
+        ).count()
+
+        ctx = {
+            "admin_unread_notifications_count": unread_count,
+            "admin_recent_notifications": recent,
+            "admin_active_prebookings_count": active_prebookings_count,
+        }
+        latest_unread = unread_qs.first()
+        if latest_unread is not None:
+            extra = f" (+{unread_count - 1} more)" if unread_count > 1 else ""
+            ctx["site_notification"] = {
+                "level": "info",
+                "message": f"{latest_unread.title}{extra}",
+                "link": reverse("dashboard:notifications"),
+                "link_text": "View Notifications →",
+            }
+        return ctx
+    except Exception:
+        return empty_ctx

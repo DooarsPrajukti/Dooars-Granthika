@@ -1,18 +1,33 @@
 {% extends "portal/teacher/base_teacher.html" %}
-{% block title %}Library Books — Teacher Portal{% endblock %}
+{% block title %}Library Books & Pre-Booking — Teacher Portal{% endblock %}
 {% block nav_books %}active{% endblock %}
-{% block page_heading %}Library Books{% endblock %}
+{% block page_heading %}Library Books &amp; Pre-Booking{% endblock %}
 
 {% block content %}
 <div class="card">
-  <form method="get" style="display:grid; grid-template-columns:2fr 1fr auto; gap:10px; align-items:end;">
-    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search title, author, ISBN..." />
-    <select name="availability" class="form-control">
-      <option value="">All Books</option>
-      <option value="available" {% if availability == 'available' %}selected{% endif %}>In Stock</option>
-      <option value="rented" {% if availability == 'rented' %}selected{% endif %}>On Rent</option>
-    </select>
-    <button type="submit" class="btn btn-primary">Search</button>
+  <form method="get" style="display:grid; grid-template-columns:2fr 1fr 1fr auto; gap:10px; align-items:end;">
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Search Title, Author or ISBN</label>
+      <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search title, author, ISBN..." />
+    </div>
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Availability</label>
+      <select name="availability" class="form-control">
+        <option value="">All Books</option>
+        <option value="available" {% if availability == 'available' %}selected{% endif %}>In Stock</option>
+        <option value="rented" {% if availability == 'rented' %}selected{% endif %}>On Rent</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:12px; font-weight:600; color:#475569; display:block; margin-bottom:4px;">Category</label>
+      <select name="category" class="form-control">
+        <option value="">All Categories</option>
+        {% for c in categories %}
+          <option value="{{ c.pk }}" {% if selected_category == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Filter</button>
   </form>
 </div>
 
@@ -26,12 +41,16 @@
           <th>Category</th>
           <th>Status</th>
           <th>Copies</th>
+          <th>Pre-Booking</th>
         </tr>
       </thead>
       <tbody>
         {% for b in books %}
         <tr>
-          <td><strong>{{ b.title }}</strong><br><small style="color:#64748b;">{{ b.author }}</small></td>
+          <td>
+            <strong>{{ b.title }}</strong>
+            <br><small style="color:#64748b;">{{ b.author }}{% if b.isbn %} · ISBN {{ b.isbn }}{% endif %}</small>
+          </td>
           <td>{{ b.category.name|default:"—" }}</td>
           <td>
             {% if b.portal_available > 0 %}<span class="badge badge-green">In Stock</span>
@@ -39,9 +58,23 @@
             {% else %}<span class="badge badge-red">Out of Stock</span>{% endif %}
           </td>
           <td>{{ b.portal_available }} available / {{ b.portal_rented }} on rent</td>
+          <td>
+            {% if b.member_prebooking %}
+              <span class="badge badge-blue">{{ b.member_prebooking.get_status_display }}</span>
+            {% elif caps.advance_booking %}
+              <form method="post" action="{% url 'portal:teacher_prebook_book' b.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary btn-sm">
+                  <i class="fas fa-bookmark"></i> Pre-Book
+                </button>
+              </form>
+            {% else %}
+              <span style="font-size:12px; color:#94a3b8;">Pre-booking not in plan</span>
+            {% endif %}
+          </td>
         </tr>
         {% empty %}
-        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:24px;">No books found.</td></tr>
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:24px;">No books found.</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -30,6 +30,52 @@
       </button>
     </div>
 
+    <div class="notif-bell-wrap" id="adminNotifWrapper">
+      <button type="button"
+              class="notif-bell-btn"
+              id="adminNotifBell"
+              aria-label="Notifications"
+              aria-expanded="false">
+        <i class="fas fa-bell"></i>
+        {% if admin_unread_notifications_count %}
+          <span class="notif-bell-badge">{{ admin_unread_notifications_count }}</span>
+        {% endif %}
+      </button>
+      <div class="notif-dropdown" id="adminNotifDropdown" role="region" aria-label="Recent Notifications">
+        <div class="notif-dropdown__head">
+          <span class="notif-dropdown__title">
+            Notifications {% if admin_unread_notifications_count %}({{ admin_unread_notifications_count }} unread){% endif %}
+          </span>
+          {% if admin_unread_notifications_count %}
+          <form method="post" action="{% url 'dashboard:notifications_read_all' %}" style="margin:0;">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+            <button type="submit" class="notif-dropdown__mark-all">Mark all read</button>
+          </form>
+          {% endif %}
+        </div>
+        <div class="notif-dropdown__list">
+          {% for n in admin_recent_notifications %}
+          <a href="{% url 'dashboard:notifications' %}" class="notif-dropdown__item {% if not n.is_read %}notif-dropdown__item--unread{% endif %}">
+            <span class="notif-dropdown__dot {% if n.is_read %}notif-dropdown__dot--read{% endif %}"></span>
+            <div class="notif-dropdown__body">
+              <strong>{{ n.title }}</strong>
+              <p>{{ n.message }}</p>
+              <small>{{ n.created_at|timesince }} ago</small>
+            </div>
+          </a>
+          {% empty %}
+          <div style="padding:20px; text-align:center; color:#64748b; font-size:13px;">
+            No notifications yet. Student, Teacher &amp; Member pre-bookings appear here.
+          </div>
+          {% endfor %}
+        </div>
+        <div class="notif-dropdown__foot">
+          <a href="{% url 'dashboard:notifications' %}">Open Notifications Page →</a>
+        </div>
+      </div>
+    </div>
+
     {% if library_logo_b64 %}
     <img src="{{ library_logo_b64 }}" alt="Library Logo" class="org-logo" />
     {% else %}
@@ -141,7 +187,102 @@
         <i class="fas fa-chart-line"></i>
         <span>Reports</span>
       </a>
+      <a href="{% url 'dashboard:notifications' %}" class="action-btn">
+        <i class="fas fa-bell"></i>
+        <span>Notifications{% if admin_unread_notifications_count %} ({{ admin_unread_notifications_count }}){% endif %}</span>
+      </a>
     </div>
+  </div>
+
+  {% comment %} {# ═══════════════════════════════════════════════
+     BOOK PRE-BOOKINGS (STUDENTS, TEACHERS & MEMBERS)
+  ═══════════════════════════════════════════════ #} {% endcomment %}
+  <div id="prebookings-section" class="prebookings-panel">
+    <div class="prebookings-panel__header">
+      <h2 class="prebookings-panel__title">
+        <i class="fas fa-bookmark"></i>
+        Book Pre-Bookings Queue
+        <span class="pb-pill {% if active_prebookings_count %}pb-pill--pending{% else %}pb-pill--neutral{% endif %}">
+          {{ active_prebookings_count|default:"0" }} Active
+        </span>
+      </h2>
+      <a href="{% url 'dashboard:notifications' %}?filter=prebookings" class="pb-btn">
+        <i class="fas fa-bell"></i> View Notification History
+      </a>
+    </div>
+
+    {% if active_prebookings %}
+    <div class="overdue-table-wrapper">
+      <table class="overdue-table">
+        <thead>
+          <tr>
+            <th>Requested By</th>
+            <th>Book</th>
+            <th>Status</th>
+            <th>Requested</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pb in active_prebookings %}
+          <tr>
+            <td>
+              <div class="member-info">
+                <span class="member-name">{{ pb.member.full_name }}</span>
+                <span class="member-id">
+                  <span class="pb-pill pb-pill--{{ pb.member.role|default:'general' }}">{{ pb.member.get_role_display }}</span>
+                  &nbsp;ID: {{ pb.member.member_id }}
+                </span>
+              </div>
+            </td>
+            <td>
+              <div class="book-info">
+                <span class="book-title">{{ pb.book.title }}</span>
+                <span class="book-author">{{ pb.book.author }} · {{ pb.book.available_copy_count }} copy/copies in stock</span>
+              </div>
+            </td>
+            <td>
+              {% if pb.status == 'ready' %}
+                <span class="pb-pill pb-pill--ready">Ready for Pickup</span>
+                {% if pb.expires_at %}
+                  <div style="font-size:11px; color:#64748b; margin-top:4px;">Hold until {{ pb.expires_at|date:"d M Y" }}</div>
+                {% endif %}
+              {% else %}
+                <span class="pb-pill pb-pill--pending">Waiting in Queue</span>
+              {% endif %}
+            </td>
+            <td>{{ pb.created_at|date:"d M Y, h:i A" }}</td>
+            <td>
+              <div class="pb-actions">
+                <a href="{% url 'transactions:issue_book' %}?member_id={{ pb.member.member_id|urlencode }}" class="pb-btn pb-btn--primary">
+                  <i class="fas fa-hand-holding"></i> Issue Book
+                </a>
+                {% if pb.status == 'pending' and pb.book.available_copy_count > 0 %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="ready" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--success">Mark Ready</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="cancelled" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--danger">Cancel</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div style="padding:18px 8px; color:#64748b; font-size:14px;">
+      No active pre-bookings from students, teachers, or members right now.
+    </div>
+    {% endif %}
   </div>
 
   {% comment %} {# ═══════════════════════════════════════════════
@@ -205,7 +346,7 @@
     <div class="content-right">
 
       {# ROW 1 RIGHT — Priority Notifications #}
-      {% if overdue_count > 0 or due_today_count > 0 %}
+      {% if overdue_count > 0 or due_today_count > 0 or active_prebookings_count > 0 %}
       <div class="notifications-board">
         <div class="notification-header">
           <div class="notification-title">
@@ -213,11 +354,21 @@
             <span>Priority Notifications</span>
           </div>
           <span class="notification-count">
-            {{ overdue_count|add:due_today_count }} Alert{{ overdue_count|add:due_today_count|pluralize }}
+            {{ overdue_count|add:due_today_count|add:active_prebookings_count }} Alert{{ overdue_count|add:due_today_count|add:active_prebookings_count|pluralize }}
           </span>
         </div>
         <div class="notifications-scroll">
           <div class="notifications-list" id="notificationsList">
+
+            {% if active_prebookings_count > 0 %}
+            <div class="notification-item">
+              <div class="notification-icon"><i class="fas fa-bookmark"></i></div>
+              <div class="notification-text">
+                <strong>{{ active_prebookings_count }}</strong> active book pre-booking{{ active_prebookings_count|pluralize }} from students / teachers / members
+              </div>
+              <div class="notification-time"><a href="#prebookings-section" style="color:inherit;text-decoration:underline;">View</a></div>
+            </div>
+            {% endif %}
 
             {% if overdue_count > 0 %}
             <div class="notification-item">

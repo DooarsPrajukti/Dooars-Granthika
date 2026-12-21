@@ -3,6 +3,7 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import models as db_models
 from django.db.models import (
@@ -11,8 +12,13 @@ from django.db.models import (
 )
 from django.db.models.functions import Greatest
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.utils.timesince import timesince
+from django.views.decorators.http import require_POST
+
+from core.security import is_safe_redirect_url
 
 
 # ==========================================================
@@ -223,8 +229,33 @@ def admin_dashboard(request):
         )
         overdue_transactions.append(txn)
 
+    # ── Book Pre-Bookings (Students, Teachers & Members) ──────
+    from portal.models import BookPreBooking
+
+    active_prebookings_qs = (
+        BookPreBooking.objects.filter(
+            library=library,
+            status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
+        )
+        .select_related("member", "book")
+        .order_by("-created_at")
+    )
+    active_prebookings_count = active_prebookings_qs.count()
+    active_prebookings = list(active_prebookings_qs[:15])
+
     # ── Recent Activity Feed ──────────────────────────────────
     recent_activities = []
+    for pb in active_prebookings_qs[:4]:
+        role_label = pb.member.get_role_display() if hasattr(pb.member, "get_role_display") else "Member"
+        recent_activities.append({
+            "title":       f"Pre-booking ({role_label}): {pb.book.title}",
+            "description": f"{pb.member.full_name} ({pb.member.member_id}) · {pb.get_status_display()}",
+            "icon":        "bookmark",
+            "color":       "yellow" if pb.status == BookPreBooking.STATUS_PENDING else "green",
+            "timestamp":   timesince(pb.created_at) + " ago",
+            "_sort_dt":    pb.created_at,
+        })
+
     for txn in base_txns.select_related("member", "book").order_by("-created_at")[:5]:
         if txn.status == Transaction.STATUS_RETURNED:
             icon, color, title = "undo-alt",             "green",  f"Book returned: {txn.book.title}"
@@ -240,6 +271,7 @@ def admin_dashboard(request):
             "icon":        icon,
             "color":       color,
             "timestamp":   timesince(txn.created_at) + " ago",
+            "_sort_dt":    txn.created_at,
         })
 
     for m in Member.objects.filter(owner=owner).order_by("-date_joined", "-id")[:3]:
@@ -250,7 +282,9 @@ def admin_dashboard(request):
             "icon":        "user-plus",
             "color":       "purple",
             "timestamp":   timesince(m.date_joined) + " ago",
+            "_sort_dt":    m.date_joined,
         })
+    recent_activities.sort(key=lambda item: item["_sort_dt"], reverse=True)
     recent_activities = recent_activities[:8]
 
     recent_members = (
@@ -306,15 +340,151 @@ def admin_dashboard(request):
         "total_fines_collected": total_fines_collected,
         "due_today_count":       due_today_count,
 
-        # ── Section 6: Recent Activity & Members ─────────────
-        "recent_activities":     recent_activities,
-        "recent_members":        recent_members,
+        # ── Section 6: Recent Activity, Pre-Bookings & Members ──
+        "recent_activities":        recent_activities,
+        "recent_members":           recent_members,
+        "active_prebookings":       active_prebookings,
+        "active_prebookings_count": active_prebookings_count,
 
         # ── UI ───────────────────────────────────────────────
         "library_logo_b64":      library_logo_b64,
         "notification_count":    notification_count,
     }
     return render(request, "dashboards/admin_dashboard.html", context)
+
+
+# ==========================================================
+# 🔔 LIBRARY ADMIN NOTIFICATIONS & PRE-BOOKING MANAGEMENT
+# ==========================================================
+@login_required
+def notifications_page(request):
+    from .models import LibraryNotification
+    from portal.models import BookPreBooking
+
+    library = _get_library_or_404(request)
+    active_filter = (request.GET.get("filter") or "all").strip().lower()
+
+    qs = LibraryNotification.objects.filter(library=library).select_related(
+        "member", "book", "prebooking"
+    )
+    if active_filter == "unread":
+        qs = qs.filter(is_read=False)
+    elif active_filter == "prebookings":
+        qs = qs.filter(
+            notif_type__in=(
+                LibraryNotification.TYPE_PREBOOKING,
+                LibraryNotification.TYPE_PREBOOKING_READY,
+                LibraryNotification.TYPE_PREBOOKING_CANCELLED,
+            )
+        )
+    else:
+        active_filter = "all"
+
+    notifications = list(qs[:60])
+    unread_count = LibraryNotification.objects.filter(library=library, is_read=False).count()
+    active_prebookings = list(
+        BookPreBooking.objects.filter(
+            library=library,
+            status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
+        )
+        .select_related("member", "book")
+        .order_by("-created_at")[:30]
+    )
+
+    return render(
+        request,
+        "dashboards/notifications.html",
+        {
+            "library": library,
+            "notifications": notifications,
+            "unread_count": unread_count,
+            "active_filter": active_filter,
+            "active_prebookings": active_prebookings,
+        },
+    )
+
+
+@login_required
+@require_POST
+def mark_notification_read(request, pk):
+    from .models import LibraryNotification
+
+    library = _get_library_or_404(request)
+    notif = get_object_or_404(LibraryNotification, pk=pk, library=library)
+    if not notif.is_read:
+        notif.is_read = True
+        notif.save(update_fields=["is_read"])
+
+    fallback = reverse("dashboard:notifications")
+    candidate = request.POST.get("next") or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
+    return redirect(next_url)
+
+
+@login_required
+@require_POST
+def mark_all_notifications_read(request):
+    from .models import LibraryNotification
+
+    library = _get_library_or_404(request)
+    LibraryNotification.objects.filter(library=library, is_read=False).update(is_read=True)
+    messages.success(request, "All notifications marked as read.")
+
+    fallback = reverse("dashboard:notifications")
+    candidate = request.POST.get("next") or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
+    return redirect(next_url)
+
+
+@login_required
+@require_POST
+def update_prebooking_status(request, pk):
+    from portal.models import BookPreBooking, PortalNotification
+    from portal.services import create_portal_notification
+
+    library = _get_library_or_404(request)
+    pb = get_object_or_404(BookPreBooking.objects.select_related("member", "book"), pk=pk, library=library)
+    new_status = (request.POST.get("status") or "").strip().lower()
+
+    if new_status == BookPreBooking.STATUS_READY:
+        expires_at = date.today() + timedelta(days=3)
+        pb.status = BookPreBooking.STATUS_READY
+        pb.notified_at = timezone.now()
+        pb.expires_at = expires_at
+        pb.save(update_fields=["status", "notified_at", "expires_at", "updated_at"])
+
+        if pb.member.role == "student":
+            target_path = reverse("portal:student_prebookings")
+        elif pb.member.role == "teacher":
+            target_path = reverse("portal:teacher_prebookings")
+        else:
+            target_path = reverse("portal:member_prebookings")
+
+        create_portal_notification(
+            library=library,
+            member=pb.member,
+            title=f"Pre-booked book ready: {pb.book.title}",
+            message=(
+                f'"{pb.book.title}" is ready for pickup at {library.library_name}. '
+                f'Please collect it by {expires_at.strftime("%d %b %Y")}.'
+            ),
+            notif_type=PortalNotification.TYPE_PREBOOKING_READY,
+            related_book=pb.book,
+            link_url=target_path,
+        )
+        messages.success(request, f'Pre-booking marked Ready for {pb.member.full_name} ("{pb.book.title}").')
+    elif new_status in (BookPreBooking.STATUS_FULFILLED, BookPreBooking.STATUS_CANCELLED):
+        pb.status = new_status
+        pb.save(update_fields=["status", "updated_at"])
+        label = "Fulfilled" if new_status == BookPreBooking.STATUS_FULFILLED else "Cancelled"
+        messages.info(request, f'Pre-booking for "{pb.book.title}" marked {label}.')
+    else:
+        messages.error(request, "Invalid pre-booking status update requested.")
+
+    fallback = reverse("dashboard:admin_dashboard")
+    candidate = request.POST.get("next") or request.META.get("HTTP_REFERER") or fallback
+    next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
+    return redirect(next_url)
 
 
 # ==========================================================

@@ -218,11 +218,12 @@ def notify_next_prebooking_for_book(library, book, request=None) -> Optional[Boo
     next_booking.save(update_fields=["status", "notified_at", "expires_at", "updated_at"])
 
     member = next_booking.member
-    target_path = (
-        reverse("portal:student_prebookings")
-        if member.role == "student"
-        else reverse("portal:member_prebookings")
-    )
+    if member.role == "student":
+        target_path = reverse("portal:student_prebookings")
+    elif member.role == "teacher":
+        target_path = reverse("portal:teacher_prebookings")
+    else:
+        target_path = reverse("portal:member_prebookings")
     portal_url = request.build_absolute_uri(target_path) if request else target_path
 
     create_portal_notification(
@@ -237,6 +238,27 @@ def notify_next_prebooking_for_book(library, book, request=None) -> Optional[Boo
         related_book=book,
         link_url=target_path,
     )
+
+    try:
+        from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+
+        create_library_notification(
+            library=library,
+            title=f"Pre-Booking Ready: {book.title}",
+            message=(
+                f'Returned copy of "{book.title}" is now on hold for '
+                f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
+                f"until {next_booking.expires_at.strftime('%d %b %Y')}."
+            ),
+            notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+            member=member,
+            book=book,
+            prebooking=next_booking,
+            link_url=reverse("dashboard:notifications"),
+        )
+    except Exception:
+        pass
 
     try:
         email_service.send_prebooking_available_email(next_booking, portal_url=portal_url)

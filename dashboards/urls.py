@@ -5,5 +5,8 @@ app_name = "dashboard"
 
 urlpatterns = [
     path("", views.admin_dashboard, name="admin_dashboard"),
-    # path("collect-fine/<int:pk>/", views.collect_fine, name="collect_fine"),
+    path("notifications/", views.notifications_page, name="notifications"),
+    path("notifications/read-all/", views.mark_all_notifications_read, name="notifications_read_all"),
+    path("notifications/<int:pk>/read/", views.mark_notification_read, name="notification_read"),
+    path("prebookings/<int:pk>/status/", views.update_prebooking_status, name="update_prebooking_status"),
 ]

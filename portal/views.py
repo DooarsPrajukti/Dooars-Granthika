@@ -622,6 +622,25 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
             )
         except Exception:
             pass
+        try:
+            from dashboards.models import LibraryNotification
+            from dashboards.services import create_library_notification
+
+            create_library_notification(
+                library=library,
+                title=f"New Pre-Booking ({member.get_role_display()}): {book.title}",
+                message=(
+                    f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
+                    f'pre-booked "{book.title}" — Ready for Pickup until {expires_at.strftime("%d %b %Y")}.'
+                ),
+                notif_type=LibraryNotification.TYPE_PREBOOKING,
+                member=member,
+                book=book,
+                prebooking=pb,
+                link_url=reverse("dashboard:notifications"),
+            )
+        except Exception:
+            pass
         messages.success(request, f'"{book.title}" is currently in stock and reserved for you until {expires_at.strftime("%d %b %Y")}.')
     else:
         pb = BookPreBooking.objects.create(
@@ -640,6 +659,25 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
             related_book=book,
             link_url=reverse(redirect_url_name),
         )
+        try:
+            from dashboards.models import LibraryNotification
+            from dashboards.services import create_library_notification
+
+            create_library_notification(
+                library=library,
+                title=f"New Pre-Booking ({member.get_role_display()}): {book.title}",
+                message=(
+                    f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
+                    f'placed a pre-booking request for "{book.title}" (Waiting in Queue).'
+                ),
+                notif_type=LibraryNotification.TYPE_PREBOOKING,
+                member=member,
+                book=book,
+                prebooking=pb,
+                link_url=reverse("dashboard:notifications"),
+            )
+        except Exception:
+            pass
         messages.success(
             request,
             f'Pre-booking placed for "{book.title}". You will be notified in-app and by email as soon as a copy is returned.',
@@ -652,6 +690,25 @@ def _cancel_prebooking_action(request, member: Member, library: Library, pk: int
     if pb.status in (BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY):
         pb.status = BookPreBooking.STATUS_CANCELLED
         pb.save(update_fields=["status", "updated_at"])
+        try:
+            from dashboards.models import LibraryNotification
+            from dashboards.services import create_library_notification
+
+            create_library_notification(
+                library=library,
+                title=f"Pre-Booking Cancelled: {pb.book.title}",
+                message=(
+                    f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
+                    f'cancelled their pre-booking for "{pb.book.title}".'
+                ),
+                notif_type=LibraryNotification.TYPE_PREBOOKING_CANCELLED,
+                member=member,
+                book=pb.book,
+                prebooking=pb,
+                link_url=reverse("dashboard:notifications"),
+            )
+        except Exception:
+            pass
         messages.info(request, f'Pre-booking for "{pb.book.title}" cancelled.')
     return redirect(redirect_url_name)
 
@@ -817,6 +874,11 @@ def teacher_dashboard(request):
     materials = StudyMaterial.objects.filter(teacher=member, classroom__library=library).select_related("classroom")[:6]
     total_students = ClassroomEnrollment.objects.filter(classroom__teacher=member).values("student_id").distinct().count()
     active_loans, _ = _loans_with_time_period(library, member)
+    prebookings = BookPreBooking.objects.filter(
+        member=member,
+        library=library,
+        status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
+    ).select_related("book")
 
     return render(
         request,
@@ -827,6 +889,7 @@ def teacher_dashboard(request):
             "recent_materials": materials,
             "total_students_reached": total_students,
             "active_loans": active_loans,
+            "prebookings": prebookings,
         },
     )
 
@@ -1068,6 +1131,41 @@ def teacher_loans(request):
             "active_loans": active_loans,
             "history_loans": history_loans,
         },
+    )
+
+
+@_portal_required("teacher")
+def teacher_prebookings(request):
+    member = request.portal_member
+    library = request.portal_library
+    prebookings = (
+        BookPreBooking.objects.filter(member=member, library=library)
+        .select_related("book")
+        .order_by("-created_at")
+    )
+    return render(
+        request,
+        "portal/teacher/prebookings.html",
+        {
+            **_portal_base_ctx(member, library),
+            "prebookings": prebookings,
+        },
+    )
+
+
+@_portal_required("teacher")
+@require_POST
+def teacher_prebook_book(request, book_id):
+    return _place_prebooking_action(
+        request, request.portal_member, request.portal_library, book_id, "portal:teacher_prebookings"
+    )
+
+
+@_portal_required("teacher")
+@require_POST
+def teacher_cancel_prebooking(request, pk):
+    return _cancel_prebooking_action(
+        request, request.portal_member, request.portal_library, pk, "portal:teacher_prebookings"
     )
 
 

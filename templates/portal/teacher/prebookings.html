@@ -1,0 +1,56 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% block title %}My Pre-Bookings — Teacher Portal{% endblock %}
+{% block nav_prebook %}active{% endblock %}
+{% block page_heading %}My Book Pre-Bookings{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title">
+    <span>Book Reservations ({{ prebookings|length }})</span>
+    <a href="{% url 'portal:teacher_books' %}" class="btn btn-primary btn-sm">Browse Books to Pre-Book</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Requested On</th>
+          <th>Status</th>
+          <th>Hold Expires</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for pb in prebookings %}
+        <tr>
+          <td><strong>{{ pb.book.title }}</strong><br><small style="color:#64748b;">{{ pb.book.author }}</small></td>
+          <td>{{ pb.created_at|date:"d M Y" }}</td>
+          <td>
+            {% if pb.status == 'ready' %}
+              <span class="badge badge-green">Ready for Pickup</span>
+            {% elif pb.status == 'pending' %}
+              <span class="badge badge-amber">Waiting in Queue</span>
+            {% elif pb.status == 'fulfilled' %}
+              <span class="badge badge-blue">Issued / Fulfilled</span>
+            {% else %}
+              <span class="badge badge-gray">{{ pb.get_status_display }}</span>
+            {% endif %}
+          </td>
+          <td>{{ pb.expires_at|date:"d M Y"|default:"—" }}</td>
+          <td>
+            {% if pb.status == 'pending' or pb.status == 'ready' %}
+            <form method="post" action="{% url 'portal:teacher_cancel_prebooking' pb.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-danger btn-sm">Cancel</button>
+            </form>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" style="text-align:center; color:#64748b; padding:24px;">No pre-bookings placed yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
