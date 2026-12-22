@@ -173,8 +173,8 @@ html {
 }
 
 .sidebar .logo-container {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   background: rgba(255, 255, 255, 0.15);
   border-radius: 12px;
   display: flex;
@@ -191,10 +191,10 @@ html {
 }
 
 .sidebar .logo-container img {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .sidebar .logo-text {

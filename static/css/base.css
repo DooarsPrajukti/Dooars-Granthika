@@ -44,7 +44,7 @@
 
   /* Header */
   --header-bg:     #0f172a;
-  --header-height: 70px;
+  --header-height: 76px;
 
   /* Transitions */
   --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -135,13 +135,13 @@ ul { list-style: none; }
 }
 
 .logo-img {
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
   object-fit: contain;
   background: white;
   border-radius: var(--radius-sm);
-  padding: 5px;
+  padding: 3px;
   box-shadow: 0 0 0 1px rgba(255,255,255,0.1);
   transition: var(--transition);
   display: block;
@@ -632,7 +632,7 @@ ul { list-style: none; }
   :root { --header-height: 60px; }
 
   .header-container { padding: 0 1rem; gap: 0.75rem; }
-  .logo-img { width: 34px; height: 34px; min-width: 34px; }
+  .logo-img { width: 44px; height: 44px; min-width: 44px; }
   .brand-name { font-size: 1rem; }
   .brand-subtitle { font-size: 0.6rem; }
   .auth-buttons { display: none; }
@@ -715,7 +715,7 @@ ul { list-style: none; }
 @media (max-width: 480px) {
   .header-container { padding: 0 0.875rem; }
   .brand-subtitle   { display: none; }
-  .logo-img         { width: 32px; height: 32px; min-width: 32px; }
+  .logo-img         { width: 40px; height: 40px; min-width: 40px; }
   .btn              { padding: 0.5625rem 1rem; font-size: 0.875rem; }
   .btn-lg           { padding: 0.8125rem 1.5rem; font-size: 0.9375rem; }
 

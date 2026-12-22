@@ -99,6 +99,9 @@
   /* Hamburger trigger height — used to offset content on mobile */
   --hamburger-trigger-size: 48px;
 
+  /* Dynamic top notification bar height (updated via JS) */
+  --notif-bar-height: 44px;
+
   /* ── Ink alias tokens (consumed by library_setup.css and other pages) ──
      These map the setup-page design tokens onto the base palette so that
      every page sharing this base always resolves colours correctly.        */
@@ -170,8 +173,8 @@ html {
 }
 
 .sidebar .logo-container {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   background: rgba(255, 255, 255, 0.15);
   border-radius: 12px;
   display: flex;
@@ -188,10 +191,10 @@ html {
 }
 
 .sidebar .logo-container img {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .sidebar .logo-text {
@@ -344,98 +347,45 @@ html {
 }
 
 /* ───────────────────────────────────────────
-   7. Site Notification Bar
-   FIX: changed from sticky to fixed so it
-   stays visible above the fixed sidebar and
-   doesn't scroll away on mobile.
-   Added z-index above sidebar (z: 200).
+   7. Site Notification Bar Layout Offsets
+   Visual styling lives cleanly in static/css/notification.css
+   so there are no cascading override conflicts.
 ─────────────────────────────────────────── */
-.site-notif-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 24px;
-  background: var(--blue-600);
-  color: white;
-  font-size: 14px;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 200;
-  box-shadow: var(--shadow-sm);
+.sidebar {
+  transition: transform var(--transition-slow), top var(--transition-fast), height var(--transition-fast);
 }
 
-/* When the notification bar is present, push sidebar and content down */
-body:has(.site-notif-bar) .sidebar {
-  top: 45px;
-  height: calc(100vh - 45px);
+.main-content {
+  transition: padding-top var(--transition-fast);
 }
 
-body:has(.site-notif-bar) .main-content {
-  padding-top: calc(32px + 45px);
+body:has(.site-notif-bar:not(.is-dismissed)) .sidebar {
+  top: var(--notif-bar-height);
+  height: calc(100vh - var(--notif-bar-height));
 }
 
-body:has(.site-notif-bar) .hamburger-open-trigger {
-  top: calc(16px + 45px);
+body:has(.site-notif-bar:not(.is-dismissed)) .main-content {
+  padding-top: calc(32px + var(--notif-bar-height));
 }
 
-.site-notif-bar--info {
-  background: var(--blue-600);
+body:has(.site-notif-bar:not(.is-dismissed)) .hamburger-open-trigger {
+  top: calc(16px + var(--notif-bar-height));
 }
 
-.site-notif-bar--success {
-  background: var(--success);
+@media (max-width: 968px) {
+  body:has(.site-notif-bar:not(.is-dismissed)) .main-content {
+    padding-top: calc(var(--hamburger-trigger-size) + 24px + var(--notif-bar-height));
+  }
 }
 
-.site-notif-bar--warning {
-  background: var(--warning);
-}
-
-.site-notif-bar--error {
-  background: var(--error);
-}
-
-.site-notif-bar__icon {
-  font-size: 16px;
-}
-
-.site-notif-bar__msg {
-  flex: 1;
-  font-weight: 500;
-}
-
-.site-notif-bar__link {
-  color: white;
-  text-decoration: underline;
-  font-weight: 600;
-  margin-left: 8px;
-}
-
-.site-notif-bar__close {
-  background: rgba(255, 255, 255, 0.2);
-  border: none;
-  color: white;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--transition-base);
-  flex-shrink: 0;
-}
-
-.site-notif-bar__close:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.1);
+@media (max-width: 640px) {
+  body:has(.site-notif-bar:not(.is-dismissed)) .main-content {
+    padding-top: calc(var(--hamburger-trigger-size) + 20px + var(--notif-bar-height));
+  }
 }
 
 /* ───────────────────────────────────────────
    8. Messages (Django Messages)
-   FIX: added top offset to avoid overlap
-   with the fixed notification bar.
 ─────────────────────────────────────────── */
 .messages-container {
   position: fixed;
@@ -445,25 +395,32 @@ body:has(.site-notif-bar) .hamburger-open-trigger {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 400px;
+  max-width: 420px;
+  transition: top var(--transition-fast);
 }
 
 /* Shift messages down when the notification bar is present */
-body:has(.site-notif-bar) .messages-container {
-  top: calc(20px + 45px);
+body:has(.site-notif-bar:not(.is-dismissed)) .messages-container {
+  top: calc(16px + var(--notif-bar-height));
 }
 
 .message {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 13px 16px;
   border-radius: var(--radius-md);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   box-shadow: var(--shadow-lg);
-  animation: slideIn 0.3s ease-out;
+  animation: slideIn 0.28s ease-out;
   border-left: 4px solid;
+  line-height: 1.45;
+}
+
+.message-text {
+  flex: 1;
+  min-width: 0;
 }
 
 @keyframes slideIn {
@@ -474,6 +431,28 @@ body:has(.site-notif-bar) .messages-container {
   to {
     transform: translateX(0);
     opacity: 1;
+  }
+}
+
+@keyframes slideOutRight {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(110%);
+    opacity: 0;
+  }
+}
+
+@keyframes slideOutTop {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-100%);
+    opacity: 0;
   }
 }
 
@@ -705,5 +684,9 @@ body:has(.site-notif-bar) .messages-container {
     right: 16px;
     max-width: none;
     top: calc(var(--hamburger-trigger-size) + 16px);
+  }
+
+  body:has(.site-notif-bar:not(.is-dismissed)) .messages-container {
+    top: calc(var(--hamburger-trigger-size) + 16px + var(--notif-bar-height));
   }
 }

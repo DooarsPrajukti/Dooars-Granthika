@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% if is_admin_mode %}Admin Sign In{% else %}Sign In{% endif %} — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
-  <link rel="stylesheet" href="{% static 'css/accounts/sign_in.css' %}?v=20261221b" />
+  <link rel="stylesheet" href="{% static 'css/accounts/sign_in.css' %}?v=20261222a" />
 </head>
 <body>
 <div class="auth-wrapper">
@@ -58,7 +58,7 @@
     <div class="logo-section">
       <div class="logo-container">
         <span class="logo-icon">
-          <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }} logo" width="44" height="44">
+          <img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name }} logo" width="64" height="64">
         </span>
       </div>
       <div class="logo-text">{{ site_cfg.site_name }}</div>

@@ -91,14 +91,14 @@
 
 .pr-lib-identity { display: flex; align-items: center; gap: 14px; }
 .pr-lib-logo {
-  width: 48px; height: 48px;
+  width: 58px; height: 58px;
   border-radius: var(--r-md);
   background: rgba(255,255,255,.15);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; overflow: hidden;
 }
 .pr-lib-logo img { width: 100%; height: 100%; object-fit: cover; }
-.pr-lib-logo svg { width: 24px; height: 24px; }
+.pr-lib-logo svg { width: 28px; height: 28px; }
 
 .pr-lib-name {
   font-family: var(--font-d);
