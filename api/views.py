@@ -612,7 +612,7 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         rules = getattr(lib, "rules", None)
         loan_days = Decimal(str(getattr(rules, "borrowing_period", None) or "14"))
         fine_rate = Decimal(getattr(rules, "late_fine", Decimal("2.00")) or Decimal("2.00"))
-        due_date, due_at = compute_due_schedule(date.today(), loan_days)
+        due_date, due_at = compute_due_schedule(date.today(), loan_days, library=lib)
 
         with db_tx.atomic():
             locked = BookCopy.objects.select_for_update().get(pk=copy.pk)
@@ -701,7 +701,7 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
 
         extra_days = Decimal(str(getattr(rules, "borrowing_period", None) or "14"))
         base_d = max(txn.due_date, date.today())
-        new_due_date, new_due_at = compute_due_schedule(base_d, extra_days)
+        new_due_date, new_due_at = compute_due_schedule(base_d, extra_days, library=lib)
         txn.due_date = new_due_date
         txn.due_at = new_due_at
         txn.renewal_count += 1

@@ -30,7 +30,23 @@ def _generate_transaction_id(library, issue_date: date) -> str:
     serial = random.randint(100000, 999999)
     return f"DG{lib_prefix}TR{serial}"
 
-def compute_due_schedule(issue_date: date, loan_days) -> tuple[date, datetime | None]:
+def _get_library_tz(library=None):
+    tz_name = ""
+    if library is not None:
+        try:
+            tz_name = (library.rules.timezone or "").strip()
+        except Exception:
+            pass
+    if tz_name:
+        try:
+            from zoneinfo import ZoneInfo
+            return ZoneInfo(tz_name)
+        except Exception:
+            pass
+    return timezone.get_current_timezone()
+
+
+def compute_due_schedule(issue_date: date, loan_days, library=None) -> tuple[date, datetime | None]:
     """
     Compute (due_date, due_at) for whole or fractional loan durations.
     Whole days keep due_at=None (calendar-day overdue behaviour).
@@ -46,14 +62,15 @@ def compute_due_schedule(issue_date: date, loan_days) -> tuple[date, datetime | 
     if days_dec == days_dec.to_integral_value():
         return issue_date + timedelta(days=int(days_dec)), None
 
+    tz = _get_library_tz(library)
     now = timezone.now()
-    local_today = timezone.localtime(now).date()
+    local_today = timezone.localtime(now, tz).date()
     if issue_date == local_today or issue_date == date.today():
         base_dt = now
     else:
-        base_dt = timezone.make_aware(datetime.combine(issue_date, time.min))
+        base_dt = timezone.make_aware(datetime.combine(issue_date, time.min), timezone=tz)
     due_at = base_dt + timedelta(seconds=float(days_dec) * 86400.0)
-    due_date = timezone.localtime(due_at).date()
+    due_date = timezone.localtime(due_at, tz).date()
     return due_date, due_at
 
 
@@ -241,6 +258,20 @@ class Transaction(TenantModelMixin):
     @property
     def loan_duration_display(self) -> str:
         return format_decimal_days(self.loan_duration_days)
+
+    @property
+    def due_display(self) -> str:
+        if self.due_at is not None:
+            tz = _get_library_tz(self.library)
+            return timezone.localtime(self.due_at, tz).strftime("%d %B %Y, %I:%M:%S %p")
+        return self.due_date.strftime("%d %B %Y") if self.due_date else ""
+
+    @property
+    def due_short_display(self) -> str:
+        if self.due_at is not None:
+            tz = _get_library_tz(self.library)
+            return timezone.localtime(self.due_at, tz).strftime("%d %b %Y, %I:%M %p")
+        return self.due_date.strftime("%d %b %Y") if self.due_date else ""
 
     @property
     def is_overdue(self) -> bool:

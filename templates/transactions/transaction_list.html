@@ -222,7 +222,7 @@
             </td>
             <td class="td-date">{{ txn.issue_date|date:"d M Y" }}</td>
             <td class="td-date {% if txn.is_overdue %}td-date--overdue{% endif %}">
-              {{ txn.due_date|date:"d M Y" }}
+              {{ txn.due_short_display }}
               {% if txn.is_overdue and txn.status != 'returned' %}
               <span class="overdue-badge">{{ txn.overdue_days }}d</span>
               {% endif %}

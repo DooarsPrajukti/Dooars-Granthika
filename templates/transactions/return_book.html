@@ -128,7 +128,7 @@
             </div>
             <div class="date-row__content">
               <span class="date-row__label">Due Date</span>
-              <span class="date-row__value">{{ transaction.due_date|date:"d F Y" }}</span>
+              <span class="date-row__value">{{ transaction.due_display }}</span>
               {% if transaction.is_overdue %}
               <span class="date-row__overdue-tag">{{ transaction.overdue_days }} days overdue</span>
               {% endif %}
@@ -342,7 +342,7 @@
           </div>
           <div class="quick-info-item">
             <span class="quick-info-item__label">Loan Duration</span>
-            <span class="quick-info-item__value">{{ transaction.loan_duration_days }} days</span>
+            <span class="quick-info-item__value">{{ transaction.loan_duration_display }} days</span>
           </div>
           <div class="quick-info-item">
             <span class="quick-info-item__label">Renewals</span>

@@ -247,7 +247,7 @@
             </div>
             <div class="timeline-step__content">
               <h4 class="timeline-step__label">Due Date</h4>
-              <p class="timeline-step__date">{{ transaction.due_date|date:"d F Y" }}</p>
+              <p class="timeline-step__date">{{ transaction.due_display }}</p>
               {% if transaction.is_overdue and transaction.status != 'returned' %}
               <p class="timeline-step__meta timeline-step__meta--danger">{{ transaction.overdue_days }} days overdue</p>
               {% endif %}

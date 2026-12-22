@@ -83,7 +83,7 @@ from .forms import (
     MarkLostForm,
     ReturnBookForm,
 )
-from .models import MissingBook, Transaction, compute_due_schedule
+from .models import MissingBook, Transaction, _get_library_tz, compute_due_schedule
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -919,9 +919,9 @@ def issue_book(request):
     teacher_borrow_limit = teacher_borrow_limit or max_books_per_member
 
     today            = date.today()
-    default_due_date, default_due_at = compute_due_schedule(today, borrowing_period)
+    default_due_date, default_due_at = compute_due_schedule(today, borrowing_period, library=library)
     default_due_display = (
-        timezone.localtime(default_due_at).strftime("%d %B %Y, %I:%M:%S %p")
+        timezone.localtime(default_due_at, _get_library_tz(library)).strftime("%d %B %Y, %I:%M:%S %p")
         if default_due_at
         else default_due_date.strftime("%d %B %Y")
     )
@@ -983,7 +983,7 @@ def issue_book(request):
             book       = cd["book"]
             book_copy  = cd.get("book_copy")
             issue_date = cd["issue_date"]
-            due_date, due_at = compute_due_schedule(issue_date, borrowing_period)
+            due_date, due_at = compute_due_schedule(issue_date, borrowing_period, library=library)
 
             # ── Rule: advance booking (future issue_date) requires toggle ──────
             if cd["issue_date"] > date.today() and not _advance_booking_allowed(library):
@@ -1158,7 +1158,7 @@ def issue_book(request):
                         book.save(update_fields=["available_copies"])
 
             due_str = (
-                timezone.localtime(due_at).strftime("%d %B %Y, %I:%M:%S %p")
+                timezone.localtime(due_at, _get_library_tz(library)).strftime("%d %B %Y, %I:%M:%S %p")
                 if due_at
                 else due_date.strftime("%d %B %Y")
             )
@@ -1590,7 +1590,7 @@ def renew_book(request, pk):
         0,
         txn.compute_overdue_days(reference_date=today, reference_dt=timezone.now()) - grace_period,
     )
-    new_due_date, new_due_at = compute_due_schedule(today, txn.loan_duration_days)
+    new_due_date, new_due_at = compute_due_schedule(today, txn.loan_duration_days, library=library)
 
     with db_transaction.atomic():
         # ── Rule 7: only apply late fine if auto_fine is enabled ──────────────
