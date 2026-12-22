@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 
 from accounts.models import Library
 from books.models import Book, Category
+from books.services import create_book_copies
 from core.email_service import send_basic_email_sync
 from members.models import Department, Member
 from portal.services import provision_portal_account

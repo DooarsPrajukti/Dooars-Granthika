@@ -37,8 +37,7 @@ from core.otp_service import (
     check_otp_verify_rate_limit,
     issue_otp,
     mask_email,
-    resolve_library_admin,
-    resolve_portal_member,
+    resolve_library_account,
     verify_otp,
 )
 from core.security import get_client_ip
@@ -98,45 +97,41 @@ class OTPRequestAPIView(APIView):
             return Response({"detail": "Identifier (User ID or Email) is required."}, status=status.HTTP_400_BAD_REQUEST)
 
         client_ip = get_client_ip(request)
-        admin_user = resolve_library_admin(identifier)
-        if admin_user and admin_user.email:
-            scope = OTPVerification.SCOPE_LIBRARY
-            ident = f"api_lib:{admin_user.pk}"
-            ok_rl, err_rl = check_otp_send_rate_limit(scope=scope, identifier=ident, ip_address=client_ip)
-            if not ok_rl:
-                return Response({"detail": err_rl}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-            rec, _ = issue_otp(
-                scope=scope,
-                purpose=OTPVerification.PURPOSE_LOGIN,
-                identifier=ident,
-                recipient_email=admin_user.email,
-                user=admin_user,
-                context_label="API Sign In",
-            )
-            if rec is None:
-                return Response({"detail": "Could not deliver OTP email."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            return Response({"sent": True, "role": "library_admin", "masked_email": mask_email(admin_user.email)})
+        user, _lib, email = resolve_library_account(identifier, admin_only=False)
+        if not user or not email:
+            return Response({"detail": "No active account found for this identifier."}, status=status.HTTP_404_NOT_FOUND)
 
-        member = resolve_portal_member(identifier)
-        if member and member.status == "active" and member.email and member.user:
+        if hasattr(user, "member_profile"):
+            m = user.member_profile
+            if m.status != "active":
+                return Response({"detail": "Portal account is inactive."}, status=status.HTTP_403_FORBIDDEN)
             scope = OTPVerification.SCOPE_PORTAL
-            ident = f"api_portal:{member.pk}"
-            ok_rl, err_rl = check_otp_send_rate_limit(scope=scope, identifier=ident, ip_address=client_ip)
-            if not ok_rl:
-                return Response({"detail": err_rl}, status=status.HTTP_429_TOO_MANY_REQUESTS)
-            rec, _ = issue_otp(
-                scope=scope,
-                purpose=OTPVerification.PURPOSE_LOGIN,
-                identifier=ident,
-                recipient_email=member.email,
-                user=member.user,
-                context_label="Portal API Sign In",
-            )
-            if rec is None:
-                return Response({"detail": "Could not deliver OTP email."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            return Response({"sent": True, "role": member.role, "masked_email": mask_email(member.email)})
+            ident = f"api_portal:{m.pk}"
+            role = m.role
+            ctx = "Portal API Sign In"
+        elif hasattr(user, "library"):
+            scope = OTPVerification.SCOPE_LIBRARY
+            ident = f"api_lib:{user.pk}"
+            role = "library_admin"
+            ctx = "API Sign In"
+        else:
+            return Response({"detail": "Account not eligible for library/portal OTP API."}, status=status.HTTP_403_FORBIDDEN)
 
-        return Response({"detail": "No active account found for this identifier."}, status=status.HTTP_404_NOT_FOUND)
+        ok_rl, err_rl = check_otp_send_rate_limit(scope=scope, identifier=ident, ip_address=client_ip)
+        if not ok_rl:
+            return Response({"detail": err_rl}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        rec, _ = issue_otp(
+            scope=scope,
+            purpose=OTPVerification.PURPOSE_LOGIN,
+            identifier=ident,
+            recipient_email=email,
+            user=user,
+            context_label=ctx,
+        )
+        if rec is None:
+            return Response({"detail": "Could not deliver OTP email."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({"sent": True, "role": role, "masked_email": mask_email(email)})
 
 
 class OTPVerifyAPIView(APIView):
@@ -150,23 +145,33 @@ class OTPVerifyAPIView(APIView):
             return Response({"detail": "identifier and otp_code are required."}, status=status.HTTP_400_BAD_REQUEST)
 
         client_ip = get_client_ip(request)
-        user = resolve_library_admin(identifier)
-        if user:
+        user, _lib, _email = resolve_library_account(identifier, admin_only=False)
+        if not user:
+            return Response({"detail": "Account not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if hasattr(user, "member_profile"):
+            m = user.member_profile
+            if m.status != "active":
+                return Response({"detail": "Portal account is inactive."}, status=status.HTTP_403_FORBIDDEN)
+            scope = OTPVerification.SCOPE_PORTAL
+            ident = f"api_portal:{m.pk}"
+        elif hasattr(user, "library"):
             scope = OTPVerification.SCOPE_LIBRARY
             ident = f"api_lib:{user.pk}"
         else:
-            member = resolve_portal_member(identifier)
-            if not member or member.status != "active" or not member.user:
-                return Response({"detail": "Account not found or inactive."}, status=status.HTTP_404_NOT_FOUND)
-            user = member.user
-            scope = OTPVerification.SCOPE_PORTAL
-            ident = f"api_portal:{member.pk}"
+            return Response({"detail": "Account not eligible."}, status=status.HTTP_403_FORBIDDEN)
 
-        ok_rl, err_rl = check_otp_verify_rate_limit(scope=scope, identifier=ident, ip_address=client_ip)
+        ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
         if not ok_rl:
             return Response({"detail": err_rl}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        ok, msg = verify_otp(scope=scope, purpose=OTPVerification.PURPOSE_LOGIN, identifier=ident, code=otp_code)
+        ok, _otp_record, msg = verify_otp(
+            scope=scope,
+            purpose=OTPVerification.PURPOSE_LOGIN,
+            identifier=ident,
+            code=otp_code,
+            expected_user=user,
+        )
         if not ok:
             return Response({"detail": msg}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -182,6 +187,12 @@ class MeAPIView(APIView):
     """GET current authenticated user profile, library/portal context, and capabilities."""
     permission_classes = [permissions.IsAuthenticated]
 
+    def _serialize_caps(self, lib):
+        caps = dict(portal_capabilities_for_library(lib))
+        if caps.get("plan") is not None:
+            caps["plan"] = PlanSerializer(caps["plan"]).data
+        return caps
+
     def get(self, request):
         user = request.user
         data = {
@@ -195,14 +206,14 @@ class MeAPIView(APIView):
             data["role"] = "library_admin"
             data["library"] = LibrarySerializer(lib).data
             data["rules"] = LibraryRuleSettingsSerializer(lib.rules).data
-            data["capabilities"] = portal_capabilities_for_library(lib)
+            data["capabilities"] = self._serialize_caps(lib)
         elif hasattr(user, "member_profile"):
             m = user.member_profile
             lib = m.owner.library
             data["role"] = m.role
             data["member"] = MemberSerializer(m).data
             data["library"] = LibrarySerializer(lib).data
-            data["capabilities"] = portal_capabilities_for_library(lib)
+            data["capabilities"] = self._serialize_caps(lib)
         elif user.is_superuser:
             data["role"] = "superuser"
         return Response(data)
@@ -865,8 +876,8 @@ class DashboardSummaryAPIView(APIView):
             "active_members": Member.objects.filter(owner=request.user, status="active").count(),
             "active_loans": Transaction.objects.for_library(lib).filter(status__in=[Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE]).count(),
             "overdue_loans": Transaction.objects.for_library(lib).filter(status=Transaction.STATUS_OVERDUE).count(),
-            "unpaid_fines": str(Fine.objects.for_library(lib).filter(status=Fine.STATUS_UNPAID).aggregate(t=Sum("amount"))["t"] or Decimal("0.00")),
-            "today_collection": str(Payment.objects.filter(library=lib, status=Payment.STATUS_SUCCESS, transaction_date__date=today).aggregate(t=Sum("amount"))["t"] or Decimal("0.00")),
+            "unpaid_fines": f"{Decimal(Fine.objects.for_library(lib).filter(status=Fine.STATUS_UNPAID).aggregate(t=Sum('amount'))['t'] or 0):.2f}",
+            "today_collection": f"{Decimal(Payment.objects.filter(library=lib, status=Payment.STATUS_SUCCESS, transaction_date__date=today).aggregate(t=Sum('amount'))['t'] or 0):.2f}",
             "unread_notifications": LibraryNotification.objects.filter(library=lib, is_read=False).count(),
         }
         cache.set(cache_key, payload, timeout=30)
