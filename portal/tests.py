@@ -588,3 +588,175 @@ class Module2PortalClearanceReviewsRequestsTests(TestCase):
         for url_name in ("portal:id_card", "portal:clearance_request", "portal:book_requests", "portal:my_fines"):
             resp = self.client.get(reverse(url_name))
             self.assertEqual(resp.status_code, 403, msg=f"{url_name} should return 403 when plan disables portal")
+
+
+def _sync_send_email_with_attachments(subject, plain_message, html_message, recipient, attachments=None):
+    email_service._send_email_task(subject, plain_message, html_message, recipient, attachments=attachments)
+    return True
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from accounts.models import MemberSettings
+
+        self.inst_admin = User.objects.create_user(username="inst_sr_adm", password=None)
+        self.inst_lib = Library.objects.create(
+            user=self.inst_admin, library_name="College Inst", institute_name="College",
+            institute_type="college_library", institute_email="inst.sr@example.com",
+            address="Rd 1", district="Alipurduar", state="WB", country="India",
+        )
+        inst_cfg, _ = MemberSettings.objects.get_or_create(library=self.inst_lib)
+        inst_cfg.allow_self_registration = True
+        inst_cfg.save()
+
+        self.pub_admin = User.objects.create_user(username="pub_sr_adm", password=None)
+        self.pub_lib = Library.objects.create(
+            user=self.pub_admin, library_name="Falakata Public Library", institute_name="Falakata",
+            institute_type="public_library", institute_email="pub.sr@example.com",
+            address="Station Rd", district="Alipurduar", state="WB", country="India",
+        )
+        self.pub_cfg, _ = MemberSettings.objects.get_or_create(library=self.pub_lib)
+        self.pub_cfg.allow_self_registration = True
+        self.pub_cfg.require_admin_approval = True
+        self.pub_cfg.membership_fee = Decimal("150.00")
+        self.pub_cfg.membership_validity_days = 180
+        self.pub_cfg.save()
+
+    @patch("core.email_service.send_email_with_attachments", side_effect=_sync_send_email_with_attachments)
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_self_register_payment_approval_qr_card_and_validity(self, _mock_mail, _mock_att):
+        import re
+        from django.core import mail
+        from django.core.cache import cache
+        from members.id_card import compute_member_card_signature
+        from members.models import MemberRegistrationRequest
+
+        cache.clear()
+
+        # 1. Directory lists non-academic library ONLY (academic excluded)
+        dir_html = self.client.get(reverse("portal:member_self_register")).content.decode("utf-8")
+        self.assertIn("Falakata Public Library", dir_html)
+        self.assertNotIn("College Inst", dir_html)
+
+        # Direct access to academic library self-register is blocked
+        acad_resp = self.client.get(
+            reverse("portal:member_self_register_library", args=[self.inst_lib.library_code])
+        )
+        self.assertRedirects(acad_resp, reverse("portal:member_self_register"))
+
+        # 2. Applicant submits self-registration & verifies Email OTP
+        reg_url = reverse("portal:member_self_register_library", args=[self.pub_lib.library_code])
+        r1 = self.client.post(reg_url, {
+            "action": "send_otp",
+            "first_name": "Souvik",
+            "last_name": "Roy",
+            "email": "souvik.self@example.com",
+            "phone": "9876543219",
+            "date_of_birth": "1996-05-14",
+            "gender": "M",
+            "address": "Falakata Ward 4",
+            "occupation": "Writer",
+            "area_type": "urban",
+        })
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        otp_match = re.search(r"\b(\d{6})\b", mail.outbox[-1].body)
+        self.assertIsNotNone(otp_match)
+
+        r2 = self.client.post(reg_url, {
+            "action": "verify_otp",
+            "otp_code": otp_match.group(1),
+        })
+        req = MemberRegistrationRequest.objects.get(library=self.pub_lib, email="souvik.self@example.com")
+        self.assertEqual(req.status, MemberRegistrationRequest.STATUS_PENDING_PAYMENT)
+        self.assertEqual(req.payment_status, MemberRegistrationRequest.PAY_PENDING)
+        self.assertRedirects(
+            r2,
+            f"{reverse('portal:member_self_register_payment', args=[req.request_code])}?token={req.access_token}",
+            fetch_redirect_response=False,
+        )
+
+        # 3. Applicant submits payment -> status becomes pending_approval
+        pay_url = f"{reverse('portal:member_self_register_payment', args=[req.request_code])}?token={req.access_token}"
+        r3 = self.client.post(pay_url, {
+            "action": "submit_reference",
+            "token": req.access_token,
+            "payment_method": "upi",
+            "payment_reference": "UTR99887766",
+        })
+        req.refresh_from_db()
+        self.assertEqual(req.status, MemberRegistrationRequest.STATUS_PENDING_APPROVAL)
+        self.assertEqual(req.payment_status, MemberRegistrationRequest.PAY_SUBMITTED)
+        self.assertRedirects(
+            r3,
+            f"{reverse('portal:member_self_register_status', args=[req.request_code])}?token={req.access_token}",
+            fetch_redirect_response=False,
+        )
+
+        # 4. Admin views queue and approves -> permanent Member + validity + PDF QR card emailed
+        self.client.force_login(self.pub_admin)
+        queue_html = self.client.get(reverse("members:member_registrations")).content.decode("utf-8")
+        self.assertIn(req.request_code, queue_html)
+        self.assertIn("UTR99887766", queue_html)
+
+        mail_before = len(mail.outbox)
+        app_resp = self.client.post(reverse("members:member_registration_approve", args=[req.pk]))
+        req.refresh_from_db()
+        self.assertEqual(req.status, MemberRegistrationRequest.STATUS_APPROVED)
+        member = req.member
+        self.assertIsNotNone(member)
+        self.assertRedirects(app_resp, reverse("members:member_detail", args=[member.pk]), fetch_redirect_response=False)
+        self.assertEqual(member.status, "active")
+        self.assertEqual(member.role, "general")
+        self.assertEqual(member.membership_valid_from, date.today())
+        self.assertEqual(member.membership_expires_at, date.today() + timedelta(days=180))
+        self.assertIsNotNone(member.user)
+
+        # Email sent with Digital Card PDF attachment
+        self.assertEqual(len(mail.outbox), mail_before + 1)
+        card_mail = mail.outbox[-1]
+        self.assertEqual(card_mail.to, ["souvik.self@example.com"])
+        self.assertEqual(len(card_mail.attachments), 1)
+        att_name, att_bytes, att_mime = card_mail.attachments[0]
+        self.assertTrue(att_name.endswith(".pdf"))
+        self.assertEqual(att_mime, "application/pdf")
+        self.assertTrue(att_bytes.startswith(b"%PDF"))
+
+        # 5. Public QR Verification works for both admin and member, rejects tampered sig
+        sig = compute_member_card_signature(member)
+        verify_url = reverse("members:verify_card", args=[member.pk, sig])
+        self.client.logout()
+        v_resp = self.client.get(verify_url)
+        self.assertEqual(v_resp.status_code, 200)
+        v_html = v_resp.content.decode("utf-8")
+        self.assertIn("VERIFIED ACTIVE MEMBERSHIP", v_html)
+        self.assertIn("Souvik Roy", v_html)
+        self.assertIn(member.member_id, v_html)
+        self.assertIn("Falakata Public Library", v_html)
+
+        bad_resp = self.client.get(reverse("members:verify_card", args=[member.pk, "badsignature000"]))
+        self.assertEqual(bad_resp.status_code, 200)
+        self.assertIn("INVALID DIGITAL CARD QR", bad_resp.content.decode("utf-8"))
+        self.assertNotIn("Souvik Roy", bad_resp.content.decode("utf-8"))
+
+        # 6. Member logs into portal, sees validity & QR card link, and downloads PDF card
+        self.client.force_login(member.user)
+        dash_html = self.client.get(reverse("portal:member_dashboard")).content.decode("utf-8")
+        self.assertIn("Digital Membership Card", dash_html)
+        self.assertIn(member.member_id, dash_html)
+        self.assertEqual(self.client.get(reverse("portal:id_card")).status_code, 200)
+
+        # 7. When validity expires, verify_card shows expired & admin can renew
+        member.membership_expires_at = date.today() - timedelta(days=1)
+        member.save(update_fields=["membership_expires_at"])
+        self.assertTrue(member.is_membership_expired)
+        exp_html = self.client.get(verify_url).content.decode("utf-8")
+        self.assertIn("MEMBERSHIP EXPIRED", exp_html)
+
+        self.client.force_login(self.pub_admin)
+        self.client.post(reverse("members:member_renew_validity", args=[member.pk]))
+        member.refresh_from_db()
+        self.assertFalse(member.is_membership_expired)
+        self.assertEqual(member.membership_expires_at, date.today() + timedelta(days=180))

@@ -434,7 +434,7 @@ def _get_formatted_sender():
 # ==============================
 # Basic Email Sender Function
 # ==============================
-def _send_email_task(subject, plain_message, html_message, recipient):
+def _send_email_task(subject, plain_message, html_message, recipient, attachments=None):
     """Internal: send a multipart email and return True on success, False on failure."""
 
     if not is_deliverable_recipient(recipient):
@@ -465,6 +465,9 @@ def _send_email_task(subject, plain_message, html_message, recipient):
         )
         if html_message:
             email.attach_alternative(html_message, "text/html")
+        if attachments:
+            for att_name, att_bytes, att_mime in attachments:
+                email.attach(att_name, att_bytes, att_mime)
         sent_count = email.send(fail_silently=False)
         if not sent_count:
             logger.error("Email backend returned 0 messages sent to %s", recipient)
@@ -483,6 +486,20 @@ def send_basic_email_sync(subject, plain_message, html_message, recipient):
         logger.warning("send_basic_email_sync() rejected invalid/undeliverable recipient=%s", recipient)
         return False
     return _send_email_task(subject, plain_message, html_message, recipient)
+
+
+def send_email_with_attachments(subject, plain_message, html_message, recipient, attachments=None):
+    """Validate recipient and dispatch an email with binary attachments in a background thread."""
+    if not is_deliverable_recipient(recipient):
+        logger.warning("send_email_with_attachments() rejected invalid/undeliverable recipient=%s", recipient)
+        return False
+    thread = threading.Thread(
+        target=_send_email_task,
+        args=(subject, plain_message, html_message, recipient, attachments or []),
+        daemon=False,
+    )
+    thread.start()
+    return True
 
 
 def send_basic_email(subject, plain_message, html_message, recipient):
@@ -2534,3 +2551,72 @@ Dooars Granthika
 
     html_message = build_html_email("Login Confirmation", body_content)
     return send_basic_email(subject, plain_message, html_message, recipient)
+
+
+def send_membership_card_email(
+    member,
+    library,
+    pdf_bytes: bytes,
+    filename: str,
+    verify_url: str,
+    portal_url: str = "",
+) -> bool:
+    """
+    Send the member's approved permanent Membership confirmation and attach
+    their Printable Digital Membership Card PDF (containing scannable QR code).
+    """
+    recipient = (getattr(member, "email", "") or "").strip()
+    if not recipient:
+        return False
+
+    lib_name = (getattr(library, "library_name", None) or "Dooars Granthika").strip()
+    lib_code = (getattr(library, "library_code", None) or "").strip()
+    valid_from = (
+        member.membership_valid_from.strftime("%d %b %Y")
+        if getattr(member, "membership_valid_from", None)
+        else "Active"
+    )
+    valid_until = (
+        member.membership_expires_at.strftime("%d %b %Y")
+        if getattr(member, "membership_expires_at", None)
+        else "Permanent"
+    )
+
+    subject = f"Membership Approved & Digital Card — {lib_name}"
+    plain_message = f"""
+Hello {member.full_name},
+
+Congratulations! Your membership at {lib_name} ({lib_code}) has been approved.
+
+Membership Details
+──────────────────
+Member / Login ID : {member.member_id}
+Library           : {lib_name} ({lib_code})
+Valid From        : {valid_from}
+Valid Until       : {valid_until}
+Card QR Verify URL: {verify_url}
+Member Sign In    : {portal_url or 'Sign in with your Member ID + Email OTP'}
+
+Your printable Digital Membership Card (with QR verification code) is attached as a PDF to this email.
+"""
+
+    safe_portal = f"<p><a href='{escape(portal_url)}' style='display:inline-block;padding:10px 18px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;'>Sign In to Member Portal</a></p>" if portal_url else ""
+    body_content = f"""
+        <p class="greeting">Welcome to {escape(lib_name)}!</p>
+        <p>Hello <span class="highlight">{escape(member.full_name)}</span>, your membership has been approved and is now active.</p>
+
+        <div class="credential-box">
+            <p><strong>Member / Login ID:</strong> <span>{escape(member.member_id)}</span></p>
+            <p><strong>Library:</strong>           <span>{escape(lib_name)} ({escape(lib_code)})</span></p>
+            <p><strong>Valid From:</strong>        <span>{escape(valid_from)}</span></p>
+            <p><strong>Valid Until:</strong>       <span>{escape(valid_until)}</span></p>
+            <p><strong>Login Method:</strong>      <span>Member ID + Email OTP (passwordless)</span></p>
+        </div>
+
+        <p>Your <strong>Digital Membership Card PDF</strong> (with a scannable QR verification code) is attached to this email. Both you and the library can scan the QR code anytime to verify your membership and view your details.</p>
+        <p><strong>QR Verification Link:</strong> <a href="{escape(verify_url)}">{escape(verify_url)}</a></p>
+        {safe_portal}
+    """
+    html_message = build_html_email("Membership Approved & Digital Card", body_content)
+    attachments = [(filename, pdf_bytes, "application/pdf")]
+    return send_email_with_attachments(subject, plain_message, html_message, recipient, attachments=attachments)

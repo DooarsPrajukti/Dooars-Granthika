@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Application Status — {{ reg_req.request_code }}{% endblock %}
+
+{% block content %}
+<section class="content-section" style="padding:5rem 1.25rem 3.5rem;max-width:620px;margin:0 auto;">
+  <div style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:2rem;box-shadow:0 12px 32px rgba(15,23,42,.07);">
+    <span style="display:inline-block;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;background:{% if reg_req.status == 'approved' %}#dcfce7;color:#166534{% elif reg_req.status == 'pending_approval' %}#dbeafe;color:#1d4ed8{% elif reg_req.status == 'pending_payment' %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};">
+      {{ reg_req.get_status_display }}
+    </span>
+
+    <h1 style="margin:10px 0 6px;font-size:1.55rem;color:#0f172a;">Membership Application {{ reg_req.request_code }}</h1>
+    <p style="margin:0 0 1.25rem;color:#64748b;font-size:.92rem;">{{ library.library_name }} ({{ library.library_code }})</p>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div style="padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:13.5px;background:{% if 'error' in message.tags %}#fee2e2;color:#991b1b{% elif 'success' in message.tags %}#dcfce7;color:#166534{% else %}#eff6ff;color:#1e40af{% endif %};">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.7;">
+      <div><strong>Applicant:</strong> {{ reg_req.full_name }} ({{ reg_req.email }})</div>
+      <div><strong>Fee &amp; Payment:</strong> {% if reg_req.fee_amount > 0 %}₹{{ reg_req.fee_amount }} — {{ reg_req.get_payment_status_display }}{% else %}Free{% endif %}</div>
+      <div><strong>Validity Term:</strong> {{ reg_req.validity_days }} days upon approval</div>
+    </div>
+
+    {% if reg_req.status == 'pending_payment' %}
+      <a href="{% url 'portal:member_self_register_payment' reg_req.request_code %}?token={{ reg_req.access_token }}" class="btn btn-primary" style="width:100%;margin-top:1.25rem;text-align:center;">
+        Complete Payment Now →
+      </a>
+    {% elif reg_req.status == 'pending_approval' %}
+      <p style="margin:1.25rem 0 0;color:#475569;font-size:.92rem;">
+        Your application is with the administrator of <strong>{{ library.library_name }}</strong>. Once approved, your Member ID and Digital QR Membership Card PDF will be emailed to <strong>{{ reg_req.email }}</strong>.
+      </p>
+    {% elif reg_req.status == 'approved' and reg_req.member %}
+      <div style="margin-top:1.25rem;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:14px 16px;">
+        <div style="font-weight:700;color:#065f46;margin-bottom:6px;">Permanent Membership Active!</div>
+        <div><strong>Member / Login ID:</strong> <code>{{ reg_req.member.member_id }}</code></div>
+        <div><strong>Valid Until:</strong> {{ reg_req.member.membership_expires_at|date:"d F Y" }}</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:1.25rem;">
+        <a href="{% url 'accounts:signin' %}" class="btn btn-primary">Sign In with Member ID →</a>
+        {% if card_verify_url %}
+        <a href="{{ card_verify_url }}" target="_blank" class="btn btn-outline-blue">View QR Membership Card</a>
+        {% endif %}
+      </div>
+    {% elif reg_req.status == 'rejected' %}
+      <div style="margin-top:1.25rem;color:#991b1b;font-size:.92rem;">
+        <strong>Reason:</strong> {{ reg_req.rejection_reason|default:"Application declined." }}
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

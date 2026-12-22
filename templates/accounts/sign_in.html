@@ -160,7 +160,8 @@
       <h6 class='signup-text'>Don’t have a library account? <a class='signup-link' href="{% url 'accounts:signup' %}">Sign Up</a></h6>
       <h6 class='signup-text' style='margin-top:8px;'>Student, Teacher, or Member? <a class='signup-link' href="{% url 'accounts:signin' %}">Go to Sign In</a></h6>
     {% else %}
-      <h6 class='signup-text'>Library Administrator? <a class='signup-link' href="{% url 'accounts:admin_signin' %}">Admin</a></h6>
+      <h6 class='signup-text'>Public / Community Library Member? <a class='signup-link' href="{% url 'portal:member_self_register' %}">Self-Register</a></h6>
+      <h6 class='signup-text' style='margin-top:8px;'>Library Administrator? <a class='signup-link' href="{% url 'accounts:admin_signin' %}">Admin</a></h6>
     {% endif %}
   </div><!-- /login-container -->
 

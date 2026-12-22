@@ -20,7 +20,9 @@ Photo Storage Note:
 """
 
 import os
+import secrets
 from datetime import timedelta
+from decimal import Decimal
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.validators import RegexValidator
@@ -355,6 +357,16 @@ class Member(models.Model):
         auto_now_add=True,
         help_text="Timestamp when the member record was created.",
     )
+    membership_valid_from = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Start date of the current active membership term.",
+    )
+    membership_expires_at = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Expiry date of the current membership term (for non-academic / time-bound members).",
+    )
     inactive_since = models.DateTimeField(
         null=True,
         blank=True,
@@ -512,6 +524,18 @@ class Member(models.Model):
         if self.admission_year and self.course_id and self.course:
             return self.admission_year + self.course.duration
         return None
+
+    @property
+    def is_membership_expired(self) -> bool:
+        if not self.membership_expires_at:
+            return False
+        return timezone.localdate() > self.membership_expires_at
+
+    @property
+    def membership_days_remaining(self):
+        if not self.membership_expires_at:
+            return None
+        return max(0, (self.membership_expires_at - timezone.localdate()).days)
 
     # ── Save hook ─────────────────────────────────────────────────────────────
 
@@ -776,3 +800,134 @@ class Transaction(models.Model):
             self.fine_paid_date = timezone.now()
 
         super().save(*args, **kwargs)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Non-Academic Member Self-Registration Request
+# ══════════════════════════════════════════════════════════════════════════════
+
+class MemberRegistrationRequest(models.Model):
+    """
+    Self-registration application submitted by a prospective general member for
+    a non-academic (Public / Rural / Urban / Community / Special) library.
+    Flow:
+        Self-Register (+ Email OTP verify)
+          -> Membership Fee Payment (if fee > 0)
+          -> Admin Approval
+          -> Permanent Member created (valid for membership_validity_days)
+          -> Digital Membership Card PDF with QR sent via Email
+    """
+
+    STATUS_PENDING_PAYMENT = "pending_payment"
+    STATUS_PENDING_APPROVAL = "pending_approval"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_CHOICES = [
+        (STATUS_PENDING_PAYMENT, "Pending Payment"),
+        (STATUS_PENDING_APPROVAL, "Pending Admin Approval"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    PAY_NOT_REQUIRED = "not_required"
+    PAY_PENDING = "pending"
+    PAY_SUBMITTED = "submitted"
+    PAY_PAID = "paid"
+    PAY_FAILED = "failed"
+    PAYMENT_STATUS_CHOICES = [
+        (PAY_NOT_REQUIRED, "No Fee Required"),
+        (PAY_PENDING, "Awaiting Payment"),
+        (PAY_SUBMITTED, "Payment Submitted (Verify Ref)"),
+        (PAY_PAID, "Paid"),
+        (PAY_FAILED, "Failed"),
+    ]
+
+    library = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.CASCADE,
+        related_name="registration_requests",
+    )
+    request_code = models.CharField(max_length=24, unique=True, db_index=True, blank=True)
+    access_token = models.CharField(max_length=64, unique=True, db_index=True, blank=True)
+
+    # Applicant details
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    email = models.EmailField(db_index=True)
+    phone = models.CharField(max_length=15, validators=[_phone_validator])
+    date_of_birth = models.DateField()
+    gender = models.CharField(max_length=1, choices=Member.GENDER_CHOICES, default="M")
+    address = models.TextField(blank=True)
+    occupation = models.CharField(max_length=200, blank=True)
+    area_type = models.CharField(max_length=30, blank=True)
+    govt_id = models.CharField(max_length=50, blank=True)
+    photo = models.BinaryField(null=True, blank=True)
+    photo_mime_type = models.CharField(max_length=50, null=True, blank=True)
+
+    # Payment & Validity
+    fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PAYMENT_STATUS_CHOICES,
+        default=PAY_PENDING,
+        db_index=True,
+    )
+    payment_method = models.CharField(max_length=20, blank=True)
+    gateway_order_id = models.CharField(max_length=120, blank=True, db_index=True)
+    gateway_payment_id = models.CharField(max_length=120, blank=True)
+    payment_reference = models.CharField(max_length=120, blank=True)
+    receipt_number = models.CharField(max_length=40, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    validity_days = models.PositiveIntegerField(default=365)
+
+    # Approval lifecycle
+    status = models.CharField(
+        max_length=25,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING_PAYMENT,
+        db_index=True,
+    )
+    member = models.OneToOneField(
+        Member,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="registration_request",
+    )
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_member_registrations",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Member Registration Request"
+        verbose_name_plural = "Member Registration Requests"
+
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
+        if not self.request_code:
+            while True:
+                code = f"REG-{secrets.token_hex(4).upper()}"
+                if not MemberRegistrationRequest.objects.filter(request_code=code).exists():
+                    self.request_code = code
+                    break
+        if not self.access_token:
+            self.access_token = secrets.token_urlsafe(24)
+        super().save(*args, **kwargs)
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()
+
+    def __str__(self):
+        return f"{self.request_code} — {self.full_name} ({self.library.library_name})"

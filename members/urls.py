@@ -29,6 +29,14 @@ urlpatterns = [
     path("<int:pk>/delete/", views.member_delete, name="member_delete"),
     path("<int:pk>/photo/", views.member_photo, name="member_photo"),
     path("<int:pk>/id-card/", views.member_id_card, name="member_id_card"),
+    path("<int:pk>/email-id-card/", views.member_email_id_card, name="member_email_id_card"),
+    path("<int:pk>/renew-validity/", views.member_renew_validity, name="member_renew_validity"),
+    path("verify-card/<int:pk>/<str:sig>/", views.verify_member_card, name="verify_card"),
+
+    # ── Self-registration approvals (non-academic libraries) ───────────────────
+    path("registrations/", views.member_registrations_list, name="member_registrations"),
+    path("registrations/<int:pk>/approve/", views.member_registration_approve, name="member_registration_approve"),
+    path("registrations/<int:pk>/reject/", views.member_registration_reject, name="member_registration_reject"),
 
     # ── Member actions ─────────────────────────────────────────────────────────
     path("<int:pk>/reactivate/", views.member_reactivate, name="member_reactivate"),

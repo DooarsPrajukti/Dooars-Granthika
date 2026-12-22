@@ -44,7 +44,7 @@ from core.security import get_client_ip
 from dashboards.models import LibraryNotification
 from finance.models import BookPurchase, Expense, Fine, Payment, Vendor, generate_receipt_number
 from members.clearance_certificate import build_clearance_pdf, compute_clearance_signature
-from members.id_card import build_member_id_card_pdf
+from members.id_card import build_member_id_card_pdf, build_member_card_verify_url
 from members.models import AcademicYear, Course, Department, Member, Semester
 from members.views import _build_blocking_reasons, _resolve_clearance_requests
 from portal.models import BookAcquisitionRequest, ClearanceRequest
@@ -542,7 +542,8 @@ class MemberViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="id-card")
     def id_card(self, request, pk=None):
         member = self.get_object()
-        pdf_bytes, filename = build_member_id_card_pdf(member, library=request.user.library)
+        verify_url = build_member_card_verify_url(member, request=request)
+        pdf_bytes, filename = build_member_id_card_pdf(member, library=request.user.library, verify_url=verify_url)
         resp = HttpResponse(pdf_bytes, content_type="application/pdf")
         resp["Content-Disposition"] = f'attachment; filename="{filename}"'
         return resp
@@ -604,6 +605,8 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         member = get_object_or_404(Member, owner=request.user, member_id__iexact=member_id)
         if member.status != "active":
             return Response({"detail": f"Member is {member.status} and cannot borrow."}, status=status.HTTP_400_BAD_REQUEST)
+        if member.is_membership_expired:
+            return Response({"detail": "Member's library membership has expired. Renew membership first."}, status=status.HTTP_400_BAD_REQUEST)
 
         copy = get_object_or_404(BookCopy.objects.select_related("book"), book__owner=request.user, copy_id__iexact=copy_id)
         if copy.status != BookCopy.Status.AVAILABLE:

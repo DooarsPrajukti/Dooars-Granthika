@@ -34,6 +34,13 @@ urlpatterns = [
     path("teacher/login/", views.teacher_login, name="teacher_login"),
     path("member/login/",  views.member_login,  name="member_login"),
 
+    # Public Member Self-Registration + Payment (Non-Academic Libraries Only)
+    path("self-register/", views.member_self_register_directory, name="member_self_register"),
+    path("self-register/pay/<str:request_code>/", views.member_self_register_payment, name="member_self_register_payment"),
+    path("self-register/pay/<str:request_code>/verify/", views.member_self_register_razorpay_verify, name="member_self_register_razorpay_verify"),
+    path("self-register/status/<str:request_code>/", views.member_self_register_status, name="member_self_register_status"),
+    path("self-register/<str:library_code>/", views.member_self_register_form, name="member_self_register_library"),
+
     # ── Institution Student Portal ───────────────────────────────────────────
     path("student/",                       views.student_dashboard,       name="student_dashboard"),
     path("student/books/",                 views.student_books,           name="student_books"),

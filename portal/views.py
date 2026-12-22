@@ -80,6 +80,7 @@ def _resolve_member_and_library(user):
 
 
 def _portal_base_ctx(member: Member, library: Library) -> dict:
+    from members.id_card import build_member_card_verify_url
     notifs = PortalNotification.objects.filter(member=member, library=library)
     unread_count = notifs.filter(is_read=False).count()
     return {
@@ -88,6 +89,7 @@ def _portal_base_ctx(member: Member, library: Library) -> dict:
         "caps": portal_capabilities_for_library(library),
         "unread_notifications_count": unread_count,
         "recent_notifications": notifs[:6],
+        "member_card_verify_url": build_member_card_verify_url(member),
     }
 
 
@@ -585,6 +587,12 @@ def _loans_with_time_period(library: Library, member: Member):
 def _place_prebooking_action(request, member: Member, library: Library, book_id: int, redirect_url_name: str):
     if not library_has_feature(library, "advance_booking"):
         messages.error(request, "Book pre-booking is not enabled on your library's subscription plan.")
+        return redirect(redirect_url_name)
+    if member.is_membership_expired:
+        messages.error(
+            request,
+            f"Your library membership expired on {member.membership_expires_at.strftime('%d %b %Y')}. Renew your membership to pre-book books.",
+        )
         return redirect(redirect_url_name)
 
     book = get_object_or_404(Book, pk=book_id, owner=library.user)
@@ -1390,9 +1398,10 @@ def portal_id_card(request):
     member = request.portal_member
     library = request.portal_library
 
-    from members.id_card import build_member_id_card_pdf
+    from members.id_card import build_member_card_verify_url, build_member_id_card_pdf
 
-    pdf_bytes, filename = build_member_id_card_pdf(member, library=library)
+    verify_url = build_member_card_verify_url(member, request=request)
+    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
@@ -1798,3 +1807,576 @@ def portal_drive_backup(request):
             "gdrive_oauth_ready": oauth_is_configured(),
         },
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PUBLIC MEMBER SELF-REGISTRATION (NON-ACADEMIC LIBRARIES ONLY)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _notify_admin_new_registration(library: Library, reg_req) -> None:
+    try:
+        from dashboards.models import LibraryNotification
+        pay_note = (
+            f"Fee ₹{reg_req.fee_amount} ({reg_req.get_payment_status_display()})"
+            if reg_req.fee_amount > 0
+            else "No fee required"
+        )
+        LibraryNotification.objects.create(
+            library=library,
+            title=f"New member registration: {reg_req.full_name}",
+            message=f"{reg_req.full_name} ({reg_req.email}) submitted self-registration ({reg_req.request_code}). {pay_note}.",
+            notif_type=LibraryNotification.TYPE_GENERAL,
+            link_url=reverse("members:member_registrations"),
+        )
+    except Exception:
+        pass
+
+
+def _authorize_registration_access(request, reg_req):
+    token = (request.GET.get("token") or request.POST.get("token") or "").strip()
+    sess_token = request.session.get(f"selfreg_token_{reg_req.request_code}", "")
+    if token and token == reg_req.access_token:
+        request.session[f"selfreg_token_{reg_req.request_code}"] = token
+        return True
+    if sess_token and sess_token == reg_req.access_token:
+        return True
+    return False
+
+
+def member_self_register_directory(request):
+    """
+    Public directory of non-academic (Rural / Urban / Community / Public / Special)
+    libraries with self-registration enabled.
+    Academic / Teacher-Student institutions are excluded.
+    """
+    q = (request.GET.get("q") or "").strip()
+    qs = (
+        Library.objects.exclude(institute_type__in=Library.ACADEMIC_INSTITUTE_TYPES)
+        .filter(member_settings__allow_self_registration=True)
+        .select_related("member_settings")
+        .order_by("library_name")
+    )
+    if q:
+        qs = qs.filter(
+            Q(library_name__icontains=q)
+            | Q(library_code__icontains=q)
+            | Q(district__icontains=q)
+            | Q(state__icontains=q)
+        )
+    libraries = list(qs[:60])
+    return render(request, "portal/self_register_directory.html", {
+        "libraries": libraries,
+        "q": q,
+    })
+
+
+@never_cache
+def member_self_register_form(request, library_code):
+    """
+    Public self-registration + Email OTP verification for a specific non-academic library.
+    Flow: Details + OTP -> Payment (if fee > 0) -> Admin Approval -> Permanent Member + Digital QR Card.
+    """
+    import base64
+    import re
+    from datetime import datetime as _dt
+    from decimal import Decimal
+    from core.security import validate_uploaded_image
+    from members.models import MemberRegistrationRequest
+    from subscriptions.features import check_library_quota
+
+    library = get_object_or_404(Library, library_code__iexact=(library_code or "").strip())
+    if library.is_academic_institution:
+        messages.error(request, "Self-registration is only available for non-academic / public libraries.")
+        return redirect("portal:member_self_register")
+
+    member_cfg = getattr(library, "member_settings", None)
+    if not member_cfg or not member_cfg.allow_self_registration:
+        messages.error(request, f"{library.library_name} does not currently allow online self-registration.")
+        return redirect("portal:member_self_register")
+
+    session_key = f"member_selfreg_{library.pk}"
+    pending = request.session.get(session_key)
+    fee_amount = Decimal(str(getattr(member_cfg, "membership_fee", "0.00") or "0.00"))
+    validity_days = max(1, int(getattr(member_cfg, "membership_validity_days", 365) or 365))
+
+    base_ctx = {
+        "library": library,
+        "member_cfg": member_cfg,
+        "fee_amount": fee_amount,
+        "validity_days": validity_days,
+        "pending": pending,
+        "post": {},
+    }
+
+    if request.method == "POST":
+        action = request.POST.get("action", "send_otp")
+        client_ip = get_client_ip(request)
+
+        if action == "reset":
+            request.session.pop(session_key, None)
+            return redirect("portal:member_self_register_library", library_code=library.library_code)
+
+        if action == "resend_otp" and pending:
+            wait = seconds_until_resend(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["otp_identifier"],
+            )
+            if wait > 0:
+                messages.warning(request, f"Please wait {wait} seconds before requesting another OTP.")
+                return render(request, "portal/self_register_form.html", base_ctx)
+
+            ok_rl, err_rl = check_otp_send_rate_limit(
+                scope=OTPVerification.SCOPE_PORTAL,
+                identifier=pending["otp_identifier"],
+                ip_address=client_ip,
+            )
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "portal/self_register_form.html", base_ctx)
+
+            otp_rec, _ = issue_otp(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["otp_identifier"],
+                recipient_email=pending["email"],
+                context_label=f"{library.library_name} Member Registration",
+            )
+            if otp_rec is None:
+                messages.error(request, "Unable to send OTP right now. Please try again shortly.")
+                return render(request, "portal/self_register_form.html", base_ctx)
+            pending["otp_id"] = otp_rec.pk
+            request.session[session_key] = pending
+            messages.success(request, f"A fresh OTP has been sent to {pending['masked_email']}.")
+            return render(request, "portal/self_register_form.html", {**base_ctx, "pending": pending})
+
+        if action == "verify_otp":
+            if not pending:
+                messages.error(request, "Please fill out the registration form first.")
+                return redirect("portal:member_self_register_library", library_code=library.library_code)
+
+            ok_rl, err_rl = check_otp_verify_rate_limit(ip_address=client_ip)
+            if not ok_rl:
+                messages.error(request, err_rl)
+                return render(request, "portal/self_register_form.html", base_ctx)
+
+            otp_code = (request.POST.get("otp_code") or "").strip()
+            ok, _, err = verify_otp(
+                scope=OTPVerification.SCOPE_PORTAL,
+                purpose=OTPVerification.PURPOSE_REGISTER,
+                identifier=pending["otp_identifier"],
+                code=otp_code,
+                otp_id=pending.get("otp_id"),
+            )
+            if not ok:
+                messages.error(request, err)
+                return render(request, "portal/self_register_form.html", base_ctx)
+
+            email_val = pending["email"]
+            if (
+                Member.objects.filter(owner=library.user, email__iexact=email_val).exists()
+                or email_val in {
+                    (library.institute_email or "").strip().lower(),
+                    (library.user.email or "").strip().lower(),
+                }
+            ):
+                request.session.pop(session_key, None)
+                messages.error(request, "An account with this email already exists in this library.")
+                return redirect("portal:member_self_register_library", library_code=library.library_code)
+
+            ok_q, err_q = check_library_quota(library, "members", 1)
+            if not ok_q:
+                request.session.pop(session_key, None)
+                messages.error(request, err_q)
+                return redirect("portal:member_self_register_library", library_code=library.library_code)
+
+            photo_bytes = base64.b64decode(pending["photo_b64"]) if pending.get("photo_b64") else None
+            dob_val = _dt.strptime(pending["date_of_birth"], "%Y-%m-%d").date()
+
+            reg_req = MemberRegistrationRequest.objects.create(
+                library=library,
+                first_name=pending["first_name"],
+                last_name=pending["last_name"],
+                email=email_val,
+                phone=pending["phone"],
+                date_of_birth=dob_val,
+                gender=pending["gender"],
+                address=pending["address"],
+                occupation=pending.get("occupation", ""),
+                area_type=pending.get("area_type", ""),
+                govt_id=pending.get("govt_id", ""),
+                photo=photo_bytes,
+                photo_mime_type=pending.get("photo_mime"),
+                fee_amount=fee_amount,
+                validity_days=validity_days,
+                payment_status=(
+                    MemberRegistrationRequest.PAY_PENDING
+                    if fee_amount > Decimal("0.00")
+                    else MemberRegistrationRequest.PAY_NOT_REQUIRED
+                ),
+                status=(
+                    MemberRegistrationRequest.STATUS_PENDING_PAYMENT
+                    if fee_amount > Decimal("0.00")
+                    else MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+                ),
+            )
+            request.session.pop(session_key, None)
+            request.session[f"selfreg_token_{reg_req.request_code}"] = reg_req.access_token
+
+            if fee_amount > Decimal("0.00"):
+                messages.success(
+                    request,
+                    f"Email verified! Application {reg_req.request_code} created. Please complete membership fee payment of ₹{fee_amount}.",
+                )
+                return redirect(
+                    f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+                )
+
+            if not member_cfg.require_admin_approval:
+                from members.registration_service import approve_registration_request
+                try:
+                    member = approve_registration_request(reg_req, request=request)
+                    messages.success(
+                        request,
+                        f"Registration approved! Member ID {member.member_id} and Digital QR Card emailed to {member.email}.",
+                    )
+                except ValueError as exc:
+                    messages.error(request, str(exc))
+            else:
+                _notify_admin_new_registration(library, reg_req)
+                messages.success(
+                    request,
+                    f"Application {reg_req.request_code} submitted and awaiting approval from {library.library_name}.",
+                )
+
+            return redirect(
+                f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
+            )
+
+        # Step 1: Validate application form & send Email OTP
+        p = request.POST
+        first_name = " ".join((p.get("first_name") or "").split())
+        last_name = " ".join((p.get("last_name") or "").split())
+        email = (p.get("email") or "").strip().lower()
+        phone = re.sub(r"\D", "", p.get("phone") or "")
+        dob_raw = (p.get("date_of_birth") or "").strip()
+        gender = (p.get("gender") or "M").strip().upper()
+        address = (p.get("address") or "").strip()
+        occupation = (p.get("occupation") or "").strip()[:200]
+        area_type = (p.get("area_type") or "").strip()[:30]
+        govt_id = (p.get("govt_id") or "").strip()[:50]
+
+        errs = []
+        if not first_name or not last_name:
+            errs.append("First name and last name are required.")
+        if not email or "@" not in email:
+            errs.append("Please enter a valid email address.")
+        if len(phone) != 10:
+            errs.append("Phone number must be exactly 10 digits.")
+        try:
+            dob_parsed = _dt.strptime(dob_raw, "%Y-%m-%d").date()
+            if dob_parsed > date.today():
+                errs.append("Date of birth cannot be in the future.")
+        except ValueError:
+            errs.append("Please enter a valid date of birth.")
+        if gender not in ("M", "F", "O"):
+            gender = "M"
+        if not address:
+            errs.append("Address is required.")
+
+        if not errs:
+            if (
+                Member.objects.filter(owner=library.user, email__iexact=email).exists()
+                or email in {
+                    (library.institute_email or "").strip().lower(),
+                    (library.user.email or "").strip().lower(),
+                }
+            ):
+                errs.append("An account with this email already exists in this library.")
+            elif MemberRegistrationRequest.objects.filter(
+                library=library,
+                email__iexact=email,
+                status__in=(
+                    MemberRegistrationRequest.STATUS_PENDING_PAYMENT,
+                    MemberRegistrationRequest.STATUS_PENDING_APPROVAL,
+                ),
+            ).exists():
+                errs.append("You already have a pending registration application with this email in this library.")
+
+        photo_b64 = None
+        photo_mime = None
+        if not errs and "photo" in request.FILES:
+            try:
+                raw_photo, photo_mime = validate_uploaded_image(
+                    request.FILES["photo"],
+                    max_bytes=2 * 1024 * 1024,
+                    allowed_mimes=("image/jpeg", "image/png", "image/webp"),
+                )
+                photo_b64 = base64.b64encode(raw_photo).decode("ascii")
+            except ValueError as img_err:
+                errs.append(str(img_err))
+
+        if errs:
+            for e in errs:
+                messages.error(request, e)
+            return render(request, "portal/self_register_form.html", {**base_ctx, "post": p})
+
+        otp_ident = f"selfreg:{library.pk}:{email}"
+        ok_rl, err_rl = check_otp_send_rate_limit(
+            scope=OTPVerification.SCOPE_PORTAL,
+            identifier=otp_ident,
+            ip_address=client_ip,
+        )
+        if not ok_rl:
+            messages.error(request, err_rl)
+            return render(request, "portal/self_register_form.html", {**base_ctx, "post": p})
+
+        otp_rec, _ = issue_otp(
+            scope=OTPVerification.SCOPE_PORTAL,
+            purpose=OTPVerification.PURPOSE_REGISTER,
+            identifier=otp_ident,
+            recipient_email=email,
+            context_label=f"{library.library_name} Member Registration",
+        )
+        if otp_rec is None:
+            messages.error(request, "Unable to send OTP email right now. Please check email/SMTP settings.")
+            return render(request, "portal/self_register_form.html", {**base_ctx, "post": p})
+
+        pending = {
+            "first_name": first_name,
+            "last_name": last_name,
+            "email": email,
+            "phone": phone,
+            "date_of_birth": dob_raw,
+            "gender": gender,
+            "address": address,
+            "occupation": occupation,
+            "area_type": area_type,
+            "govt_id": govt_id,
+            "photo_b64": photo_b64,
+            "photo_mime": photo_mime,
+            "otp_identifier": otp_ident,
+            "masked_email": mask_email(email),
+            "otp_id": otp_rec.pk,
+        }
+        request.session[session_key] = pending
+        messages.success(request, f"A 6-digit verification OTP has been sent to {pending['masked_email']}.")
+        return render(request, "portal/self_register_form.html", {**base_ctx, "pending": pending})
+
+    return render(request, "portal/self_register_form.html", base_ctx)
+
+
+def member_self_register_payment(request, request_code):
+    """Membership fee payment step after self-registration OTP verification."""
+    from members.models import MemberRegistrationRequest
+
+    reg_req = get_object_or_404(
+        MemberRegistrationRequest.objects.select_related("library", "library__member_settings"),
+        request_code=request_code,
+    )
+    if not _authorize_registration_access(request, reg_req):
+        messages.error(request, "Invalid or missing registration access token.")
+        return redirect("portal:member_self_register")
+
+    library = reg_req.library
+    if reg_req.status != MemberRegistrationRequest.STATUS_PENDING_PAYMENT:
+        return redirect(
+            f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
+    gateway_ready = False
+    razorpay_key_id = ""
+    try:
+        ps = library.payment_settings
+        gateway_ready = bool(ps.is_configured())
+        if gateway_ready:
+            razorpay_key_id = ps.key_id
+    except Exception:
+        pass
+
+    if request.method == "POST":
+        action = request.POST.get("action", "submit_reference")
+        if action == "create_razorpay_order":
+            from django.http import JsonResponse
+            if not gateway_ready:
+                return JsonResponse({"error": "Online payment gateway is not configured by this library."}, status=400)
+            try:
+                import razorpay
+                ps = library.payment_settings
+                client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+                amount_paise = int(reg_req.fee_amount * 100)
+                order = client.order.create({
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "receipt": reg_req.request_code,
+                })
+                reg_req.gateway_order_id = order["id"]
+                reg_req.payment_method = "online"
+                reg_req.save(update_fields=["gateway_order_id", "payment_method", "updated_at"])
+                return JsonResponse({
+                    "order_id": order["id"],
+                    "amount": amount_paise,
+                    "key_id": ps.key_id,
+                    "request_code": reg_req.request_code,
+                    "applicant": reg_req.full_name,
+                })
+            except Exception:
+                return JsonResponse({"error": "Unable to initiate Razorpay payment."}, status=500)
+
+        # Manual / UPI / Offline payment reference submission
+        pay_ref = (request.POST.get("payment_reference") or "").strip()[:120]
+        pay_method = (request.POST.get("payment_method") or "upi").strip()[:20]
+        if not pay_ref:
+            messages.error(request, "Please enter a UPI / Transaction Reference ID.")
+            return render(request, "portal/self_register_payment.html", {
+                "reg_req": reg_req,
+                "library": library,
+                "gateway_ready": gateway_ready,
+                "razorpay_key_id": razorpay_key_id,
+            })
+
+        reg_req.payment_method = pay_method if pay_method in ("upi", "online", "cash") else "upi"
+        reg_req.payment_reference = pay_ref
+        reg_req.payment_status = MemberRegistrationRequest.PAY_SUBMITTED
+        reg_req.receipt_number = reg_req.receipt_number or f"RCP-{reg_req.request_code}"
+        reg_req.paid_at = timezone.now()
+        reg_req.status = MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+        reg_req.save(update_fields=[
+            "payment_method", "payment_reference", "payment_status",
+            "receipt_number", "paid_at", "status", "updated_at",
+        ])
+
+        member_cfg = getattr(library, "member_settings", None)
+        if member_cfg and not member_cfg.require_admin_approval:
+            from members.registration_service import approve_registration_request
+            try:
+                member = approve_registration_request(reg_req, request=request)
+                messages.success(
+                    request,
+                    f"Payment recorded & membership approved! Member ID {member.member_id} and Digital QR Card sent to {member.email}.",
+                )
+            except ValueError as exc:
+                _notify_admin_new_registration(library, reg_req)
+                messages.warning(request, f"Payment submitted, pending admin review: {exc}")
+        else:
+            _notify_admin_new_registration(library, reg_req)
+            messages.success(
+                request,
+                f"Payment submitted (Ref: {pay_ref})! Your application is now pending approval by {library.library_name}.",
+            )
+
+        return redirect(
+            f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
+    return render(request, "portal/self_register_payment.html", {
+        "reg_req": reg_req,
+        "library": library,
+        "gateway_ready": gateway_ready,
+        "razorpay_key_id": razorpay_key_id,
+    })
+
+
+@require_POST
+def member_self_register_razorpay_verify(request, request_code):
+    """Verify Razorpay payment signature for a self-registration fee payment."""
+    from members.models import MemberRegistrationRequest
+
+    reg_req = get_object_or_404(
+        MemberRegistrationRequest.objects.select_related("library", "library__member_settings"),
+        request_code=request_code,
+    )
+    if not _authorize_registration_access(request, reg_req):
+        messages.error(request, "Invalid or missing registration access token.")
+        return redirect("portal:member_self_register")
+
+    library = reg_req.library
+    razorpay_order_id = (request.POST.get("razorpay_order_id") or "").strip()
+    razorpay_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    razorpay_signature = (request.POST.get("razorpay_signature") or "").strip()
+
+    if not (razorpay_order_id and razorpay_payment_id and razorpay_signature):
+        messages.error(request, "Missing Razorpay payment verification details.")
+        return redirect(
+            f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
+    if razorpay_order_id != reg_req.gateway_order_id:
+        messages.error(request, "Order ID mismatch.")
+        return redirect(
+            f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
+    try:
+        import razorpay
+        ps = library.payment_settings
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": razorpay_order_id,
+            "razorpay_payment_id": razorpay_payment_id,
+            "razorpay_signature": razorpay_signature,
+        })
+    except Exception:
+        messages.error(request, "Razorpay signature verification failed.")
+        return redirect(
+            f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
+    reg_req.gateway_payment_id = razorpay_payment_id
+    reg_req.payment_method = "online"
+    reg_req.payment_status = MemberRegistrationRequest.PAY_PAID
+    reg_req.receipt_number = reg_req.receipt_number or f"RCP-{reg_req.request_code}"
+    reg_req.paid_at = timezone.now()
+    reg_req.status = MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+    reg_req.save(update_fields=[
+        "gateway_payment_id", "payment_method", "payment_status",
+        "receipt_number", "paid_at", "status", "updated_at",
+    ])
+
+    member_cfg = getattr(library, "member_settings", None)
+    if member_cfg and not member_cfg.require_admin_approval:
+        from members.registration_service import approve_registration_request
+        try:
+            member = approve_registration_request(reg_req, request=request)
+            messages.success(
+                request,
+                f"Payment verified & approved! Member ID {member.member_id} and Digital QR Card sent to {member.email}.",
+            )
+        except ValueError as exc:
+            _notify_admin_new_registration(library, reg_req)
+            messages.warning(request, f"Payment verified, pending admin review: {exc}")
+    else:
+        _notify_admin_new_registration(library, reg_req)
+        messages.success(
+            request,
+            f"Payment of ₹{reg_req.fee_amount} verified! Application sent to {library.library_name} for approval.",
+        )
+
+    return redirect(
+        f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
+    )
+
+
+def member_self_register_status(request, request_code):
+    """Public status tracker showing payment, admin approval, Member ID, and Digital QR Card verify link."""
+    from members.id_card import build_member_card_verify_url
+    from members.models import MemberRegistrationRequest
+
+    reg_req = get_object_or_404(
+        MemberRegistrationRequest.objects.select_related("library", "member"),
+        request_code=request_code,
+    )
+    if not _authorize_registration_access(request, reg_req):
+        messages.error(request, "Invalid or missing registration access token.")
+        return redirect("portal:member_self_register")
+
+    card_verify_url = (
+        build_member_card_verify_url(reg_req.member, request=request)
+        if reg_req.member_id
+        else ""
+    )
+    return render(request, "portal/self_register_status.html", {
+        "reg_req": reg_req,
+        "library": reg_req.library,
+        "card_verify_url": card_verify_url,
+    })

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Member Self-Registration — {{ site_cfg.site_name }}{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <h1>Public &amp; Community Library Membership</h1>
+  <p>Select a public, rural, urban, or community library to self-register as a member, pay the membership fee, and receive your Digital QR Membership Card.</p>
+</section>
+
+<section class="content-section" style="max-width:1080px;margin:0 auto;padding:2.5rem 1.25rem;">
+  {% if messages %}
+    {% for message in messages %}
+      <div style="padding:12px 16px;border-radius:10px;margin-bottom:14px;font-size:14px;background:{% if 'error' in message.tags %}#fee2e2;color:#991b1b{% elif 'success' in message.tags %}#dcfce7;color:#166534{% else %}#eff6ff;color:#1e40af{% endif %};">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:1.75rem;">
+    <input type="text" name="q" value="{{ q }}" placeholder="Search library name, code (e.g. DG-XXXX), district, or state…"
+           style="flex:1;min-width:240px;padding:11px 14px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;" />
+    <button type="submit" class="btn btn-primary">Search Libraries</button>
+  </form>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1.25rem;">
+    {% for lib in libraries %}
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:1.5rem;box-shadow:0 4px 14px rgba(15,23,42,.05);display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;">{{ lib.get_institute_type_display }}</span>
+          <code style="font-size:12px;color:#475569;font-weight:700;">{{ lib.library_code }}</code>
+        </div>
+        <h3 style="margin:0 0 4px;font-size:1.15rem;color:#0f172a;">{{ lib.library_name }}</h3>
+        <p style="margin:0;color:#64748b;font-size:.88rem;">{{ lib.district }}, {{ lib.state }}</p>
+        <div style="margin-top:10px;font-size:.86rem;color:#334155;">
+          <div><strong>Membership Fee:</strong> {% if lib.member_settings.membership_fee > 0 %}₹{{ lib.member_settings.membership_fee }}{% else %}Free{% endif %}</div>
+          <div><strong>Validity:</strong> {{ lib.member_settings.membership_validity_days }} days</div>
+        </div>
+      </div>
+      <a href="{% url 'portal:member_self_register_library' lib.library_code %}" class="btn btn-primary" style="width:100%;text-align:center;">
+        Self-Register Now →
+      </a>
+    </div>
+    {% empty %}
+    <div style="grid-column:1/-1;background:#fff;border:1px dashed #cbd5e1;border-radius:14px;padding:2.5rem;text-align:center;color:#64748b;">
+      No public/community libraries have enabled online self-registration right now.
+    </div>
+    {% endfor %}
+  </div>
+
+  <div style="margin-top:2rem;text-align:center;color:#64748b;font-size:14px;">
+    Already an approved member? <a href="{% url 'accounts:signin' %}" style="color:#2563eb;font-weight:600;">Sign in with your Member ID</a>
+  </div>
+</section>
+{% endblock %}

@@ -678,8 +678,17 @@
             <input class="field-input" type="number" id="membership_validity_days"
                    name="membership_validity_days" min="1"
                    value="{{ member_cfg.membership_validity_days }}" />
-            <span class="field-hint">How long a membership remains active after registration.</span>
+            <span class="field-hint">How long a membership remains active after approval/registration.</span>
           </div>
+          {% if not library.is_academic_institution %}
+          <div class="field-group">
+            <label class="field-label" for="membership_fee">Membership Registration Fee (₹)</label>
+            <input class="field-input" type="number" id="membership_fee"
+                   name="membership_fee" min="0" step="0.01"
+                   value="{{ member_cfg.membership_fee }}" />
+            <span class="field-hint">Fee payable during member self-registration (0 = free).</span>
+          </div>
+          {% endif %}
         </div>
       </div>
 
@@ -689,10 +698,17 @@
         <p class="section-desc">Control what members can do on their own.</p>
 
         <div class="toggle-list">
+          {% if not library.is_academic_institution %}
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Allow Self Registration</div>
-              <div class="toggle-desc">Let members register themselves without admin action.</div>
+              <div class="toggle-desc">
+                Let public/community members register themselves online, pay the fee, and await your approval.
+                {% if member_cfg.allow_self_registration %}
+                  <br><strong>Public Link:</strong>
+                  <code>/portal/self-register/{{ library.library_code }}/</code>
+                {% endif %}
+              </div>
             </div>
             <label class="toggle-switch">
               <input type="checkbox" name="allow_self_registration"
@@ -700,6 +716,7 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
+          {% endif %}
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Require Admin Approval</div>

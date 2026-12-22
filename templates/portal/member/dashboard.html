@@ -4,6 +4,42 @@
 {% block page_heading %}Library Member Dashboard{% endblock %}
 
 {% block content %}
+{% if member.is_membership_expired %}
+<div class="alert alert-danger" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div>
+    <strong>Membership Expired!</strong> Your membership at {{ library.library_name }} expired on <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>. Contact your library administrator to renew your membership before borrowing or pre-booking books.
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;border:none;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+    <div>
+      <div style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#93c5fd;font-weight:700;">Digital Membership Card</div>
+      <div style="font-size:20px;font-weight:800;margin-top:4px;">{{ member.full_name }} · <code style="color:#bfdbfe;">{{ member.member_id }}</code></div>
+      <div style="font-size:13px;color:#dbeafe;margin-top:4px;">
+        {% if member.membership_expires_at %}
+          Valid From: <strong>{{ member.membership_valid_from|date:"d M Y"|default:member.date_joined|date:"d M Y" }}</strong>
+          · Valid Until: <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>
+          {% if not member.is_membership_expired %}
+            ({{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left)
+          {% endif %}
+        {% else %}
+          Active Member at {{ library.library_name }}
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <a href="{% url 'portal:id_card' %}" class="btn btn-primary" style="background:#fff;color:#1e3a8a;">
+        <i class="fas fa-id-card"></i> Download Card PDF
+      </a>
+      <a href="{{ member_card_verify_url }}" target="_blank" class="btn btn-secondary" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
+        <i class="fas fa-qrcode"></i> View QR Verification
+      </a>
+    </div>
+  </div>
+</div>
+
 <div class="kpi-grid">
   <div class="card" style="margin-bottom:0;">
     <div class="kpi-val">{{ active_loans|length }}</div>

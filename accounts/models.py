@@ -327,6 +327,13 @@ class MemberSettings(models.Model):
     member_borrow_limit       = models.PositiveIntegerField(default=0,
         help_text="Max books a general member can borrow at once (used for non-Institution types).")
     membership_validity_days  = models.PositiveIntegerField(default=365)
+    membership_fee            = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Membership fee (INR) charged during non-academic member self-registration.",
+    )
 
     allow_self_registration   = models.BooleanField(default=False)
     require_admin_approval    = models.BooleanField(default=True)

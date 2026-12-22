@@ -60,6 +60,11 @@
     <a href="{% url 'members:clearance_check' %}" class="action-btn secondary">
       <i class="fas fa-clipboard-check"></i> Clearance Check
     </a>
+    {% if not admin_is_academic %}
+    <a href="{% url 'members:member_registrations' %}" class="action-btn secondary">
+      <i class="fas fa-user-check"></i> Self-Registrations{% if admin_pending_registrations_count %} ({{ admin_pending_registrations_count }}){% endif %}
+    </a>
+    {% endif %}
   </div>
 
   <!-- Filters Section -->

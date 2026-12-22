@@ -7,9 +7,14 @@ Includes member photo, details, QR code, and Code128 barcode of member.member_id
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 from datetime import date
 from xml.sax.saxutils import escape as _xml_escape
+
+from django.conf import settings
+from django.urls import reverse
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -29,7 +34,32 @@ from core.code_images import make_code128_png_bytes, make_qr_png_bytes
 from core.security import sanitize_filename
 
 
-def build_member_id_card_pdf(member, library=None) -> tuple[bytes, str]:
+def compute_member_card_signature(member) -> str:
+    """HMAC-SHA256 verification signature for a member's Digital Membership Card QR."""
+    msg = f"member-card-v1:{member.pk}:{member.member_id}".encode("utf-8")
+    digest = hmac.new(settings.SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    return digest[:24]
+
+
+def verify_member_card_signature(member, sig: str) -> bool:
+    """Constant-time verification of a Digital Membership Card QR signature."""
+    if not member or not sig:
+        return False
+    expected = compute_member_card_signature(member)
+    return hmac.compare_digest(expected, str(sig).strip())
+
+
+def build_member_card_verify_url(member, request=None) -> str:
+    """Return the verification URL embedded in the Digital Membership Card QR code."""
+    sig = compute_member_card_signature(member)
+    path = reverse("members:verify_card", args=[member.pk, sig])
+    if request is not None:
+        return request.build_absolute_uri(path)
+    base_url = (getattr(settings, "SITE_URL", "") or "").strip().rstrip("/")
+    return f"{base_url}{path}" if base_url else path
+
+
+def build_member_id_card_pdf(member, library=None, verify_url: str | None = None) -> tuple[bytes, str]:
     """
     Generate a printable PDF Digital Library ID Card (Front + Back panels) for *member*.
     Returns ``(pdf_bytes, filename)``.
@@ -142,6 +172,10 @@ def build_member_id_card_pdf(member, library=None) -> tuple[bytes, str]:
     if member.roll_number:
         id_lbl = "Emp ID" if member.role == "teacher" else "Roll No"
         info_lines.append(Paragraph(f"<b>{id_lbl}:</b> {e(member.roll_number)}", field_style))
+    if getattr(member, "membership_expires_at", None):
+        info_lines.append(
+            Paragraph(f"<b>Valid Until:</b> {e(member.membership_expires_at.strftime('%d %b %Y'))}", field_style)
+        )
 
     front_body = Table([[photo_flowable, info_lines]], colWidths=[23 * mm, 61 * mm])
     front_body.setStyle(TableStyle([
@@ -178,16 +212,22 @@ def build_member_id_card_pdf(member, library=None) -> tuple[bytes, str]:
     ]))
 
     # ── Back Card (84 mm wide) ───────────────────────────────────────────────
-    qr_png = make_qr_png_bytes(member.member_id, box_size=5, border=1)
+    qr_payload = (verify_url or build_member_card_verify_url(member)).strip()
+    qr_png = make_qr_png_bytes(qr_payload, box_size=5, border=1)
     qr_img = RLImage(io.BytesIO(qr_png), width=23 * mm, height=23 * mm)
 
     joined_str = member.date_joined.strftime("%d %b %Y") if getattr(member, "date_joined", None) else date.today().strftime("%d %b %Y")
+    validity_str = (
+        member.membership_expires_at.strftime("%d %b %Y")
+        if getattr(member, "membership_expires_at", None)
+        else "Permanent"
+    )
     rules_stack = [
         Paragraph("INSTRUCTIONS", back_title),
         Spacer(1, 2),
-        Paragraph("• Present this card/QR when borrowing or returning books.", small_muted),
+        Paragraph("• Scan QR to verify membership & view card details.", small_muted),
         Paragraph("• Non-transferable. Report loss immediately to the library.", small_muted),
-        Paragraph(f"• Issued: {e(joined_str)}", small_muted),
+        Paragraph(f"• Issued: {e(joined_str)} | Valid Until: {e(validity_str)}", small_muted),
     ]
     back_top = Table([[rules_stack, qr_img]], colWidths=[58 * mm, 26 * mm])
     back_top.setStyle(TableStyle([

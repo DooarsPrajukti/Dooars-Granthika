@@ -56,6 +56,8 @@ def library_notifications(request):
         "admin_unread_notifications_count": 0,
         "admin_recent_notifications": [],
         "admin_active_prebookings_count": 0,
+        "admin_pending_registrations_count": 0,
+        "admin_is_academic": True,
     }
     user = getattr(request, "user", None)
     if not user or not user.is_authenticated:
@@ -82,10 +84,22 @@ def library_notifications(request):
             status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
         ).count()
 
+        from members.models import MemberRegistrationRequest
+        pending_regs_count = (
+            0
+            if library.is_academic_institution
+            else MemberRegistrationRequest.objects.filter(
+                library=library,
+                status=MemberRegistrationRequest.STATUS_PENDING_APPROVAL,
+            ).count()
+        )
+
         ctx = {
             "admin_unread_notifications_count": unread_count,
             "admin_recent_notifications": recent,
             "admin_active_prebookings_count": active_prebookings_count,
+            "admin_pending_registrations_count": pending_regs_count,
+            "admin_is_academic": library.is_academic_institution,
         }
         latest_unread = unread_qs.first()
         if latest_unread is not None:

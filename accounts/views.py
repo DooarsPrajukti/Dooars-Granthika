@@ -1370,8 +1370,15 @@ def settings_view(request):
                 member_cfg.teacher_borrow_limit      = _int(request.POST.get("teacher_borrow_limit"),     member_cfg.teacher_borrow_limit)
             else:
                 member_cfg.member_borrow_limit       = _int(request.POST.get("member_borrow_limit"),      member_cfg.member_borrow_limit)
-            member_cfg.membership_validity_days  = _int(request.POST.get("membership_validity_days"), member_cfg.membership_validity_days)
-            member_cfg.allow_self_registration   = request.POST.get("allow_self_registration")   == "on"
+            member_cfg.membership_validity_days  = max(1, _int(request.POST.get("membership_validity_days"), member_cfg.membership_validity_days))
+            if not library.is_academic_institution:
+                raw_fee = (request.POST.get("membership_fee") or "").strip()
+                try:
+                    fee_dec = Decimal(raw_fee)
+                    member_cfg.membership_fee = max(Decimal("0.00"), fee_dec.quantize(Decimal("0.01")))
+                except (InvalidOperation, ValueError):
+                    pass
+            member_cfg.allow_self_registration   = (not library.is_academic_institution) and (request.POST.get("allow_self_registration") == "on")
             member_cfg.require_admin_approval    = request.POST.get("require_admin_approval")    == "on"
             member_cfg.enable_member_id_download = request.POST.get("enable_member_id_download") == "on"
             member_cfg.allow_profile_edit        = request.POST.get("allow_profile_edit")        == "on"

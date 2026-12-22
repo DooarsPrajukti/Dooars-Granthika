@@ -63,6 +63,17 @@
           <a href="{% url 'members:member_id_card' member.id %}" class="btn btn-outline-white">
             <i class="fas fa-id-card"></i> ID Card PDF
           </a>
+          <a href="{{ card_verify_url }}" target="_blank" class="btn btn-outline-white">
+            <i class="fas fa-qrcode"></i> Verify QR Card
+          </a>
+          {% if member.email %}
+          <form method="post" action="{% url 'members:member_email_id_card' member.id %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-white">
+              <i class="fas fa-paper-plane"></i> Email Digital Card
+            </button>
+          </form>
+          {% endif %}
           {% if portal_eligible and member.status == 'active' %}
           <form method="post" action="{% url 'members:member_send_portal_credentials' member.id %}" style="display:inline;">
             {% csrf_token %}
@@ -271,6 +282,32 @@
         <span class="detail-label">Total Transactions</span>
         <span class="detail-value">{{ member.total_transactions|default:"0" }}</span>
       </div>
+      {% if member.membership_valid_from or member.membership_expires_at or library and not library.is_academic_institution %}
+      <div class="detail-row">
+        <span class="detail-label">Membership Validity</span>
+        <span class="detail-value">
+          {% if member.membership_expires_at %}
+            {% if member.membership_valid_from %}{{ member.membership_valid_from|date:"d M Y" }} → {% endif %}
+            <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>
+            {% if member.is_membership_expired %}
+              <span class="status-badge inactive" style="margin-left:6px;">Expired</span>
+            {% else %}
+              <span class="status-badge active" style="margin-left:6px;">{{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left</span>
+            {% endif %}
+          {% else %}
+            <span>Permanent (No expiry set)</span>
+          {% endif %}
+          {% if library and not library.is_academic_institution %}
+          <form method="post" action="{% url 'members:member_renew_validity' member.pk %}" style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:12px;">
+              <i class="fas fa-sync-alt"></i> Renew Validity
+            </button>
+          </form>
+          {% endif %}
+        </span>
+      </div>
+      {% endif %}
     </div>
 
   </div>

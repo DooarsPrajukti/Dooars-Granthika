@@ -65,7 +65,11 @@
 
     <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12.5px; color:#64748b;">
       <a href="{% url 'portal:portal_home' %}" style="color:#2563eb; font-weight:600;">Switch Portal</a>
-      <span style="color:#64748b;">Passwordless Email OTP</span>
+      {% if expected_role == 'general' %}
+        <a href="{% url 'portal:member_self_register' %}" style="color:#16a34a; font-weight:600;">New Member? Self-Register →</a>
+      {% else %}
+        <span style="color:#64748b;">Passwordless Email OTP</span>
+      {% endif %}
     </div>
   </div>
 </section>

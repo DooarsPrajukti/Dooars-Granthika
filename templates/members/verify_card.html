@@ -1,0 +1,88 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digital Membership Card Verification — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f1f5f9;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:1.25rem;}
+    .vcard{background:#fff;border-radius:18px;max-width:600px;width:100%;padding:2rem;box-shadow:0 14px 40px rgba(15,23,42,.12);border-top:6px solid {% if is_active_valid %}#10b981{% elif is_valid_sig %}#f59e0b{% else %}#ef4444{% endif %};}
+    .vstatus{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-weight:700;font-size:.82rem;margin-bottom:1rem;background:{% if is_active_valid %}#d1fae5;color:#065f46{% elif is_valid_sig %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};}
+    .vhead{display:flex;align-items:center;gap:16px;padding-bottom:1rem;border-bottom:1px solid #e2e8f0;margin-bottom:1rem;flex-wrap:wrap;}
+    .vphoto{width:76px;height:76px;border-radius:14px;object-fit:cover;border:2px solid #cbd5e1;background:#eff6ff;}
+    .vavatar{width:76px;height:76px;border-radius:14px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-size:1.85rem;font-weight:800;display:flex;align-items:center;justify-content:center;}
+    .vgrid{display:grid;grid-template-columns:155px 1fr;gap:.6rem 1rem;font-size:.92rem;}
+    .vlabel{color:#64748b;font-weight:600;}
+    @media (max-width: 520px){.vgrid{grid-template-columns:1fr;gap:.25rem 0;}}
+  </style>
+</head>
+<body>
+  <div class="vcard">
+    <div class="vstatus">
+      <i class="fas {% if is_active_valid %}fa-check-circle{% elif is_valid_sig %}fa-exclamation-triangle{% else %}fa-times-circle{% endif %}"></i>
+      {% if is_active_valid %}
+        VERIFIED ACTIVE MEMBERSHIP
+      {% elif is_valid_sig and member.is_membership_expired %}
+        MEMBERSHIP EXPIRED
+      {% elif is_valid_sig %}
+        MEMBERSHIP {{ member.get_status_display|upper }}
+      {% else %}
+        INVALID DIGITAL CARD QR
+      {% endif %}
+    </div>
+
+    {% if is_valid_sig %}
+      <div class="vhead">
+        {% if photo_b64 %}
+          <img src="{{ photo_b64 }}" alt="{{ member.full_name }}" class="vphoto" />
+        {% else %}
+          <div class="vavatar">{{ member.full_name|slice:":1"|upper }}</div>
+        {% endif %}
+        <div>
+          <h1 style="margin:0;font-size:1.35rem;">{{ member.full_name }}</h1>
+          <div style="color:#2563eb;font-weight:700;font-size:.88rem;margin-top:2px;">{{ member.get_role_display }} · <code>{{ member.member_id }}</code></div>
+          <div style="color:#64748b;font-size:.84rem;margin-top:2px;">{{ library.library_name }} ({{ library.library_code }})</div>
+        </div>
+      </div>
+
+      <div class="vgrid">
+        <div class="vlabel">Member ID</div><div><code>{{ member.member_id }}</code></div>
+        <div class="vlabel">Membership Status</div><div><strong>{{ member.get_status_display }}</strong></div>
+        <div class="vlabel">Valid From</div><div>{{ member.membership_valid_from|date:"d F Y"|default:member.date_joined|date:"d F Y" }}</div>
+        <div class="vlabel">Valid Until</div>
+        <div>
+          {% if member.membership_expires_at %}
+            <strong>{{ member.membership_expires_at|date:"d F Y" }}</strong>
+            {% if member.is_membership_expired %}
+              <span style="color:#dc2626;font-weight:700;"> (Expired)</span>
+            {% else %}
+              <span style="color:#16a34a;font-weight:600;"> ({{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left)</span>
+            {% endif %}
+          {% else %}
+            Permanent / No Fixed Expiry
+          {% endif %}
+        </div>
+        <div class="vlabel">Email</div><div>{{ member.email }}</div>
+        <div class="vlabel">Phone</div><div>{{ member.phone }}</div>
+        <div class="vlabel">Gender</div><div>{{ member.get_gender_display }}</div>
+        <div class="vlabel">Date of Birth</div><div>{{ member.date_of_birth|date:"d F Y" }}</div>
+        <div class="vlabel">Address</div><div>{{ member.address|default:"—" }}</div>
+        {% if member.specialization %}<div class="vlabel">Occupation / Info</div><div>{{ member.specialization }}</div>{% endif %}
+        {% if member.roll_number %}<div class="vlabel">ID / Reference</div><div>{{ member.roll_number }}</div>{% endif %}
+        <div class="vlabel">Books Currently Issued</div><div>{{ member.books_issued_count }}</div>
+        <div class="vlabel">Total Transactions</div><div>{{ member.total_transactions }}</div>
+        <div class="vlabel">Clearance Status</div><div>{{ member.get_clearance_status_display }}</div>
+        <div class="vlabel">Library Address</div><div>{{ library.address }}, {{ library.district }}, {{ library.state }}</div>
+      </div>
+    {% else %}
+      <h1 style="margin:0 0 .4rem;font-size:1.3rem;">Digital Card Verification Failed</h1>
+      <p style="margin:0;color:#64748b;font-size:.94rem;">
+        This Digital Membership Card QR link is invalid or tampered with. Please contact the library administrator.
+      </p>
+    {% endif %}
+  </div>
+</body>
+</html>

@@ -18,10 +18,13 @@ from django.http import JsonResponse, HttpResponse
 from django.db.models import Q, Count, Sum, F, ExpressionWrapper, IntegerField
 from django.utils import timezone
 from django.core.paginator import Paginator
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 from datetime import timedelta
+import base64
 import json
 
-from .models import Member, Department, Course, AcademicYear, Semester, Transaction
+from .models import Member, MemberRegistrationRequest, Department, Course, AcademicYear, Semester, Transaction
 from .forms import (
     MemberForm, DepartmentForm, CourseForm, AcademicYearForm, SemesterForm,
     StudentMemberForm, TeacherMemberForm, GeneralMemberForm,
@@ -495,12 +498,16 @@ def member_detail(request, pk):
     except Exception:
         portal_eligible = False
 
+    from .id_card import build_member_card_verify_url
+    library = getattr(request.user, "library", None)
     context = {
         "member":           member,
+        "library":          library,
         "has_photo":        has_photo,
         "transactions":     transactions,
         "portal_eligible":  portal_eligible,
         "blocking_reasons": _build_blocking_reasons(member, request.user),
+        "card_verify_url":  build_member_card_verify_url(member, request=request),
     }
     return render(request, "members/member_detail.html", context)
 
@@ -1449,7 +1456,7 @@ def _build_blocking_reasons(member, owner):
 @_library_admin_required
 def member_id_card(request, pk):
     """Download printable Digital Library ID Card PDF (with QR + Barcode) for a member."""
-    from .id_card import build_member_id_card_pdf
+    from .id_card import build_member_card_verify_url, build_member_id_card_pdf
 
     member = get_object_or_404(
         Member.objects.select_related("department", "course"),
@@ -1457,10 +1464,191 @@ def member_id_card(request, pk):
         owner=request.user,
     )
     library = getattr(request.user, "library", None)
-    pdf_bytes, filename = build_member_id_card_pdf(member, library=library)
+    verify_url = build_member_card_verify_url(member, request=request)
+    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+def verify_member_card(request, pk, sig):
+    """
+    Public QR verification endpoint for Digital Membership Cards.
+    Both the library admin and the member can scan the QR code to verify
+    membership status, validity, and view complete member information.
+    """
+    from .id_card import verify_member_card_signature
+
+    member = (
+        Member.objects.select_related("department", "course", "owner__library")
+        .filter(pk=pk)
+        .first()
+    )
+    is_valid_sig = bool(member and verify_member_card_signature(member, sig))
+    library = getattr(member.owner, "library", None) if member else None
+
+    photo_b64 = None
+    if is_valid_sig and member.photo:
+        try:
+            raw = bytes(member.photo)
+            mime = (member.photo_mime_type or "").lower()
+            if raw and mime in ("image/jpeg", "image/png", "image/webp"):
+                photo_b64 = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        except Exception:
+            photo_b64 = None
+
+    is_active_valid = bool(
+        is_valid_sig
+        and member.status == "active"
+        and not member.is_membership_expired
+    )
+
+    return render(request, "members/verify_card.html", {
+        "is_valid_sig": is_valid_sig,
+        "is_active_valid": is_active_valid,
+        "member": member,
+        "library": library,
+        "photo_b64": photo_b64,
+    })
+
+
+@_library_admin_required
+@require_POST
+def member_email_id_card(request, pk):
+    """Send or re-send the printable Digital Membership Card PDF (with QR) to the member's email."""
+    from core.email_service import send_membership_card_email
+    from .id_card import build_member_card_verify_url, build_member_id_card_pdf
+
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+    library = getattr(request.user, "library", None)
+    if not member.email:
+        messages.error(request, "This member does not have an email address.")
+        return redirect("members:member_detail", pk=pk)
+
+    verify_url = build_member_card_verify_url(member, request=request)
+    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
+    portal_url = request.build_absolute_uri(reverse("accounts:signin"))
+    ok = send_membership_card_email(member, library, pdf_bytes, filename, verify_url, portal_url=portal_url)
+    if ok:
+        messages.success(request, f"Digital Membership Card PDF emailed to {member.email}.")
+    else:
+        messages.error(request, f"Could not send Digital Membership Card email to {member.email}.")
+    return redirect("members:member_detail", pk=pk)
+
+
+@_library_admin_required
+@require_POST
+def member_renew_validity(request, pk):
+    """Extend a member's membership validity term from today or current expiry date."""
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+    library = getattr(request.user, "library", None)
+    cfg = getattr(library, "member_settings", None)
+    default_days = max(1, int(getattr(cfg, "membership_validity_days", 365) or 365))
+    try:
+        days = int(request.POST.get("days") or default_days)
+        days = max(1, min(3650, days))
+    except (TypeError, ValueError):
+        days = default_days
+
+    today = timezone.localdate()
+    base = max(today, member.membership_expires_at) if member.membership_expires_at else today
+    if not member.membership_valid_from:
+        member.membership_valid_from = today
+    member.membership_expires_at = base + timedelta(days=days)
+    member.status = "active"
+    member.save(update_fields=["membership_valid_from", "membership_expires_at", "status", "updated_at"])
+    messages.success(
+        request,
+        f"Membership renewed for {member.full_name} — valid until {member.membership_expires_at.strftime('%d %b %Y')}.",
+    )
+    return redirect("members:member_detail", pk=pk)
+
+
+@_library_admin_required
+def member_registrations_list(request):
+    """Admin review queue for non-academic member self-registration applications."""
+    library = getattr(request.user, "library", None)
+    if library is None or library.is_academic_institution:
+        messages.info(request, "Member self-registration approvals are only applicable to non-academic libraries.")
+        return redirect("members:members_list")
+
+    status_filter = (request.GET.get("status") or "").strip()
+    qs = MemberRegistrationRequest.objects.filter(library=library).select_related("member", "reviewed_by")
+    if status_filter in dict(MemberRegistrationRequest.STATUS_CHOICES):
+        qs = qs.filter(status=status_filter)
+
+    counts = {
+        "pending_approval": MemberRegistrationRequest.objects.filter(
+            library=library, status=MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+        ).count(),
+        "pending_payment": MemberRegistrationRequest.objects.filter(
+            library=library, status=MemberRegistrationRequest.STATUS_PENDING_PAYMENT
+        ).count(),
+        "approved": MemberRegistrationRequest.objects.filter(
+            library=library, status=MemberRegistrationRequest.STATUS_APPROVED
+        ).count(),
+        "rejected": MemberRegistrationRequest.objects.filter(
+            library=library, status=MemberRegistrationRequest.STATUS_REJECTED
+        ).count(),
+    }
+
+    return render(request, "members/registrations_list.html", {
+        "library": library,
+        "registrations": qs,
+        "status_filter": status_filter,
+        "counts": counts,
+    })
+
+
+@_library_admin_required
+@require_POST
+def member_registration_approve(request, pk):
+    """Approve a self-registration request, create permanent Member, and email Digital Card QR PDF."""
+    from .registration_service import approve_registration_request
+
+    library = getattr(request.user, "library", None)
+    reg_req = get_object_or_404(MemberRegistrationRequest, pk=pk, library=library)
+    if reg_req.status == MemberRegistrationRequest.STATUS_REJECTED:
+        messages.error(request, "Rejected applications cannot be approved.")
+        return redirect("members:member_registrations")
+    if reg_req.fee_amount > 0 and reg_req.payment_status not in (
+        MemberRegistrationRequest.PAY_PAID,
+        MemberRegistrationRequest.PAY_SUBMITTED,
+        MemberRegistrationRequest.PAY_NOT_REQUIRED,
+    ):
+        messages.error(request, "Membership fee payment must be completed or submitted before approval.")
+        return redirect("members:member_registrations")
+
+    try:
+        member = approve_registration_request(reg_req, approved_by=request.user, request=request)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("members:member_registrations")
+
+    messages.success(
+        request,
+        f"Approved {member.full_name}! Member ID {member.member_id} created and Digital Card (QR) sent to {member.email}.",
+    )
+    return redirect("members:member_detail", pk=member.pk)
+
+
+@_library_admin_required
+@require_POST
+def member_registration_reject(request, pk):
+    """Reject a self-registration application."""
+    library = getattr(request.user, "library", None)
+    reg_req = get_object_or_404(MemberRegistrationRequest, pk=pk, library=library)
+    if reg_req.status == MemberRegistrationRequest.STATUS_APPROVED:
+        messages.warning(request, "This application has already been approved.")
+        return redirect("members:member_registrations")
+
+    reg_req.status = MemberRegistrationRequest.STATUS_REJECTED
+    reg_req.rejection_reason = (request.POST.get("reason") or "Application declined by administrator.").strip()[:500]
+    reg_req.reviewed_by = request.user
+    reg_req.reviewed_at = timezone.now()
+    reg_req.save(update_fields=["status", "rejection_reason", "reviewed_by", "reviewed_at", "updated_at"])
+    messages.info(request, f"Registration {reg_req.request_code} marked as rejected.")
+    return redirect("members:member_registrations")
 
 
 @_library_admin_required

@@ -97,6 +97,18 @@
           <span class="nav-icon"><i class="fas fa-users"></i></span> Members
         </a>
       </li>
+      {% if not admin_is_academic %}
+      <li>
+        <a class="nav-item {% block nav_registrations %}{% endblock %}"
+           href="{% url 'members:member_registrations' %}">
+          <span class="nav-icon"><i class="fas fa-id-badge"></i></span>
+          <span>Registrations</span>
+          {% if admin_pending_registrations_count %}
+            <span class="nav-notif-badge">{{ admin_pending_registrations_count }}</span>
+          {% endif %}
+        </a>
+      </li>
+      {% endif %}
       <li>
         <a class="nav-item {% block nav_transactions %}{% endblock %}"
            href="{% url 'transactions:transaction_list' %}">

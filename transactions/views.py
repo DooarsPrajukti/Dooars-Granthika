@@ -1047,6 +1047,26 @@ def issue_book(request):
                     "teacher_borrow_limit": teacher_borrow_limit,
                 })
 
+            if getattr(member, "is_membership_expired", False):
+                messages.error(
+                    request,
+                    f"Cannot issue — {member.first_name} {member.last_name}'s membership expired on "
+                    f"{member.membership_expires_at.strftime('%d %b %Y')}. Renew membership first.",
+                )
+                return render(request, "transactions/issue_book.html", {
+                    "form": form, "members": members, "books": books,
+                    "prefill_member_id": prefill_member_id,
+                    "prefill_book_copy_id": prefill_book_copy_id,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
+                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
+                    "default_loan_days": borrowing_period_display,
+                    "max_books_per_member": max_books_per_member,
+                    "max_renewal_count": max_renewal_count,
+                    "is_institute": is_institute,
+                    "student_borrow_limit": student_borrow_limit,
+                    "teacher_borrow_limit": teacher_borrow_limit,
+                })
+
             # ── Rule 5: member must not have any overdue loans ────────────────
             if _member_has_overdue_loan(member, library):
                 messages.error(
