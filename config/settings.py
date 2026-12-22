@@ -260,3 +260,9 @@ env = os.getenv
 
 WA_PHONE_NUMBER_ID = env("WA_PHONE_NUMBER_ID", "")
 WA_ACCESS_TOKEN    = env("WA_ACCESS_TOKEN", "")
+
+# Google Drive Personal / Institutional Backup OAuth2
+GOOGLE_OAUTH_CLIENT_ID     = env("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = env("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GOOGLE_OAUTH_REDIRECT_URI  = env("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
+ENABLE_AUTO_DRIVE_BACKUP   = os.getenv("ENABLE_AUTO_DRIVE_BACKUP", "True").strip().lower() in ("true", "1", "yes")

@@ -207,3 +207,100 @@ class SiteSettings(models.Model):
 
     def get_address_lines(self):
         return [line.strip() for line in (self.office_address or "").splitlines() if line.strip()]
+
+
+def _drive_fernet():
+    """Return a Fernet instance for encrypting Google Drive OAuth tokens at rest."""
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+
+    key = getattr(settings, "FERNET_KEY", None)
+    if not key:
+        raw = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
+        key = base64.urlsafe_b64encode(raw)
+    if isinstance(key, str):
+        key = key.encode("utf-8")
+    return Fernet(key)
+
+
+class GoogleDriveBackupConnection(models.Model):
+    """
+    Stores per-user Google Drive OAuth2 credentials and backup folder state
+    for Library Admins, Students, Teachers, and General Members.
+    (Superusers and Company Staff are explicitly excluded.)
+    """
+
+    SYNC_IDLE    = "idle"
+    SYNC_SUCCESS = "success"
+    SYNC_FAILED  = "failed"
+
+    SYNC_STATUS_CHOICES = [
+        (SYNC_IDLE,    "Idle"),
+        (SYNC_SUCCESS, "Success"),
+        (SYNC_FAILED,  "Failed"),
+    ]
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="gdrive_backup",
+    )
+    google_email      = models.EmailField(blank=True)
+    _access_token_enc = models.TextField(blank=True, db_column="access_token_enc")
+    _refresh_token_enc = models.TextField(blank=True, db_column="refresh_token_enc")
+    token_expires_at  = models.DateTimeField(null=True, blank=True)
+
+    drive_folder_id   = models.CharField(max_length=255, blank=True)
+    drive_folder_name = models.CharField(max_length=255, blank=True)
+
+    auto_sync_enabled = models.BooleanField(default=True)
+    last_synced_at    = models.DateTimeField(null=True, blank=True)
+    last_sync_status  = models.CharField(max_length=20, choices=SYNC_STATUS_CHOICES, default=SYNC_IDLE)
+    last_sync_message = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Google Drive Backup Connection"
+        verbose_name_plural = "Google Drive Backup Connections"
+
+    @property
+    def access_token(self) -> str:
+        if not self._access_token_enc:
+            return ""
+        try:
+            return _drive_fernet().decrypt(self._access_token_enc.encode("utf-8")).decode("utf-8")
+        except Exception:
+            return ""
+
+    @access_token.setter
+    def access_token(self, plaintext: str) -> None:
+        if plaintext:
+            self._access_token_enc = _drive_fernet().encrypt(plaintext.encode("utf-8")).decode("utf-8")
+        else:
+            self._access_token_enc = ""
+
+    @property
+    def refresh_token(self) -> str:
+        if not self._refresh_token_enc:
+            return ""
+        try:
+            return _drive_fernet().decrypt(self._refresh_token_enc.encode("utf-8")).decode("utf-8")
+        except Exception:
+            return ""
+
+    @refresh_token.setter
+    def refresh_token(self, plaintext: str) -> None:
+        if plaintext:
+            self._refresh_token_enc = _drive_fernet().encrypt(plaintext.encode("utf-8")).decode("utf-8")
+        else:
+            self._refresh_token_enc = ""
+
+    @property
+    def is_connected(self) -> bool:
+        return bool(self._refresh_token_enc or self._access_token_enc)
+
+    def __str__(self):
+        return f"DriveBackup({self.user.username} -> {self.drive_folder_name or 'unassigned'})"

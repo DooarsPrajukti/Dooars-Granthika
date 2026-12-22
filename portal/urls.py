@@ -27,6 +27,7 @@ urlpatterns = [
     path("fines/order/", views.portal_create_fine_order, name="create_fine_order"),
     path("fines/success/", views.portal_fine_payment_success, name="fine_payment_success"),
     path("fines/receipt/<int:payment_id>/", views.portal_fine_receipt, name="fine_receipt"),
+    path("google-drive/", views.portal_drive_backup, name="drive_backup"),
 
     # Role-specific Login URLs
     path("student/login/", views.student_login, name="student_login"),

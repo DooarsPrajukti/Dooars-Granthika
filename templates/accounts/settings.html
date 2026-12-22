@@ -63,6 +63,10 @@
       <span class="tab-icon"><i class="fas fa-credit-card"></i></span>
       <span class="tab-label">Subscription</span>
     </button>
+    <button class="settings-tab" data-tab="gdrive" type="button">
+      <span class="tab-icon"><i class="fab fa-google-drive"></i></span>
+      <span class="tab-label">Google Drive Backup</span>
+    </button>
   </nav>
 
   <!-- Single Form wraps ALL panels -->
@@ -989,6 +993,83 @@
       {% endif %}
 
     </div><!-- /tab-subscription -->
+
+    <!-- ══════════════════════════════════
+         TAB: GOOGLE DRIVE BACKUP
+         ══════════════════════════════════ -->
+    <div class="settings-panel" id="tab-gdrive">
+      <div class="panel-header">
+        <div>
+          <h2>Google Drive Backup</h2>
+          <p>Automatically back up your library books, members, transactions, and finance ledger to your Google Drive.</p>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div>
+              <div style="font-size:12.5px;color:#64748b;font-weight:600;">Target Google Drive Folder</div>
+              <div style="font-size:1rem;font-weight:700;color:#0f172a;margin-top:2px;">
+                <i class="fas fa-folder" style="color:#f59e0b;"></i> {{ gdrive_folder_name }}
+              </div>
+              {% if gdrive_conn and gdrive_conn.is_connected %}
+                <div style="font-size:.85rem;color:#059669;margin-top:6px;">
+                  <i class="fas fa-check-circle"></i> Connected{% if gdrive_conn.google_email %} as <strong>{{ gdrive_conn.google_email }}</strong>{% endif %}
+                  {% if gdrive_conn.last_synced_at %} · Last synced {{ gdrive_conn.last_synced_at|date:"d M Y, H:i" }}{% endif %}
+                </div>
+                {% if gdrive_conn.last_sync_message %}
+                  <div style="font-size:.8rem;color:#475569;margin-top:4px;">{{ gdrive_conn.last_sync_message }}</div>
+                {% endif %}
+              {% else %}
+                <div style="font-size:.85rem;color:#64748b;margin-top:6px;">
+                  Not connected yet. Connect your Google account to create this folder and sync backups automatically.
+                </div>
+              {% endif %}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="{% url 'gdrive_connect' %}" class="btn btn-primary">
+                <i class="fab fa-google-drive"></i> {% if gdrive_conn and gdrive_conn.is_connected %}Reconnect Drive{% else %}Connect Google Drive{% endif %}
+              </a>
+              <a href="{% url 'gdrive_download_zip' %}" class="btn btn-secondary">
+                <i class="fas fa-file-archive"></i> Download Backup ZIP
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {% if not gdrive_oauth_ready %}
+          <div style="background:#fef3c7;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;color:#92400e;font-size:.86rem;margin-bottom:16px;">
+            <i class="fas fa-info-circle"></i>
+            <strong>OAuth Setup Required:</strong> Set <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> in your <code>.env</code> file to enable direct Google Drive upload. Meanwhile, <strong>Download Backup ZIP</strong> works offline immediately.
+          </div>
+        {% endif %}
+
+        {% if gdrive_conn and gdrive_conn.is_connected %}
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <button type="submit" formaction="{% url 'gdrive_sync_now' %}" formmethod="post" class="btn btn-primary"
+                    onclick="sessionStorage.setItem('settings_active_tab','gdrive');">
+              <i class="fas fa-cloud-upload-alt"></i> Backup to Drive Now
+            </button>
+            <button type="submit" formaction="{% url 'gdrive_toggle_auto' %}" formmethod="post" class="btn btn-secondary"
+                    onclick="sessionStorage.setItem('settings_active_tab','gdrive');">
+              <i class="fas fa-sync"></i>
+              Auto-Sync: {% if gdrive_conn.auto_sync_enabled %}ON (Click to Pause){% else %}PAUSED (Click to Enable){% endif %}
+            </button>
+            <button type="submit" formaction="{% url 'gdrive_disconnect' %}" formmethod="post" class="btn btn-secondary"
+                    style="color:#dc2626;"
+                    onclick="sessionStorage.setItem('settings_active_tab','gdrive');return confirm('Disconnect Google Drive backup?');">
+              <i class="fas fa-unlink"></i> Disconnect
+            </button>
+          </div>
+        {% endif %}
+
+        <div style="margin-top:16px;font-size:.85rem;color:#475569;">
+          <strong>Files synced inside your folder:</strong>
+          <code>library_profile.json</code>, <code>books_catalog.csv/.json</code>, <code>members_directory.csv/.json</code>, <code>transactions_history.csv/.json</code>, <code>finance_ledger.csv/.json</code>, <code>stock_audits_and_clearances.json</code>, and a complete <code>.zip</code> archive.
+        </div>
+      </div>
+    </div><!-- /tab-gdrive -->
 
     <style>
     /* ── Plan gate: locked toggles ──────────────────────────── */

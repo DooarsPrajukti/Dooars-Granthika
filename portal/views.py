@@ -1776,3 +1776,25 @@ def portal_fine_receipt(request, payment_id):
             "payment": payment,
         },
     )
+
+
+@_any_portal_required
+def portal_drive_backup(request):
+    """Student / Teacher / Member Google Drive Backup dashboard."""
+    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured
+    from core.models import GoogleDriveBackupConnection
+
+    member = request.portal_member
+    library = request.portal_library
+    gdrive_conn = GoogleDriveBackupConnection.objects.filter(user=request.user).first()
+
+    return render(
+        request,
+        "portal/drive_backup.html",
+        {
+            **_portal_base_ctx(member, library),
+            "gdrive_conn": gdrive_conn,
+            "gdrive_folder_name": get_target_drive_folder_name(request.user),
+            "gdrive_oauth_ready": oauth_is_configured(),
+        },
+    )

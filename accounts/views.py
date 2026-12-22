@@ -1456,6 +1456,10 @@ def settings_view(request):
     unrestricted_mode = not company_plans_configured()
     plan = get_active_plan(library)
 
+    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured
+    from core.models import GoogleDriveBackupConnection
+    gdrive_conn = GoogleDriveBackupConnection.objects.filter(user=request.user).first()
+
     return render(request, "accounts/settings.html", {
         "library":               library,
         "rules":                 rules,
@@ -1476,6 +1480,9 @@ def settings_view(request):
         "notification_settings": notification_list,
         "library_logo_b64":      library_logo_b64,
         "active_sessions":       [],
+        "gdrive_conn":           gdrive_conn,
+        "gdrive_folder_name":    get_target_drive_folder_name(request.user),
+        "gdrive_oauth_ready":    oauth_is_configured(),
     })
 
 

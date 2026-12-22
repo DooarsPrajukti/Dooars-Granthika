@@ -1,0 +1,84 @@
+{% extends "portal/portal_base.html" %}
+{% block title %}Google Drive Backup — {{ library.library_name }}{% endblock %}
+{% block page_heading %}Google Drive Backup{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-title"><i class="fab fa-google-drive" style="color:#2563eb;"></i> Personal Google Drive Sync</div>
+  <p style="color:#475569;margin-top:0;">
+    Connect your Google account to automatically create a folder in your Google Drive and keep a personal backup of your registration, book transactions, fines, receipts, ID card, and clearance certificate.
+  </p>
+
+  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-size:12px;color:#64748b;font-weight:600;">Target Drive Folder</div>
+        <div style="font-size:1.05rem;font-weight:700;color:#0f172a;margin-top:2px;">
+          <i class="fas fa-folder" style="color:#f59e0b;"></i> {{ gdrive_folder_name }}
+        </div>
+        {% if gdrive_conn and gdrive_conn.is_connected %}
+          <div style="font-size:.85rem;color:#059669;margin-top:6px;">
+            <i class="fas fa-check-circle"></i> Connected{% if gdrive_conn.google_email %} as <strong>{{ gdrive_conn.google_email }}</strong>{% endif %}
+            {% if gdrive_conn.last_synced_at %} · Last synced {{ gdrive_conn.last_synced_at|date:"d M Y, H:i" }}{% endif %}
+          </div>
+          {% if gdrive_conn.last_sync_message %}
+            <div style="font-size:.8rem;color:#475569;margin-top:4px;">{{ gdrive_conn.last_sync_message }}</div>
+          {% endif %}
+        {% else %}
+          <div style="font-size:.85rem;color:#64748b;margin-top:6px;">Not connected yet.</div>
+        {% endif %}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="{% url 'gdrive_connect' %}" class="btn btn-primary">
+          <i class="fab fa-google-drive"></i> {% if gdrive_conn and gdrive_conn.is_connected %}Reconnect Drive{% else %}Connect Google Drive{% endif %}
+        </a>
+        <a href="{% url 'gdrive_download_zip' %}" class="btn btn-secondary">
+          <i class="fas fa-file-archive"></i> Download My Backup ZIP
+        </a>
+      </div>
+    </div>
+  </div>
+
+  {% if not gdrive_oauth_ready %}
+    <div class="alert alert-warning">
+      <strong>OAuth Setup Pending:</strong> Google Drive OAuth credentials (<code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code>) are not configured on this server yet. You can still use <strong>Download My Backup ZIP</strong> anytime.
+    </div>
+  {% endif %}
+
+  {% if gdrive_conn and gdrive_conn.is_connected %}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <form method="post" action="{% url 'gdrive_sync_now' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">
+          <i class="fas fa-cloud-upload-alt"></i> Backup to Drive Now
+        </button>
+      </form>
+      <form method="post" action="{% url 'gdrive_toggle_auto' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary">
+          <i class="fas fa-sync"></i>
+          Auto-Sync: {% if gdrive_conn.auto_sync_enabled %}ON (Pause){% else %}PAUSED (Enable){% endif %}
+        </button>
+      </form>
+      <form method="post" action="{% url 'gdrive_disconnect' %}" style="margin:0;" onsubmit="return confirm('Disconnect Google Drive backup?');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary" style="color:#dc2626;">
+          <i class="fas fa-unlink"></i> Disconnect
+        </button>
+      </form>
+    </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-title">What Gets Backed Up</div>
+  <ul style="margin:0;padding-left:1.25rem;color:#334155;line-height:1.8;font-size:.92rem;">
+    <li><code>registration_profile.json</code> — Your registration &amp; academic/library details</li>
+    <li><code>transactions_and_loans.csv</code> &amp; <code>.json</code> — All issued, returned, and overdue book records</li>
+    <li><code>fines_and_payments.csv</code> — Fine ledger &amp; payment receipt history</li>
+    <li><code>prebookings_and_requests.json</code> — Pre-bookings, clearance requests, book suggestions &amp; reviews</li>
+    <li><code>library_id_card.pdf</code> &amp; <code>clearance_certificate.pdf</code> (when cleared)</li>
+    <li><code>Dooars-Granthika_{{ member.member_id }}_Backup_&lt;date&gt;.zip</code> — Complete backup archive</li>
+  </ul>
+</div>
+{% endblock %}
