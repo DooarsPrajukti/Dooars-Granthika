@@ -168,7 +168,7 @@ class Library(models.Model):
         default="Institution"
     )
 
-    institute_email = models.EmailField(unique=True)
+    institute_email = models.EmailField(db_index=True)
     phone_number = models.CharField(
         max_length=20,
         blank=True,
@@ -189,6 +189,8 @@ class Library(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):
+        if self.institute_email:
+            self.institute_email = self.institute_email.strip().lower()
         if self.pk:
             existing_code = (
                 Library.objects.filter(pk=self.pk)

@@ -656,7 +656,10 @@ def superuser_register(request):
             messages.error(request, 'Please enter a valid email address.')
             return render(request, 'superuser/auth/register.html', ctx)
 
-        if User.objects.filter(email__iexact=email).exists():
+        if User.objects.filter(
+            Q(is_superuser=True) | Q(staff_profile__isnull=False),
+            email__iexact=email,
+        ).exists():
             messages.error(request, f'An account with email "{email}" already exists.')
             return render(request, 'superuser/auth/register.html', ctx)
 

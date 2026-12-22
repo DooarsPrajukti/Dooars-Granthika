@@ -57,6 +57,26 @@ def _email(placeholder="", **kw):
     return forms.EmailInput(attrs={"class": "form-control", "placeholder": placeholder, **kw})
 
 
+def _validate_library_member_email(user, email: str, instance=None) -> str:
+    """
+    Enforce single-account-per-email within a single library, while allowing
+    the same email to be reused across different libraries.
+    """
+    clean = (email or "").strip().lower()
+    qs = Member.objects.filter(owner=user, email__iexact=clean)
+    if instance is not None and getattr(instance, "pk", None):
+        qs = qs.exclude(pk=instance.pk)
+    if qs.exists():
+        raise ValidationError("A member with this email already exists in your library.")
+    lib_emails = {
+        (getattr(user, "email", "") or "").strip().lower(),
+        (getattr(getattr(user, "library", None), "institute_email", "") or "").strip().lower(),
+    }
+    if clean in {e for e in lib_emails if e}:
+        raise ValidationError("This email is already used by your library administrator account.")
+    return clean
+
+
 def _date(**kw):
     return forms.DateInput(attrs={"class": "form-control", "type": "date", **kw})
 
@@ -299,17 +319,10 @@ class MemberForm(_MemberStatusPolicyMixin, forms.ModelForm):
     # ── Field-level validation ────────────────────────────────────────────────
 
     def clean_email(self):
-        email = self.cleaned_data.get("email")
+        email = (self.cleaned_data.get("email") or "").strip().lower()
         if not self.user:
             raise ValidationError("User context required for validation.")
-        qs = Member.objects.filter(owner=self.user, email=email)
-        if self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "A member with this email already exists in your library."
-            )
-        return email
+        return _validate_library_member_email(self.user, email, instance=self.instance)
 
     def _validate_phone(self, field_name):
         phone = self.cleaned_data.get(field_name)
@@ -729,17 +742,10 @@ class _BaseMemberForm(_MemberStatusPolicyMixin, forms.ModelForm):
     # ── Shared validation ─────────────────────────────────────────────────────
 
     def clean_email(self):
-        email = self.cleaned_data.get("email")
+        email = (self.cleaned_data.get("email") or "").strip().lower()
         if not self.user:
             raise ValidationError("User context is required for validation.")
-        qs = Member.objects.filter(owner=self.user, email=email)
-        if self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise ValidationError(
-                "A member with this email already exists in your library."
-            )
-        return email
+        return _validate_library_member_email(self.user, email, instance=self.instance)
 
     def _validate_phone(self, field_name):
         phone = self.cleaned_data.get(field_name)
@@ -1381,6 +1387,14 @@ def parse_member_import_rows(file_obj, user, *, default_role: str = "student"):
     existing_emails = set(
         e.lower() for e in Member.objects.filter(owner=user).values_list("email", flat=True)
     )
+    if getattr(user, "email", None):
+        existing_emails.add(user.email.strip().lower())
+    try:
+        lib_email = getattr(user.library, "institute_email", "")
+        if lib_email:
+            existing_emails.add(lib_email.strip().lower())
+    except Exception:
+        pass
     seen_emails = set()
     results = []
 

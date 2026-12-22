@@ -18,7 +18,7 @@ from django.core.cache import cache
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import render, redirect
 from django.urls import reverse
@@ -309,7 +309,23 @@ def _handle_otp_signin(request, *, admin_only: bool):
         user, lib, email = resolve_library_account(identifier, admin_only=admin_only)
         if user is None:
             if "@" in identifier:
-                if not admin_only and (
+                from members.models import Member as _SignInMember
+                multi_portal = (
+                    not admin_only
+                    and _SignInMember.objects.filter(
+                        Q(email__iexact=identifier) | Q(user__email__iexact=identifier),
+                        user__isnull=False,
+                    )
+                    .exclude(role="student")
+                    .count()
+                    > 1
+                )
+                if multi_portal:
+                    messages.error(
+                        request,
+                        "Multiple accounts share this Email ID across libraries. Please sign in with your User ID.",
+                    )
+                elif not admin_only and (
                     Library.objects.filter(institute_email__iexact=identifier).exists()
                     or User.objects.filter(library__isnull=False, email__iexact=identifier).exists()
                 ):
@@ -500,10 +516,6 @@ def register_library(request):
                 return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
             institute_email = pending["institute_email"]
-            if User.objects.filter(email__iexact=institute_email).exists() or Library.objects.filter(institute_email__iexact=institute_email).exists():
-                request.session.pop(session_key, None)
-                messages.error(request, "A library with this email is already registered.")
-                return redirect("accounts:signup")
 
             name_parts = pending["admin_full_name"].split(maxsplit=1)
             first_name = name_parts[0]
@@ -623,14 +635,6 @@ def register_library(request):
 
         if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", institute_email):
             messages.error(request, "Please enter a valid email address.")
-            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
-
-        if User.objects.filter(email__iexact=institute_email).exists():
-            messages.error(request, "An account with this email already exists.")
-            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
-
-        if Library.objects.filter(institute_email__iexact=institute_email).exists():
-            messages.error(request, "A library with this email is already registered.")
             return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         valid_types = Library.valid_institute_types()
@@ -1213,8 +1217,9 @@ def settings_view(request):
             except DjangoValidationError:
                 messages.error(request, "Please enter a valid email address.")
                 return redirect("/authentication/settings/")
-            if User.objects.exclude(pk=user.pk).filter(email__iexact=new_email).exists():
-                messages.error(request, "This email address is already used by another account.")
+            from members.models import Member as _LibMember
+            if _LibMember.objects.filter(owner=user, email__iexact=new_email).exists():
+                messages.error(request, "This email address is already used by a member in your library.")
                 return redirect("/authentication/settings/")
 
             user.first_name = request.POST.get("first_name", user.first_name).strip()
@@ -1279,8 +1284,9 @@ def settings_view(request):
             except DjangoValidationError:
                 messages.error(request, "Please enter a valid institute email address.")
                 return redirect("/authentication/settings/")
-            if Library.objects.exclude(pk=library.pk).filter(institute_email__iexact=new_inst_email).exists():
-                messages.error(request, "Another library is already registered with this email.")
+            from members.models import Member as _LibMember
+            if _LibMember.objects.filter(owner=library.user, email__iexact=new_inst_email).exists():
+                messages.error(request, "This email address is already used by a member in your library.")
                 return redirect("/authentication/settings/")
 
             sys_phone = (

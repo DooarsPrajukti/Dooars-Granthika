@@ -910,3 +910,113 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         Transaction.sync_overdue_for_library(lib)
         txn.refresh_from_db()
         self.assertEqual(txn.status, Transaction.STATUS_OVERDUE)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_shared_email_across_libraries_but_unique_within_same_library(self, _mock_send):
+        from members.forms import GeneralMemberForm, parse_member_import_rows
+        from members.models import Member
+        from portal.services import provision_portal_account
+
+        shared_email = "shared.person@example.com"
+
+        def _signup_library(lib_name, admin_name):
+            r1 = self.client.post(reverse("accounts:signup"), {
+                "action": "send_otp",
+                "library_name": lib_name,
+                "institute_name": f"{lib_name} Campus",
+                "institute_type": "public_library",
+                "institute_email": shared_email,
+                "phone_number": "9876543210",
+                "address": "Main Rd",
+                "district": "Alipurduar",
+                "state": "West Bengal",
+                "country": "India",
+                "admin_full_name": admin_name,
+                "declaration_terms": "accepted",
+                "declaration_privacy": "accepted",
+                "declaration_authority": "accepted",
+            })
+            self.assertEqual(r1.status_code, 200)
+            otp_code = _extract_otp(mail.outbox[-1])
+            r2 = self.client.post(reverse("accounts:signup"), {
+                "action": "verify_otp",
+                "otp_code": otp_code,
+            })
+            self.assertRedirects(r2, reverse("accounts:admin_signin"), fetch_redirect_response=False)
+
+        # 1. Two separate libraries/admins can register with the exact same email
+        _signup_library("Alpha Library", "Admin Alpha")
+        _signup_library("Beta Library", "Admin Beta")
+        libs = Library.objects.filter(institute_email=shared_email).order_by("pk")
+        self.assertEqual(libs.count(), 2)
+        lib_a, lib_b = libs[0], libs[1]
+        self.assertNotEqual(lib_a.user.username, lib_b.user.username)
+        self.assertNotEqual(lib_a.library_code, lib_b.library_code)
+
+        # Both admins can sign in using their respective Admin User IDs
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": lib_b.user.username})
+        otp_b = _extract_otp(mail.outbox[-1])
+        login_b = self.client.post(reverse("accounts:admin_signin"), {"action": "verify_otp", "otp_code": otp_b})
+        self.assertRedirects(login_b, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.client.post(reverse("accounts:signout"))
+
+        # 2. Same email can be used for members across different libraries (e.g., Lib A & Lib B)
+        member_email = "multi.lib.student@example.com"
+        m_a = Member.objects.create(
+            owner=lib_a.user, role="general", member_id="LIBA-MEM-1",
+            first_name="Riya", last_name="Das", email=member_email,
+            phone="9876501111", date_of_birth=date(2001, 2, 2), gender="F",
+        )
+        m_b = Member.objects.create(
+            owner=lib_b.user, role="general", member_id="LIBB-MEM-1",
+            first_name="Riya", last_name="Das", email=member_email,
+            phone="9876501111", date_of_birth=date(2001, 2, 2), gender="F",
+        )
+        u_a, _, _ = provision_portal_account(m_a, library=lib_a, send_email=False)
+        u_b, _, _ = provision_portal_account(m_b, library=lib_b, send_email=False)
+        self.assertIsNotNone(u_a)
+        self.assertIsNotNone(u_b)
+        self.assertNotEqual(u_a.username, u_b.username)
+
+        # Sign in by User ID works unambiguously even when email is shared across libraries
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": u_b.username})
+        otp_u = _extract_otp(mail.outbox[-1])
+        resp_u = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": otp_u})
+        self.assertRedirects(resp_u, reverse("portal:member_dashboard"), fetch_redirect_response=False)
+
+        # 3. Within the SAME library, two accounts cannot share an email
+        dup_member_form = GeneralMemberForm(
+            data={
+                "first_name": "Another", "last_name": "User",
+                "email": member_email, "phone": "9876502222",
+                "date_of_birth": "2000-01-01", "gender": "M", "status": "active",
+            },
+            user=lib_a.user,
+        )
+        self.assertFalse(dup_member_form.is_valid())
+        self.assertIn("email", dup_member_form.errors)
+
+        same_admin_email_form = GeneralMemberForm(
+            data={
+                "first_name": "AdminDup", "last_name": "User",
+                "email": shared_email, "phone": "9876503333",
+                "date_of_birth": "2000-01-01", "gender": "M", "status": "active",
+            },
+            user=lib_a.user,
+        )
+        self.assertFalse(same_admin_email_form.is_valid())
+        self.assertIn("email", same_admin_email_form.errors)
+
+        # Bulk import marks same-library member/admin email as duplicate, but accepts other-library email
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        csv_file = SimpleUploadedFile(
+            "members.csv",
+            (
+                "First Name,Last Name,Email,Phone,Date of Birth,Gender,Role\n"
+                f"Dup,Mem,{member_email},9876504444,2000-01-01,M,general\n"
+                f"Dup,Adm,{shared_email},9876505555,2000-01-01,M,general\n"
+            ).encode("utf-8"),
+            content_type="text/csv",
+        )
+        parsed = parse_member_import_rows(csv_file, lib_a.user, default_role="general")
+        self.assertTrue(all(row["status"] == "duplicate" for row in parsed))

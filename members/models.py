@@ -558,6 +558,8 @@ class Member(models.Model):
         )
 
     def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
         # Auto-generate member_id on first save if not provided
         if not self.member_id:
             self.member_id = self._generate_member_id(self.owner, self.role)

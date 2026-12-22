@@ -202,6 +202,24 @@ class MemberSerializer(serializers.ModelSerializer):
     def get_has_portal_user(self, obj) -> bool:
         return bool(obj.user_id)
 
+    def validate_email(self, value: str) -> str:
+        email = (value or "").strip().lower()
+        request = self.context.get("request")
+        owner = getattr(request, "user", None)
+        if owner is not None and owner.is_authenticated:
+            qs = Member.objects.filter(owner=owner, email__iexact=email)
+            if self.instance is not None and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError("A member with this email already exists in your library.")
+            lib_emails = {
+                (owner.email or "").strip().lower(),
+                (getattr(getattr(owner, "library", None), "institute_email", "") or "").strip().lower(),
+            }
+            if email in {e for e in lib_emails if e}:
+                raise serializers.ValidationError("This email is already used by your library administrator account.")
+        return email
+
 
 # ── Transactions & Missing Books ──────────────────────────────────────────────
 
