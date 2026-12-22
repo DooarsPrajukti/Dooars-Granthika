@@ -75,6 +75,10 @@ INSTALLED_APPS = [
     'subscriptions',
     'superuser',
     'portal',
+    'rest_framework',
+    'rest_framework_simplejwt',
+    'drf_spectacular',
+    'api',
 ]
 
 MIDDLEWARE = [
@@ -266,3 +270,44 @@ GOOGLE_OAUTH_CLIENT_ID     = env("GOOGLE_OAUTH_CLIENT_ID", "").strip()
 GOOGLE_OAUTH_CLIENT_SECRET = env("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
 GOOGLE_OAUTH_REDIRECT_URI  = env("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
 ENABLE_AUTO_DRIVE_BACKUP   = os.getenv("ENABLE_AUTO_DRIVE_BACKUP", "True").strip().lower() in ("true", "1", "yes")
+
+# ── Django REST Framework + SimpleJWT + OpenAPI (drf-spectacular) ─────────
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": (
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ),
+    "DEFAULT_PERMISSION_CLASSES": (
+        "rest_framework.permissions.IsAuthenticated",
+    ),
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_PAGINATION_CLASS": "api.pagination.StandardResultsSetPagination",
+    "PAGE_SIZE": 25,
+    "DEFAULT_THROTTLE_CLASSES": (
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "600/min",
+    },
+    "DEFAULT_RENDERER_CLASSES": (
+        ("rest_framework.renderers.JSONRenderer", "rest_framework.renderers.BrowsableAPIRenderer")
+        if DEBUG
+        else ("rest_framework.renderers.JSONRenderer",)
+    ),
+}
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": __import__("datetime").timedelta(minutes=60),
+    "REFRESH_TOKEN_LIFETIME": __import__("datetime").timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Dooars Granthika REST API",
+    "DESCRIPTION": "Multi-tenant Library Management, Portal, Finance, Clearance & Google Drive Backup API.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
