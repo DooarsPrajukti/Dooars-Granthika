@@ -789,3 +789,124 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertRedirects(resp, reverse("accounts:settings"))
         admin_user.refresh_from_db()
         self.assertFalse(admin_user.has_usable_password())
+
+    def test_library_code_cannot_be_regenerated_or_changed_once_generated(self):
+        admin_user = User.objects.create_user(username="imm_lib", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Imm Library", institute_name="Imm Inst",
+            institute_type="public_library", institute_email="imm@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        original_code = lib.library_code
+        self.assertTrue(original_code.startswith("DG-"))
+
+        # ORM save must preserve existing library_code
+        lib.library_code = "DG-ZZZZ"
+        lib.save()
+        lib.refresh_from_db()
+        self.assertEqual(lib.library_code, original_code)
+
+        self.client.force_login(admin_user)
+
+        # Setup page must not render a regenerate button, and setup POST must not alter code
+        setup_html = self.client.get(reverse("accounts:library_setup")).content.decode("utf-8")
+        self.assertNotIn("regenBtn", setup_html)
+        setup_resp = self.client.post(reverse("accounts:library_setup"), {
+            "library_code": "DG-9999",
+            "timezone": "Asia/Kolkata",
+            "max_books_per_member": "4",
+            "late_fine": "5",
+            "working_days": "Mon,Tue,Wed,Thu,Fri",
+        })
+        self.assertRedirects(setup_resp, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        lib.refresh_from_db()
+        self.assertEqual(lib.library_code, original_code)
+
+        # Regen endpoint must reject with 403 once generated
+        regen_resp = self.client.post(reverse("accounts:regen_code"), {"persist": "1"})
+        self.assertEqual(regen_resp.status_code, 403)
+        self.assertFalse(regen_resp.json()["ok"])
+        lib.refresh_from_db()
+        self.assertEqual(lib.library_code, original_code)
+
+        # Settings page must not render regenerate button or JS
+        settings_html = self.client.get(reverse("accounts:settings")).content.decode("utf-8")
+        self.assertNotIn("regen-code-btn", settings_html)
+        self.assertIn("Permanent", settings_html)
+
+    def test_decimal_loan_period_settings_and_subday_overdue(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from books.models import Book, BookCopy
+        from members.models import Member
+        from transactions.models import Transaction, compute_due_schedule
+
+        admin_user = User.objects.create_user(username="dec_lib", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Dec Library", institute_name="Dec Inst",
+            institute_type="public_library", institute_email="dec@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+        self.client.force_login(admin_user)
+
+        # Save 0.5 days via settings POST
+        resp_half = self.client.post(reverse("accounts:settings"), {
+            "form_type": "fine",
+            "max_books_per_member": "3",
+            "loan_period_days": "0.5",
+            "renewal_limit": "1",
+            "grace_period_days": "0",
+            "fine_per_day": "5",
+        })
+        self.assertRedirects(resp_half, reverse("accounts:settings"))
+        lib.rules.refresh_from_db()
+        self.assertEqual(lib.rules.borrowing_period, Decimal("0.5000"))
+        self.assertEqual(lib.rules.borrowing_period_display, "0.5")
+
+        # Save 0.0006 days via settings POST
+        resp_tiny = self.client.post(reverse("accounts:settings"), {
+            "form_type": "fine",
+            "max_books_per_member": "3",
+            "loan_period_days": "0.0006",
+            "renewal_limit": "1",
+            "grace_period_days": "0",
+            "fine_per_day": "5",
+        })
+        self.assertRedirects(resp_tiny, reverse("accounts:settings"))
+        lib.rules.refresh_from_db()
+        self.assertEqual(lib.rules.borrowing_period, Decimal("0.0006"))
+        self.assertEqual(lib.rules.borrowing_period_display, "0.0006")
+
+        settings_html = self.client.get(reverse("accounts:settings")).content.decode("utf-8")
+        self.assertIn('value="0.0006"', settings_html)
+        self.assertIn('step="any"', settings_html)
+
+        # Issue schedule & sub-day overdue detection
+        due_date, due_at = compute_due_schedule(timezone.localdate(), lib.rules.borrowing_period)
+        self.assertIsNotNone(due_at)
+        book = Book.objects.create(
+            owner=admin_user, title="Decimal Book", author="Author",
+            total_copies=1, available_copies=1,
+        )
+        copy = BookCopy.objects.create(book=book, copy_id="DEC-C1", status=BookCopy.Status.BORROWED)
+        member = Member.objects.create(
+            owner=admin_user, first_name="Test", last_name="Reader",
+            email="reader@example.com", role="general", member_id="DEC-MEM-1",
+            phone="9876500099", date_of_birth=timezone.localdate().replace(year=1995),
+            gender="M", status="active",
+        )
+        txn = Transaction.objects.create(
+            library=lib, member=member, book=book, book_copy=copy,
+            issue_date=timezone.localdate(), due_date=due_date,
+            due_at=timezone.now() - timedelta(seconds=10),
+            loan_duration_days=lib.rules.borrowing_period,
+            status=Transaction.STATUS_ISSUED,
+        )
+        self.assertTrue(txn.is_overdue)
+        self.assertEqual(txn.overdue_days, 1)
+        Transaction.sync_overdue_for_library(lib)
+        txn.refresh_from_db()
+        self.assertEqual(txn.status, Transaction.STATUS_OVERDUE)

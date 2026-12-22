@@ -74,6 +74,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import format_decimal_days
 from finance.models import Fine
 from .forms import (
     AddPenaltyForm,
@@ -82,7 +83,7 @@ from .forms import (
     MarkLostForm,
     ReturnBookForm,
 )
-from .models import MissingBook, Transaction
+from .models import MissingBook, Transaction, compute_due_schedule
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -905,7 +906,8 @@ def issue_book(request):
         messages.error(request, "Library rule settings not configured.")
         return redirect("transactions:transaction_list")
 
-    borrowing_period  = int(rules.borrowing_period or 14)
+    borrowing_period  = Decimal(str(rules.borrowing_period if rules.borrowing_period is not None else "14"))
+    borrowing_period_display = format_decimal_days(borrowing_period)
     fine_rate_per_day = rules.late_fine or Decimal("0.00")
     max_renewal_count = _get_max_renewals(library)
     max_books_per_member = _get_borrow_limit(library)
@@ -917,7 +919,12 @@ def issue_book(request):
     teacher_borrow_limit = teacher_borrow_limit or max_books_per_member
 
     today            = date.today()
-    default_due_date = today + timedelta(days=borrowing_period)
+    default_due_date, default_due_at = compute_due_schedule(today, borrowing_period)
+    default_due_display = (
+        timezone.localtime(default_due_at).strftime("%d %B %Y, %I:%M:%S %p")
+        if default_due_at
+        else default_due_date.strftime("%d %B %Y")
+    )
 
     # ── Member list annotated with active loan count ───────────────────────────
     _members_qs = (
@@ -976,7 +983,7 @@ def issue_book(request):
             book       = cd["book"]
             book_copy  = cd.get("book_copy")
             issue_date = cd["issue_date"]
-            due_date   = issue_date + timedelta(days=borrowing_period)
+            due_date, due_at = compute_due_schedule(issue_date, borrowing_period)
 
             # ── Rule: advance booking (future issue_date) requires toggle ──────
             if cd["issue_date"] > date.today() and not _advance_booking_allowed(library):
@@ -989,9 +996,9 @@ def issue_book(request):
                     "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period,
+                    "default_loan_days": borrowing_period_display,
                     "max_books_per_member": max_books_per_member,
                     "max_renewal_count": max_renewal_count,
                     "is_institute": is_institute,
@@ -1010,9 +1017,9 @@ def issue_book(request):
                     "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period,
+                    "default_loan_days": borrowing_period_display,
                     "max_books_per_member": max_books_per_member,
                     "max_renewal_count": max_renewal_count,
                     "is_institute": is_institute,
@@ -1030,9 +1037,9 @@ def issue_book(request):
                     "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period,
+                    "default_loan_days": borrowing_period_display,
                     "max_books_per_member": max_books_per_member,
                     "max_renewal_count": max_renewal_count,
                     "is_institute": is_institute,
@@ -1052,9 +1059,9 @@ def issue_book(request):
                     "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period,
+                    "default_loan_days": borrowing_period_display,
                     "max_books_per_member": max_books_per_member,
                     "max_renewal_count": max_renewal_count,
                     "is_institute": is_institute,
@@ -1074,9 +1081,9 @@ def issue_book(request):
                     "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date,
+                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                     "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period,
+                    "default_loan_days": borrowing_period_display,
                     "max_books_per_member": max_books_per_member,
                     "max_renewal_count": max_renewal_count,
                     "is_institute": is_institute,
@@ -1101,9 +1108,9 @@ def issue_book(request):
                         "form": form, "members": members, "books": books,
                     "prefill_member_id": prefill_member_id,
                     "prefill_book_copy_id": prefill_book_copy_id,
-                        "today": today.isoformat(), "default_due_date": default_due_date,
+                        "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
                         "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                        "default_loan_days": borrowing_period,
+                        "default_loan_days": borrowing_period_display,
                         "max_books_per_member": max_books_per_member,
                         "max_renewal_count": max_renewal_count,
                         "is_institute": is_institute,
@@ -1131,6 +1138,7 @@ def issue_book(request):
                     book_copy          = book_copy,
                     issue_date         = issue_date,
                     due_date           = due_date,
+                    due_at             = due_at,
                     loan_duration_days = borrowing_period,
                     fine_rate_per_day  = fine_rate_per_day,
                     status             = Transaction.STATUS_ISSUED,
@@ -1149,10 +1157,15 @@ def issue_book(request):
                         book.available_copies = max(0, book.available_copies - 1)
                         book.save(update_fields=["available_copies"])
 
+            due_str = (
+                timezone.localtime(due_at).strftime("%d %B %Y, %I:%M:%S %p")
+                if due_at
+                else due_date.strftime("%d %B %Y")
+            )
             messages.success(
                 request,
                 f'"{book.title}" issued to {member.first_name} {member.last_name}. '
-                f'Due: {due_date.strftime("%d %B %Y")}.',
+                f'Due: {due_str}.',
             )
             try:
                 from portal.services import fulfill_prebooking_on_issue
@@ -1196,9 +1209,10 @@ def issue_book(request):
         "prefill_book_copy_id": prefill_book_copy_id,
         "today":                today.isoformat(),
         "default_due_date":     default_due_date,
+        "default_due_display":  default_due_display,
         "rules":                rules,
         "fine_rate_per_day":    fine_rate_per_day,
-        "default_loan_days":    borrowing_period,
+        "default_loan_days":    borrowing_period_display,
         "max_books_per_member": max_books_per_member,
         "max_renewal_count":    max_renewal_count,
         "is_institute":         is_institute,
@@ -1271,7 +1285,11 @@ def return_book(request, pk):
 
             # ── Rule: late return → compute overdue fine (with grace period) ──
             grace_period = _get_grace_period(library)
-            overdue_days = max(0, (return_date - txn.due_date).days - grace_period)
+            raw_overdue_days = txn.compute_overdue_days(
+                reference_date=return_date,
+                reference_dt=(timezone.now() if return_date == today else None),
+            )
+            overdue_days = max(0, raw_overdue_days - grace_period)
             fine_rate    = _get_fine_rate(library, txn)
             overdue_fine = Decimal(overdue_days) * fine_rate if overdue_days > 0 else Decimal("0.00")
 
@@ -1452,7 +1470,10 @@ def return_book(request, pk):
 
     # Preview fine for the return form (grace period applied)
     grace_period_preview = _get_grace_period(library)
-    overdue_days_preview = max(0, (today - txn.due_date).days - grace_period_preview)
+    overdue_days_preview = max(
+        0,
+        txn.compute_overdue_days(reference_date=today, reference_dt=timezone.now()) - grace_period_preview,
+    )
     fine_rate_preview    = _get_fine_rate(library, txn)
     fine_preview         = Decimal(overdue_days_preview) * fine_rate_preview
 
@@ -1565,8 +1586,11 @@ def renew_book(request, pk):
     today        = date.today()
     fine_rate    = _get_fine_rate(library, txn)
     grace_period = _get_grace_period(library)
-    overdue_days = max(0, (today - txn.due_date).days - grace_period)
-    new_due_date = today + timedelta(days=txn.loan_duration_days)
+    overdue_days = max(
+        0,
+        txn.compute_overdue_days(reference_date=today, reference_dt=timezone.now()) - grace_period,
+    )
+    new_due_date, new_due_at = compute_due_schedule(today, txn.loan_duration_days)
 
     with db_transaction.atomic():
         # ── Rule 7: only apply late fine if auto_fine is enabled ──────────────
@@ -1601,10 +1625,11 @@ def renew_book(request, pk):
         # Extend the loan
         txn.renewal_count    += 1
         txn.due_date          = new_due_date
+        txn.due_at            = new_due_at
         txn.fine_rate_per_day = fine_rate        # refresh from live rule
         txn.status            = Transaction.STATUS_ISSUED   # clear overdue flag
         txn.save(update_fields=[
-            "renewal_count", "due_date", "fine_rate_per_day", "status", "updated_at",
+            "renewal_count", "due_date", "due_at", "fine_rate_per_day", "status", "updated_at",
         ])
 
     msg = (

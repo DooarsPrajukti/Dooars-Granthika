@@ -68,17 +68,14 @@
             <div class="field-group" id="fg-libcode">
               <label class="field-label">
                 Library Code
-                <span class="label-tag auto">Auto-Generated</span>
+                <span class="label-tag auto">Permanent</span>
               </label>
               <div class="input-row">
                 <div class="input-icon-wrap"><i class="fas fa-fingerprint"></i></div>
                 <input type="text" id="libraryCode" name="library_code"
                        value="{{ library.library_code }}" readonly class="input-code" />
-                <button type="button" class="btn-regen" id="regenBtn" title="Generate new code">
-                  <i class="fas fa-sync-alt"></i>
-                </button>
               </div>
-              <p class="field-hint">Used in member IDs and all records. Shared with members on registration.</p>
+              <p class="field-hint">Unique permanent code used in member IDs and all records. Cannot be regenerated.</p>
             </div>
 
             <!-- Timezone -->
@@ -411,5 +408,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/accounts/library_setup.js' %}"></script>
+<script src="{% static 'js/accounts/library_setup.js' %}?v=20261222a"></script>
 {% endblock %}

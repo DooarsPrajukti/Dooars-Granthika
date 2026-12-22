@@ -7,12 +7,15 @@ This file contains Transaction and MissingBook.
 
 from __future__ import annotations
 
-from datetime import date
+import math
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 
-from accounts.models import Library
+from accounts.models import Library, format_decimal_days
 
 import random
 from django.db import IntegrityError, transaction as db_transaction
@@ -26,6 +29,33 @@ def _generate_transaction_id(library, issue_date: date) -> str:
 
     serial = random.randint(100000, 999999)
     return f"DG{lib_prefix}TR{serial}"
+
+def compute_due_schedule(issue_date: date, loan_days) -> tuple[date, datetime | None]:
+    """
+    Compute (due_date, due_at) for whole or fractional loan durations.
+    Whole days keep due_at=None (calendar-day overdue behaviour).
+    Fractional days (e.g. 0.5 or 0.0006) set due_at so sub-day overdue detection is exact.
+    """
+    try:
+        days_dec = Decimal(str(loan_days if loan_days is not None else "14"))
+    except Exception:
+        days_dec = Decimal("14")
+    if days_dec <= Decimal("0"):
+        days_dec = Decimal("14")
+
+    if days_dec == days_dec.to_integral_value():
+        return issue_date + timedelta(days=int(days_dec)), None
+
+    now = timezone.now()
+    local_today = timezone.localtime(now).date()
+    if issue_date == local_today or issue_date == date.today():
+        base_dt = now
+    else:
+        base_dt = timezone.make_aware(datetime.combine(issue_date, time.min))
+    due_at = base_dt + timedelta(seconds=float(days_dec) * 86400.0)
+    due_date = timezone.localtime(due_at).date()
+    return due_date, due_at
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Tenant isolation helpers
@@ -127,11 +157,14 @@ class Transaction(TenantModelMixin):
     # ── Dates ─────────────────────────────────────────────────────────────
     issue_date  = models.DateField()
     due_date    = models.DateField()
+    due_at      = models.DateTimeField(null=True, blank=True)
     return_date = models.DateField(null=True, blank=True)
     lost_date   = models.DateField(null=True, blank=True)
 
     # ── Loan settings — snapshotted at issue time ──────────────────────────
-    loan_duration_days = models.PositiveIntegerField(default=14)
+    loan_duration_days = models.DecimalField(
+        max_digits=8, decimal_places=4, default=Decimal("14.0000"),
+    )
     fine_rate_per_day  = models.DecimalField(
         max_digits=8, decimal_places=2, default=Decimal("2.00"),
         help_text="Copied from LibraryRuleSettings.late_fine at issue time.",
@@ -206,10 +239,30 @@ class Transaction(TenantModelMixin):
     # ── Fine computation ──────────────────────────────────────────────────
 
     @property
+    def loan_duration_display(self) -> str:
+        return format_decimal_days(self.loan_duration_days)
+
+    @property
     def is_overdue(self) -> bool:
         if self.status in (self.STATUS_RETURNED, self.STATUS_LOST, self.STATUS_OVERDUE_SETTLED):
             return False
+        if self.due_at is not None:
+            return timezone.now() > self.due_at
         return date.today() > self.due_date
+
+    def compute_overdue_days(self, reference_date: date | None = None, reference_dt: datetime | None = None) -> int:
+        if self.due_at is not None:
+            if reference_date is not None and reference_date > self.due_date:
+                return max(0, (reference_date - self.due_date).days)
+            if reference_dt is not None:
+                delta_sec = (reference_dt - self.due_at).total_seconds()
+                if delta_sec <= 0:
+                    return 0
+                return max(1, math.ceil(delta_sec / 86400.0))
+            if reference_date is not None:
+                return max(0, (reference_date - self.due_date).days)
+        ref_d = reference_date or date.today()
+        return max(0, (ref_d - self.due_date).days)
 
     @property
     def overdue_days(self) -> int:
@@ -217,6 +270,8 @@ class Transaction(TenantModelMixin):
             return max(0, (self.return_date - self.due_date).days)
         if not self.is_overdue:
             return 0
+        if self.due_at is not None:
+            return self.compute_overdue_days(reference_dt=timezone.now())
         return max(0, (date.today() - self.due_date).days)
 
     def _live_fine_rate(self) -> Decimal:
@@ -257,10 +312,13 @@ class Transaction(TenantModelMixin):
         and refresh fine_rate_per_day from the live rule.
         """
         today = date.today()
+        now = timezone.now()
 
         cls.objects.for_library(library).filter(
             status=cls.STATUS_ISSUED,
-            due_date__lt=today,
+        ).filter(
+            Q(due_at__isnull=False, due_at__lt=now)
+            | Q(due_at__isnull=True, due_date__lt=today)
         ).update(status=cls.STATUS_OVERDUE)
 
         try:

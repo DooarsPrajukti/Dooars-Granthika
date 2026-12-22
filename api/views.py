@@ -51,7 +51,7 @@ from portal.models import BookAcquisitionRequest, ClearanceRequest
 from portal.services import create_portal_notification, fulfill_prebooking_on_issue, notify_next_prebooking_for_book, sync_member_portal_status
 from subscriptions.features import check_library_quota, get_active_plan, portal_capabilities_for_library
 from subscriptions.models import Plan, Subscription
-from transactions.models import MissingBook, Transaction
+from transactions.models import MissingBook, Transaction, compute_due_schedule
 
 from .permissions import IsLibraryAdmin, IsLibraryAdminOrPortalMember
 from .serializers import (
@@ -610,8 +610,9 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail": f"Copy {copy.copy_id} is currently {copy.status}."}, status=status.HTTP_400_BAD_REQUEST)
 
         rules = getattr(lib, "rules", None)
-        loan_days = int(getattr(rules, "borrowing_period", 14) or 14)
+        loan_days = Decimal(str(getattr(rules, "borrowing_period", None) or "14"))
         fine_rate = Decimal(getattr(rules, "late_fine", Decimal("2.00")) or Decimal("2.00"))
+        due_date, due_at = compute_due_schedule(date.today(), loan_days)
 
         with db_tx.atomic():
             locked = BookCopy.objects.select_for_update().get(pk=copy.pk)
@@ -623,7 +624,8 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
                 book=locked.book,
                 book_copy=locked,
                 issue_date=date.today(),
-                due_date=date.today() + timedelta(days=loan_days),
+                due_date=due_date,
+                due_at=due_at,
                 loan_duration_days=loan_days,
                 fine_rate_per_day=fine_rate,
                 status=Transaction.STATUS_ISSUED,
@@ -648,7 +650,7 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
 
         rules = getattr(lib, "rules", None)
         grace = int(getattr(rules, "grace_period", 0) or 0)
-        overdue_days = max(0, (rdate - txn.due_date).days - grace)
+        overdue_days = max(0, txn.compute_overdue_days(reference_date=rdate, reference_dt=timezone.now()) - grace)
         overdue_fine = Decimal(overdue_days) * txn._live_fine_rate() if overdue_days > 0 else Decimal("0.00")
 
         with db_tx.atomic():
@@ -697,10 +699,13 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         if Fine.objects.for_library(lib).filter(transaction=txn, status=Fine.STATUS_UNPAID).exists():
             return Response({"detail": "Clear unpaid fines on this loan before renewing."}, status=status.HTTP_400_BAD_REQUEST)
 
-        extra_days = int(getattr(rules, "borrowing_period", 14) or 14)
-        txn.due_date = max(txn.due_date, date.today()) + timedelta(days=extra_days)
+        extra_days = Decimal(str(getattr(rules, "borrowing_period", None) or "14"))
+        base_d = max(txn.due_date, date.today())
+        new_due_date, new_due_at = compute_due_schedule(base_d, extra_days)
+        txn.due_date = new_due_date
+        txn.due_at = new_due_at
         txn.renewal_count += 1
-        txn.save(update_fields=["due_date", "renewal_count", "updated_at"])
+        txn.save(update_fields=["due_date", "due_at", "renewal_count", "updated_at"])
         return Response(TransactionSerializer(txn).data)
 
     @action(detail=False, methods=["get"], url_path="scan-lookup")

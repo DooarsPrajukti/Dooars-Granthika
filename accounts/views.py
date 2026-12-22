@@ -2,6 +2,7 @@ import base64
 import json
 import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth import (
@@ -803,7 +804,6 @@ def library_setup_view(request):
         errors = {}
         p = request.POST
 
-        library_code         = p.get("library_code",          "").strip().upper()
         timezone_val         = p.get("timezone",              "").strip()
         student_borrow_limit = p.get("student_borrow_limit",  "").strip()
         teacher_borrow_limit = p.get("teacher_borrow_limit",  "").strip()
@@ -846,14 +846,7 @@ def library_setup_view(request):
         if not days_list:
             errors["working_days"] = "Select at least one working day."
 
-        # ── Validate library code (if user regenerated it) ────────
-        if library_code and library_code != library.library_code:
-            import re as _re
-            if _re.match(r"^DG-[A-Z0-9]{4}$", library_code):
-                if Library.objects.exclude(pk=library.pk).filter(library_code=library_code).exists():
-                    errors["library_code"] = "This code is already in use. Click 'New' to generate another."
-            else:
-                errors["library_code"] = "Invalid code format."
+        # ── Library code is permanent once generated ───────────────
 
         # ── Return errors ─────────────────────────────────────────
         if errors:
@@ -866,9 +859,6 @@ def library_setup_view(request):
         # ── Save everything to LibraryRuleSettings ────────────────
         try:
             with transaction.atomic():
-
-                if library_code and library_code != library.library_code:
-                    library.library_code = library_code
 
                 # Core rule fields
                 rules.student_borrow_limit  = sbl_val
@@ -934,12 +924,22 @@ def library_setup_view(request):
     return render(request, "accounts/library_setup.html", _setup_ctx(library, rules))
 
 
-# ── AJAX: regenerate library code ────────────────────────────
+# ── AJAX: regenerate library code (blocked once generated) ───
 @login_required
 @require_POST
 def regenerate_library_code(request):
     import random, string
-    library  = _get_library_or_404(request)
+    library = _get_library_or_404(request)
+    if library.library_code:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "Library code is permanent and cannot be regenerated once generated.",
+                "code": library.library_code,
+                "library_code": library.library_code,
+            },
+            status=403,
+        )
     chars    = string.ascii_uppercase.replace("I", "").replace("O", "") + "23456789"
     attempts = 0
     while True:
@@ -949,9 +949,8 @@ def regenerate_library_code(request):
         attempts += 1
         if attempts > 50:
             return JsonResponse({"ok": False, "error": "Could not generate code."}, status=500)
-    if request.POST.get("persist") == "1":
-        library.library_code = code
-        library.save(update_fields=["library_code", "updated_at"])
+    library.library_code = code
+    library.save(update_fields=["library_code", "updated_at"])
     return JsonResponse({"ok": True, "code": code, "library_code": code})
 
 
@@ -1332,7 +1331,15 @@ def settings_view(request):
         # ── Fine & Loans ──────────────────────────────────────────
         elif section == "fine":
             rules.max_books_per_member     = max(1, _int(request.POST.get("max_books_per_member"),  rules.max_books_per_member))
-            rules.borrowing_period         = max(1, min(365, _int(request.POST.get("loan_period_days"), rules.borrowing_period)))
+            raw_loan_days = (request.POST.get("loan_period_days") or "").strip()
+            try:
+                parsed_days = Decimal(raw_loan_days)
+                rules.borrowing_period = max(
+                    Decimal("0.0001"),
+                    min(Decimal("365.0000"), parsed_days.quantize(Decimal("0.0001"))),
+                )
+            except (InvalidOperation, ValueError):
+                pass
             rules.max_renewal_count        = max(0, _int(request.POST.get("renewal_limit"),         rules.max_renewal_count))
             rules.grace_period             = max(0, _int(request.POST.get("grace_period_days"),     rules.grace_period))
             rules.late_fine                = max(0, _dec(request.POST.get("fine_per_day"),          rules.late_fine))
@@ -1428,7 +1435,7 @@ def settings_view(request):
 
     loan_settings = _Proxy({
         "max_books_per_member":  rules.max_books_per_member,
-        "loan_period_days":      rules.borrowing_period,
+        "loan_period_days":      rules.borrowing_period_display,
         "renewal_limit":         rules.max_renewal_count,
         "grace_period_days":     rules.grace_period,
         "fine_per_day":          rules.late_fine,

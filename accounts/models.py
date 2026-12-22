@@ -1,9 +1,21 @@
+from decimal import Decimal
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.utils.crypto import get_random_string
 from django.utils import timezone
 from datetime import timedelta
+
+
+# ── Numeric formatting helper ──────────────────────────────────────────────
+def format_decimal_days(val) -> str:
+    """Format Decimal/number day durations cleanly (e.g. 14.0000 -> '14', 0.0006 -> '0.0006')."""
+    if val is None:
+        return "14"
+    d = Decimal(str(val))
+    if d == d.to_integral_value():
+        return str(int(d))
+    return format(d, "f").rstrip("0").rstrip(".")
 
 
 # ==========================================================
@@ -177,6 +189,14 @@ class Library(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):
+        if self.pk:
+            existing_code = (
+                Library.objects.filter(pk=self.pk)
+                .values_list("library_code", flat=True)
+                .first()
+            )
+            if existing_code:
+                self.library_code = existing_code
         if not self.library_code:
             while True:
                 random_part = get_random_string(4).upper()
@@ -211,10 +231,12 @@ class LibraryRuleSettings(models.Model):
         validators=[MinValueValidator(0)]
     )
 
-    # Kept for backward compatibility with the Settings page loan section
-    borrowing_period = models.PositiveIntegerField(
-        default=14,
-        validators=[MinValueValidator(1), MaxValueValidator(365)]
+    # Supports both integer and fractional days (e.g. 14, 0.5, 0.0006)
+    borrowing_period = models.DecimalField(
+        max_digits=8,
+        decimal_places=4,
+        default=Decimal("14.0000"),
+        validators=[MinValueValidator(Decimal("0.0001")), MaxValueValidator(Decimal("365.0000"))],
     )
 
     # ── Per-role borrow limits — captured during first-time setup ──
@@ -275,6 +297,10 @@ class LibraryRuleSettings(models.Model):
     def working_days_list(self):
         """Return working days as a Python list, e.g. ['Mon', 'Tue', ...]"""
         return [d.strip() for d in self.working_days.split(",") if d.strip()]
+
+    @property
+    def borrowing_period_display(self) -> str:
+        return format_decimal_days(self.borrowing_period)
 
     @property
     def late_fine_display(self):

@@ -219,7 +219,7 @@ class TransactionSerializer(serializers.ModelSerializer):
         fields = [
             "id", "transaction_id", "member", "member_id_code", "member_name",
             "book", "book_title", "book_author", "book_copy", "copy_id",
-            "issue_date", "due_date", "return_date", "lost_date",
+            "issue_date", "due_date", "due_at", "return_date", "lost_date",
             "loan_duration_days", "fine_rate_per_day", "status", "return_condition",
             "renewal_count", "damage_charge", "fine_amount", "fine_paid", "fine_paid_date",
             "overdue_days", "issued_by", "returned_to", "notes", "return_notes",

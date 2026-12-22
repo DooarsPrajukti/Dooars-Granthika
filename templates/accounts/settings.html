@@ -159,17 +159,14 @@
       <!-- Library Code -->
       <div class="panel-section">
         <h2 class="section-heading">Library Code</h2>
-        <p class="section-desc">Your unique library identifier used across the platform.</p>
+        <p class="section-desc">Your unique permanent library identifier used across the platform. Once generated, it cannot be changed or regenerated.</p>
 
         <div style="display:flex;align-items:center;gap:14px;background:var(--bg-main);border:1.5px solid var(--border-light);border-radius:10px;padding:14px 18px">
           <code style="font-size:20px;font-weight:700;color:var(--ink-accent);letter-spacing:.08em" id="library-code-display">{{ library.library_code }}</code>
           <div style="flex:1"></div>
-          <a href="{% url 'accounts:regen_code' %}"
-             class="btn btn-secondary"
-             style="padding:8px 16px;font-size:13px"
-             id="regen-code-btn">
-            <i class="fas fa-sync-alt"></i> Regenerate
-          </a>
+          <span style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;">
+            <i class="fas fa-lock"></i> Permanent
+          </span>
         </div>
       </div>
 
@@ -507,8 +504,9 @@
           <div class="field-group">
             <label class="field-label" for="loan_period_days">Default Loan Period (days)</label>
             <input class="field-input" type="number" id="loan_period_days"
-                   name="loan_period_days" min="1" max="365"
+                   name="loan_period_days" min="0.0001" max="365" step="any"
                    value="{{ loan_settings.loan_period_days }}" />
+            <span class="field-hint">Supports whole or decimal days (e.g. 14, 0.5, or 0.0006).</span>
           </div>
           <div class="field-group">
             <label class="field-label" for="renewal_limit">Max Renewals Allowed</label>
@@ -1198,39 +1196,4 @@
 {% block extra_js %}
 <script src="{% static 'js/accounts/location_cascade.js' %}?v=20261221b"></script>
 <script src="{% static 'js/accounts/settings.js' %}?v=20261221b"></script>
-<script>
-// Regenerate library code via POST + CSRF so it persists cleanly
-(function () {
-  const btn = document.getElementById('regen-code-btn');
-  if (!btn) return;
-  btn.addEventListener('click', async (e) => {
-    e.preventDefault();
-    const csrfInput = document.querySelector('#settings-form [name="csrfmiddlewaretoken"]');
-    const csrfToken = csrfInput ? csrfInput.value : '';
-    const body = new URLSearchParams({ persist: '1' });
-    btn.style.pointerEvents = 'none';
-    try {
-      const res = await fetch(btn.href, {
-        method: 'POST',
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CSRFToken': csrfToken,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body,
-      });
-      const data = await res.json();
-      if (data.ok && (data.code || data.library_code)) {
-        document.getElementById('library-code-display').textContent = data.code || data.library_code;
-      } else {
-        alert(data.error || 'Could not regenerate library code.');
-      }
-    } catch (_) {
-      alert('Network error while regenerating library code.');
-    } finally {
-      btn.style.pointerEvents = '';
-    }
-  });
-})();
-</script>
 {% endblock %}

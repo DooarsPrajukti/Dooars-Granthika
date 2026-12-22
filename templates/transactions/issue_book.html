@@ -403,7 +403,7 @@
               </div>
               <div>
                 <span class="due-date-preview__label">Due Date</span>
-                <strong class="due-date-preview__date">{{ default_due_date|date:"d F Y" }}</strong>
+                <strong class="due-date-preview__date">{% if default_due_display %}{{ default_due_display }}{% else %}{{ default_due_date|date:"d F Y" }}{% endif %}</strong>
               </div>
             </div>
 

@@ -123,7 +123,7 @@
       <div class="card-body">
         <div style="display:flex; flex-direction:column; gap:10px; font-size:13.5px;">
           <div style="display:flex; justify-content:space-between;"><span class="text-muted">Late Fine</span><span class="text-mono">{{ library.rules.late_fine_display }}</span></div>
-          <div style="display:flex; justify-content:space-between;"><span class="text-muted">Borrowing Period</span><span class="text-mono">{{ library.rules.borrowing_period }} days</span></div>
+          <div style="display:flex; justify-content:space-between;"><span class="text-muted">Borrowing Period</span><span class="text-mono">{{ library.rules.borrowing_period_display }} days</span></div>
           <div style="display:flex; justify-content:space-between;"><span class="text-muted">Max Books / Member</span><span class="text-mono">{{ library.rules.max_books_per_member }}</span></div>
           <div style="display:flex; justify-content:space-between;"><span class="text-muted">Max Renewals</span><span class="text-mono">{{ library.rules.max_renewal_count }}</span></div>
           <div style="display:flex; justify-content:space-between;"><span class="text-muted">Auto Fine</span><span>{% if library.rules.auto_fine %}<span class="badge badge-success">On</span>{% else %}<span class="badge badge-neutral">Off</span>{% endif %}</span></div>

@@ -186,13 +186,24 @@
       .then(r => r.ok ? r.json() : r.text().then(t => { throw new Error(`Server ${r.status}: ${t.slice(0,120)}`); }))
       .then(data => {
         if (data.found) {
-          bookValid = true;
+          const isCopyAvailable = !data.copy_status || data.copy_status === 'available';
+          bookValid = isCopyAvailable;
           // Populate hidden form fields with book PK and copy PK so Django validates correctly
           const hiddenBook = document.getElementById('id_book');
           if (hiddenBook) hiddenBook.value = data.pk;
           const hiddenCopy = document.getElementById('id_book_copy');
           if (hiddenCopy) hiddenCopy.value = data.copy_pk || '';
-          setFieldState(bookRow, bookStatus, bookError, 'ok');
+          if (isCopyAvailable) {
+            setFieldState(bookRow, bookStatus, bookError, 'ok');
+          } else {
+            setFieldState(
+              bookRow,
+              bookStatus,
+              bookError,
+              'error',
+              `Copy "${data.book_id}" is currently ${data.copy_status} (not available to issue yet).`
+            );
+          }
           showBookPreview(data);
           syncSidebarBook(data);
         } else {
@@ -264,8 +275,12 @@
     else if (cae) cae.classList.add('is-hidden');
     const rules = window.LIBRARY_RULES || {}, banner = $('sidebarDueBanner'), de2 = $('sidebarDueDate'), dure = $('sidebarDuration');
     if (banner && de2 && rules.defaultLoanDays) {
-      const due = new Date(); due.setDate(due.getDate() + rules.defaultLoanDays);
-      de2.textContent = due.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+      const daysVal = Number(rules.defaultLoanDays);
+      const due = new Date(Date.now() + daysVal * 86400000);
+      const isFractional = !Number.isInteger(daysVal);
+      de2.textContent = isFractional
+        ? due.toLocaleString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : due.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
       if (dure) dure.textContent = rules.defaultLoanDays + ' days';
       banner.classList.remove('is-hidden');
     }
@@ -479,7 +494,7 @@
 
       buildItems(items, q) {
         return items.map(m => {
-          const initial  = (m.name || '?')[0].toUpperCase();
+          const initial  = esc((m.name || '?')[0].toUpperCase());
           const due      = parseFloat(m.total_due || '0');
           const isActive = m.status === 'active';
 
@@ -488,7 +503,7 @@
           let badgeLabel = 'Active';
           if (!isActive) {
             badgeCls   = 'suggest-item__badge suggest-item__badge--full';
-            badgeLabel = m.status || 'Inactive';
+            badgeLabel = esc(m.status || 'Inactive');
           } else if (due > 0) {
             badgeCls   = 'suggest-item__badge suggest-item__badge--warn';
             badgeLabel = '₹' + due.toFixed(0) + ' due';
@@ -586,6 +601,16 @@
         bInput.focus();
       },
     });
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const preMember = urlParams.get('member_id');
+    if (preMember && !mInput.value.trim() && typeof window.triggerMemberLookup === 'function') {
+      window.triggerMemberLookup(preMember);
+    }
+    const preBook = urlParams.get('book_id') || urlParams.get('book_copy_id') || urlParams.get('copy_id');
+    if (preBook && !bInput.value.trim() && typeof window.triggerBookLookup === 'function') {
+      window.triggerBookLookup(preBook);
+    }
   }
 
   // Run immediately if DOM is ready (script loaded at bottom of body),

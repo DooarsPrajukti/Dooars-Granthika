@@ -1,7 +1,7 @@
 /**
  * library_setup.js
  * Handles: live preview sync, day toggles, form validation,
- *          AJAX code regen, AJAX submit, success modal.
+ *          AJAX submit, success modal.
  *
  * Borrow-limit fields are shown/hidden based on institute_type:
  *   "Institution"  → Student Borrow Limit + Teacher/Faculty Limit
@@ -18,19 +18,19 @@ document.addEventListener("DOMContentLoaded", function () {
   const successModal = document.getElementById("successModal");
   const modalCode    = document.getElementById("modalCode");
   const modalGoDash  = document.getElementById("modalGoDash");
-  const regenBtn     = document.getElementById("regenBtn");
   const codeInput    = document.getElementById("libraryCode");
 
-  // Institute type from server
-  const instituteType = (document.getElementById("instituteType")?.value || "").trim();
-  const isInstitution = instituteType === "Institution";
+  // Institute type from server (supports all academic library types)
+  const instEl = document.getElementById("instituteType");
+  const instituteType = (instEl?.value || "").trim();
+  const isInstitution = instEl?.dataset?.isAcademic === "true" || instituteType === "Institution";
 
   // ── CSRF ─────────────────────────────────────────────────────
   function getCookie(name) {
     const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
     return m ? decodeURIComponent(m[1]) : null;
   }
-  const csrfToken = getCookie("csrftoken");
+  const csrfToken = form?.querySelector('[name="csrfmiddlewaretoken"]')?.value || getCookie("csrftoken");
 
   // ── Show / hide borrow-limit fields by institute type ────────
   function applyInstituteType() {
@@ -81,42 +81,6 @@ document.addEventListener("DOMContentLoaded", function () {
   function syncWorkingDays() {
     const sel = [...document.querySelectorAll(".day-btn.selected")].map(b => b.dataset.day);
     workingDaysInput.value = sel.join(",");
-  }
-
-  // ── AJAX: Regen library code ─────────────────────────────────
-  if (regenBtn && codeInput) {
-    regenBtn.addEventListener("click", async () => {
-      regenBtn.disabled = true;
-      regenBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-      try {
-        const res  = await fetch("/authentication/library_setup/regen_code/", {
-          method: "POST",
-          headers: { "X-CSRFToken": csrfToken, "X-Requested-With": "XMLHttpRequest" },
-        });
-        const data = await res.json();
-        if (data.ok) {
-          codeInput.value           = data.code;
-          updatePreview();
-          regenBtn.innerHTML        = '<i class="fas fa-check"></i>';
-          regenBtn.style.background = "var(--success)";
-          regenBtn.style.color      = "#fff";
-          setTimeout(() => {
-            regenBtn.innerHTML        = '<i class="fas fa-sync-alt"></i>';
-            regenBtn.style.background = "";
-            regenBtn.style.color      = "";
-            regenBtn.disabled         = false;
-          }, 1200);
-        } else {
-          showToast("Could not generate a new code. Try again.", "error");
-          regenBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
-          regenBtn.disabled  = false;
-        }
-      } catch {
-        showToast("Network error. Try again.", "error");
-        regenBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
-        regenBtn.disabled  = false;
-      }
-    });
   }
 
   // ── Live Preview ─────────────────────────────────────────────

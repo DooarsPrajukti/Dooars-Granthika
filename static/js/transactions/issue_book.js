@@ -275,8 +275,12 @@
     else if (cae) cae.classList.add('is-hidden');
     const rules = window.LIBRARY_RULES || {}, banner = $('sidebarDueBanner'), de2 = $('sidebarDueDate'), dure = $('sidebarDuration');
     if (banner && de2 && rules.defaultLoanDays) {
-      const due = new Date(); due.setDate(due.getDate() + rules.defaultLoanDays);
-      de2.textContent = due.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+      const daysVal = Number(rules.defaultLoanDays);
+      const due = new Date(Date.now() + daysVal * 86400000);
+      const isFractional = !Number.isInteger(daysVal);
+      de2.textContent = isFractional
+        ? due.toLocaleString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : due.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
       if (dure) dure.textContent = rules.defaultLoanDays + ' days';
       banner.classList.remove('is-hidden');
     }
