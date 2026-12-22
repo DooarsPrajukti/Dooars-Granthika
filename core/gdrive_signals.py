@@ -20,13 +20,23 @@ def _schedule_for_user(user) -> None:
     db_tx.on_commit(lambda u=user: trigger_auto_drive_backup(u))
 
 
+def _invalidate_dashboard_cache(library) -> None:
+    if not library or not getattr(library, "pk", None):
+        return
+    from django.core.cache import cache
+    cache.delete(f"api_dash_summary:{library.pk}")
+
+
 def _on_member_saved(sender, instance, **kwargs):
-    _schedule_for_user(getattr(instance, "owner", None))
+    owner = getattr(instance, "owner", None)
+    _invalidate_dashboard_cache(getattr(owner, "library", None))
+    _schedule_for_user(owner)
     _schedule_for_user(getattr(instance, "user", None))
 
 
 def _on_transaction_saved(sender, instance, **kwargs):
     lib = getattr(instance, "library", None)
+    _invalidate_dashboard_cache(lib)
     _schedule_for_user(getattr(lib, "user", None))
     member = getattr(instance, "member", None)
     _schedule_for_user(getattr(member, "user", None))
@@ -34,6 +44,7 @@ def _on_transaction_saved(sender, instance, **kwargs):
 
 def _on_payment_saved(sender, instance, **kwargs):
     lib = getattr(instance, "library", None)
+    _invalidate_dashboard_cache(lib)
     _schedule_for_user(getattr(lib, "user", None))
     try:
         member = instance.fine.transaction.member
@@ -44,7 +55,13 @@ def _on_payment_saved(sender, instance, **kwargs):
 
 def _on_expense_or_purchase_saved(sender, instance, **kwargs):
     lib = getattr(instance, "library", None)
+    _invalidate_dashboard_cache(lib)
     _schedule_for_user(getattr(lib, "user", None))
+
+
+def _on_book_saved(sender, instance, **kwargs):
+    owner = getattr(instance, "owner", None)
+    _invalidate_dashboard_cache(getattr(owner, "library", None))
 
 
 def connect_gdrive_backup_signals() -> None:
@@ -56,6 +73,7 @@ def connect_gdrive_backup_signals() -> None:
         ("finance.Payment", _on_payment_saved),
         ("finance.Expense", _on_expense_or_purchase_saved),
         ("finance.BookPurchase", _on_expense_or_purchase_saved),
+        ("books.Book", _on_book_saved),
     ):
         try:
             model = apps.get_model(label)

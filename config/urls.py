@@ -16,4 +16,5 @@ urlpatterns = [
     path('superuser/', include('superuser.urls', namespace='superuser')),
     path('staff/login/', superuser_views.staff_login, name='company_staff_login'),
     path('portal/', include('portal.urls', namespace='portal')),
+    path('api/v1/', include('api.urls', namespace='api')),
 ]
