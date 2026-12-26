@@ -172,8 +172,8 @@ def _resolve_card_palette(library=None) -> dict:
     return palette
 
 
-def _safe_png_bytes(raw, target_px: int = 900) -> bytes | None:
-    """Validate and convert image bytes into a clean high-resolution PNG (for 300 DPI print)."""
+def _safe_png_bytes(raw, target_px: int = 500) -> bytes | None:
+    """Validate and optimize image bytes at 300 DPI for crisp print and compact email size."""
     if not raw:
         return None
     from PIL import Image as PILImage
@@ -181,11 +181,19 @@ def _safe_png_bytes(raw, target_px: int = 900) -> bytes | None:
     try:
         with PILImage.open(io.BytesIO(bytes(raw))) as im:
             im.load()
-            im.thumbnail((target_px, target_px))
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGBA")
+            im.thumbnail((target_px, target_px), PILImage.Resampling.LANCZOS)
             out = io.BytesIO()
-            im.save(out, format="PNG", dpi=(300, 300))
+            has_alpha = (
+                im.mode in ("RGBA", "LA")
+                or (im.mode == "P" and "transparency" in im.info)
+            )
+            if has_alpha:
+                im = im.convert("RGBA")
+                im.save(out, format="PNG", optimize=True, dpi=(300, 300))
+            else:
+                if im.mode != "RGB":
+                    im = im.convert("RGB")
+                im.save(out, format="JPEG", quality=88, optimize=True, dpi=(300, 300))
             return out.getvalue()
     except Exception:
         return None
@@ -193,7 +201,7 @@ def _safe_png_bytes(raw, target_px: int = 900) -> bytes | None:
 
 def _safe_circular_png_bytes(
     raw,
-    target_px: int = 720,
+    target_px: int = 420,
     *,
     ring_rgb: tuple[int, int, int] = (201, 162, 39),
     fill_rgb: tuple[int, int, int] = (255, 255, 255),
@@ -274,7 +282,7 @@ def _safe_circular_png_bytes(
 
     final_im = out_im.resize((target_px, target_px), PILImage.Resampling.LANCZOS)
     buf = io.BytesIO()
-    final_im.save(buf, format="PNG", dpi=(300, 300))
+    final_im.save(buf, format="PNG", optimize=True, dpi=(300, 300))
     return buf.getvalue()
 
 

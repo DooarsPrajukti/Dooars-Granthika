@@ -469,7 +469,29 @@ def _send_email_task(subject, plain_message, html_message, recipient, attachment
         if attachments:
             for att_name, att_bytes, att_mime in attachments:
                 email.attach(att_name, att_bytes, att_mime)
-        sent_count = email.send(fail_silently=False)
+        import smtplib
+        import time
+
+        last_exc = None
+        sent_count = 0
+        for attempt in range(2):
+            try:
+                sent_count = email.send(fail_silently=False)
+                break
+            except (smtplib.SMTPServerDisconnected, TimeoutError, OSError) as net_exc:
+                last_exc = net_exc
+                if attempt == 0:
+                    logger.warning(
+                        "Transient SMTP error sending to %s (%s); retrying with fresh connection...",
+                        recipient,
+                        net_exc,
+                    )
+                    email.connection = None
+                    time.sleep(1.0)
+                    continue
+                raise
+        if last_exc and not sent_count:
+            raise last_exc
         if not sent_count:
             logger.error("Email backend returned 0 messages sent to %s", recipient)
             return False

@@ -1,0 +1,27 @@
+{% if state %}
+  {% if state.status_code == 'disabled_by_company' %}
+    <span class="dg-feat-badge dg-feat-badge--disabled" title="{{ state.reason|default:'Disabled by company administrator' }}">
+      <i class="fas fa-ban" aria-hidden="true"></i> Disabled by Company
+    </span>
+  {% elif state.status_code == 'locked_by_company' %}
+    <span class="dg-feat-badge dg-feat-badge--locked" title="{{ state.reason|default:'Locked by company administrator' }}">
+      <i class="fas fa-lock" aria-hidden="true"></i> Locked by Company
+    </span>
+  {% elif state.status_code == 'not_in_plan' %}
+    <a href="{% url 'subscriptions:plans' %}" class="dg-feat-badge dg-feat-badge--upgrade">
+      <i class="fas fa-crown" aria-hidden="true"></i> Not Included in Current Plan &middot; Upgrade Required
+    </a>
+  {% elif state.status_code == 'upgrade_required' %}
+    <a href="{% url 'subscriptions:plans' %}" class="dg-feat-badge dg-feat-badge--upgrade">
+      <i class="fas fa-crown" aria-hidden="true"></i> Upgrade Required
+    </a>
+  {% elif state.status_code == 'enabled_by_company' %}
+    <span class="dg-feat-badge dg-feat-badge--company" title="{{ state.reason|default:'Custom access granted by company' }}">
+      <i class="fas fa-shield-alt" aria-hidden="true"></i> Enabled by Company
+    </span>
+  {% elif state.status_code == 'available' %}
+    <span class="dg-feat-badge dg-feat-badge--available">
+      <i class="fas fa-check-circle" aria-hidden="true"></i> Available
+    </span>
+  {% endif %}
+{% endif %}

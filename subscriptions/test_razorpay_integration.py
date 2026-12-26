@@ -535,10 +535,13 @@ class RazorpayTestModeIntegrationTests(TestCase):
         _, _, fine_b = self._create_member_and_fine(self.library_b, self.admin_b, "b", Decimal("50.00"))
         mock_client_cls.return_value = _make_fake_client(order_id="order_fine_a", payment_id="pay_fine_a", amount_paise=7500)
 
-        # Finance process_payment renders Test Mode online payment button
+        # Finance process_payment renders unified Cash / Razorpay options and Test Mode checkout
         pp_resp = self.client.get(reverse("finance:process_payment") + f"?fine_id={fine_a.fine_id}")
         self.assertEqual(pp_resp.status_code, 200)
-        self.assertIn("Pay Online with Razorpay (Test Mode)", pp_resp.content.decode("utf-8"))
+        self.assertEqual(pp_resp.headers.get("Cross-Origin-Opener-Policy"), "same-origin-allow-popups")
+        pp_body = pp_resp.content.decode("utf-8")
+        self.assertIn("Razorpay (UPI / Card / NetBanking)", pp_body)
+        self.assertIn('id="pp-submit-btn"', pp_body)
 
         # Admin A creates fine order & verifies
         order_resp = self.client.post(reverse("finance:create_online_order"), {"fine_id": fine_a.fine_id})
@@ -618,3 +621,120 @@ class RazorpayTestModeIntegrationTests(TestCase):
         self.assertEqual(ok_resp.status_code, 302)
         reg.refresh_from_db()
         self.assertEqual(reg.payment_status, MemberRegistrationRequest.PAY_PAID)
+
+    @patch("razorpay.Client")
+    def test_changing_test_key_id_invalidates_stale_pending_order(self, mock_client_cls):
+        mock_client_cls.return_value = _make_fake_client(
+            order_id="order_key_1", payment_id="pay_k1", amount_paise=99900
+        )
+        first = self.client.post(
+            reverse("subscriptions:checkout", kwargs={"plan_slug": self.pro_plan.slug}),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["order_id"], "order_key_1")
+
+        # Switching to another test key must create a new order instead of reusing order_key_1
+        mock_client_cls.return_value = _make_fake_client(
+            order_id="order_key_2", payment_id="pay_k2", amount_paise=99900
+        )
+        with override_settings(RAZORPAY_KEY_ID="rzp_test_AnotherKey999", RAZORPAY_KEY_SECRET="other_secret"):
+            second = self.client.post(
+                reverse("subscriptions:checkout", kwargs={"plan_slug": self.pro_plan.slug}),
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["order_id"], "order_key_2")
+        self.assertEqual(second.json()["key_id"], "rzp_test_AnotherKey999")
+
+    @patch("razorpay.Client")
+    def test_cash_and_razorpay_only_across_library_finance_and_company_invoices(self, mock_client_cls):
+        from finance.models import BookPurchase, Expense
+        from superuser.models import Invoice
+
+        # 1. Library Finance: process_payment shows ONLY Cash + Razorpay (no UPI/Card offline choices) and ONE button
+        _, _, fine_only = self._create_member_and_fine(self.library_a, self.admin_a, "u", Decimal("40.00"))
+        pp_html = self.client.get(reverse("finance:process_payment") + f"?fine_id={fine_only.fine_id}").content.decode("utf-8")
+        self.assertNotIn('value="upi"', pp_html)
+        self.assertNotIn('value="card"', pp_html)
+        self.assertNotIn('id="adminRazorpayPayBtn"', pp_html)
+        self.assertIn('data-method="cash"', pp_html)
+        self.assertIn('data-method="razorpay"', pp_html)
+        self.assertIn('id="pp-submit-btn"', pp_html)
+
+        # Reject standalone 'upi' on cash_payment
+        bad_cash = self.client.post(reverse("finance:cash_payment"), {"fine_id": "1", "method": "upi"})
+        self.assertEqual(bad_cash.status_code, 302)
+
+        # 2. Library BookPurchase supports Cash and Razorpay
+        purchase = BookPurchase.objects.create(
+            library=self.library_a,
+            title_snapshot="Algorithm Design",
+            quantity=2,
+            unit_cost=Decimal("250.00"),
+            total_amount=Decimal("500.00"),
+            payment_status=BookPurchase.STATUS_PENDING,
+        )
+        mock_client_cls.return_value = _make_fake_client(
+            order_id="order_pur_1", payment_id="pay_pur_1", amount_paise=50000
+        )
+        ord_resp = self.client.post(reverse("finance:create_purchase_order", args=[purchase.pk]))
+        self.assertEqual(ord_resp.status_code, 200)
+        self.assertEqual(ord_resp.json()["order_id"], "order_pur_1")
+
+        ver_resp = self.client.post(reverse("finance:purchase_payment_success", args=[purchase.pk]), {
+            "razorpay_order_id": "order_pur_1",
+            "razorpay_payment_id": "pay_pur_1",
+            "razorpay_signature": "sig_ok",
+        })
+        self.assertEqual(ver_resp.status_code, 302)
+        purchase.refresh_from_db()
+        self.assertEqual(purchase.payment_status, BookPurchase.STATUS_PAID)
+        self.assertIn("Razorpay", purchase.expense.notes)
+
+        # 3. Company Finance Invoices: Library Admin pays via Razorpay & Superuser can mark Cash Paid
+        inv_rzp = Invoice.objects.create(
+            library=self.library_a,
+            plan_name="pro",
+            amount=Decimal("999.00"),
+            tax_amount=Decimal("0.00"),
+            period_start=date.today(),
+            period_end=date.today() + timedelta(days=30),
+            due_date=date.today() + timedelta(days=7),
+        )
+        mock_client_cls.return_value = _make_fake_client(
+            order_id="order_inv_1", payment_id="pay_inv_1", amount_paise=99900
+        )
+        inv_ord = self.client.post(reverse("subscriptions:invoice_razorpay_order", args=[inv_rzp.pk]))
+        self.assertEqual(inv_ord.status_code, 200)
+        self.assertEqual(inv_ord.json()["order_id"], "order_inv_1")
+
+        self.client.post(reverse("subscriptions:invoice_razorpay_verify", args=[inv_rzp.pk]), {
+            "razorpay_order_id": "order_inv_1",
+            "razorpay_payment_id": "pay_inv_1",
+            "razorpay_signature": "sig_ok",
+        })
+        inv_rzp.refresh_from_db()
+        self.assertEqual(inv_rzp.status, Invoice.STATUS_PAID)
+        self.assertEqual(BillingTransaction.objects.filter(invoice=inv_rzp, payment_method="razorpay").count(), 1)
+
+        inv_cash = Invoice.objects.create(
+            library=self.library_a,
+            plan_name="pro",
+            amount=Decimal("500.00"),
+            tax_amount=Decimal("0.00"),
+            period_start=date.today(),
+            period_end=date.today() + timedelta(days=30),
+            due_date=date.today() + timedelta(days=7),
+        )
+        su = User.objects.create_superuser(username="fin_su", email="finsu@example.com", password="pw")
+        self.client.force_login(su)
+        su_set_html = self.client.get(reverse("superuser:settings")).content.decode("utf-8")
+        self.assertNotIn('value="stripe"', su_set_html)
+        self.assertIn('value="razorpay"', su_set_html)
+        self.assertIn('value="cash"', su_set_html)
+
+        self.client.post(reverse("superuser:invoice_mark_cash_paid", args=[inv_cash.pk]))
+        inv_cash.refresh_from_db()
+        self.assertEqual(inv_cash.status, Invoice.STATUS_PAID)
+        self.assertEqual(BillingTransaction.objects.filter(invoice=inv_cash, payment_method="cash").count(), 1)

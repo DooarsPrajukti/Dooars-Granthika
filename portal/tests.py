@@ -833,7 +833,7 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         r3 = self.client.post(pay_url, {
             "action": "submit_reference",
             "token": req.access_token,
-            "payment_method": "upi",
+            "payment_method": "cash",
             "payment_reference": "UTR99887766",
         })
         req.refresh_from_db()

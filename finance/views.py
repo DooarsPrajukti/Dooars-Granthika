@@ -26,7 +26,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .models import Expense, Fine, Payment, generate_receipt_number
+from .models import Expense, ExpenseDeletionRequest, Fine, Payment, generate_receipt_number
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -185,7 +185,7 @@ def process_payment(request):
         "fine_id":                fine.fine_id if fine else "",
         "member_id":              member.pk if member else "",
         "members_with_fines":     members_with_fines,
-        "payment_method_choices": [c for c in Payment.METHOD_CHOICES if c[0] != "waiver"],
+        "payment_method_choices": [(Payment.METHOD_CASH, "Cash")],
         "razorpay_ready":         ps.is_configured(),
         "razorpay_test_mode":     True,
     })
@@ -221,8 +221,8 @@ def cash_payment(request):
     ───────────
     fine_id   — the Fine.fine_id being settled
     pay_all   — "1"  → settle ALL unpaid fines for the member
-    method    — "cash" | "online" | "upi" | "card"  (default: "cash")
-    transaction_ref — optional reference / UTR for online transfers
+    method    — "cash" | "online"  (default: "cash"; online settles via Razorpay)
+    transaction_ref — optional cash receipt / reference
     """
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
@@ -235,9 +235,9 @@ def cash_payment(request):
         return redirect("transactions:fine_list")
     pay_all         = request.POST.get("pay_all") == "1"
     raw_method      = request.POST.get("method", Payment.METHOD_CASH).strip()
-    valid_methods   = {c[0] for c in Payment.METHOD_CHOICES}
+    valid_methods   = {Payment.METHOD_CASH, Payment.METHOD_ONLINE}
     if raw_method not in valid_methods:
-        messages.error(request, "Invalid payment method selected.")
+        messages.error(request, "Only Cash and Online (Razorpay) payment methods are supported.")
         return redirect("transactions:fine_list")
     method          = raw_method
     transaction_ref = request.POST.get("transaction_ref", "").strip()
@@ -739,6 +739,52 @@ def member_fine_summary(request):
 # Income List
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _attach_payment_member_photos(library, payment_items):
+    """
+    Resolve ``member_photo_pk`` onto each Payment object so Audit Log,
+    Income List, and Daily Collection can render member photos (with
+    snapshot fallback when fine/transaction relations are null).
+    """
+    from members.models import Member
+
+    items = list(payment_items)
+    if not items:
+        return items
+
+    missing_member_ids = set()
+    for p in items:
+        member = None
+        if getattr(p, "fine_id", None) and getattr(p.fine, "transaction_id", None):
+            member = p.fine.transaction.member
+        if member is None and getattr(p, "member_id_snapshot", ""):
+            missing_member_ids.add(p.member_id_snapshot.strip())
+
+    snapshot_map = {}
+    if missing_member_ids:
+        for m in Member.objects.filter(
+            owner=library.user,
+            member_id__in=missing_member_ids,
+        ).only("id", "member_id", "photo"):
+            snapshot_map[m.member_id] = m
+
+    for p in items:
+        member = None
+        if getattr(p, "fine_id", None) and getattr(p.fine, "transaction_id", None):
+            member = p.fine.transaction.member
+        if member is None and getattr(p, "member_id_snapshot", ""):
+            member = snapshot_map.get(p.member_id_snapshot.strip())
+
+        has_photo = False
+        if member is not None and member.photo is not None:
+            try:
+                has_photo = len(bytes(member.photo)) > 0
+            except Exception:
+                has_photo = False
+        p.member_photo_pk = member.pk if has_photo else None
+
+    return items
+
+
 @login_required
 def income_list(request):
     """
@@ -761,7 +807,9 @@ def income_list(request):
     to_date   = request.GET.get("to_date", "").strip()
     q         = request.GET.get("q", "").strip()
 
-    if method:
+    if method == Payment.METHOD_ONLINE:
+        qs = qs.filter(method__in=[Payment.METHOD_ONLINE, Payment.METHOD_UPI, Payment.METHOD_CARD])
+    elif method:
         qs = qs.filter(method=method)
     d_from = _parse_iso_date(from_date)
     d_to   = _parse_iso_date(to_date)
@@ -820,8 +868,10 @@ def income_list(request):
             ])
         return response
 
+    payments = _attach_payment_member_photos(library, qs)
+
     return render(request, "finance/income_list.html", {
-        "payments":      qs,
+        "payments":      payments,
         "total_income":  total_income,
         "cash_income":   cash_income,
         "online_income": online_income,
@@ -835,22 +885,24 @@ def income_list(request):
 
 @login_required
 def expense_list(request):
-    """List all expenses for the library. Supports CSV export."""
+    """List all expenses for the library. Supports CSV export and Company deletion requests."""
+    from core.models import SiteSettings
+
     library = _get_library_or_404(request)
 
-    expenses = (
+    expenses_qs = (
         Expense.objects
         .filter(library=library)
         .order_by("-date", "-created_at")
     )
-    total_expense = expenses.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
+    total_expense = expenses_qs.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
 
     if request.GET.get("export") == "csv":
         response = HttpResponse(content_type="text/csv")
         response["Content-Disposition"] = 'attachment; filename="expenses.csv"'
         writer = csv.writer(response)
         writer.writerow(["Date", "Description", "Category", "Amount", "Recorded By", "Notes"])
-        for e in expenses:
+        for e in expenses_qs:
             writer.writerow([
                 e.date,
                 _csv_cell(e.description),
@@ -861,9 +913,31 @@ def expense_list(request):
             ])
         return response
 
+    expenses = list(expenses_qs)
+    deletion_requests = list(
+        ExpenseDeletionRequest.objects
+        .filter(library=library)
+        .select_related("expense")
+        .order_by("-created_at")
+    )
+    latest_req_by_expense = {}
+    for req in deletion_requests:
+        if req.expense_id and req.expense_id not in latest_req_by_expense:
+            latest_req_by_expense[req.expense_id] = req
+
+    for e in expenses:
+        e.latest_deletion_request = latest_req_by_expense.get(e.pk)
+
+    pending_deletion_count = sum(
+        1 for req in deletion_requests if req.status == ExpenseDeletionRequest.STATUS_PENDING
+    )
+
     return render(request, "finance/expense_list.html", {
-        "expenses":      expenses,
-        "total_expense": total_expense,
+        "expenses":               expenses,
+        "total_expense":          total_expense,
+        "deletion_requests":      deletion_requests,
+        "pending_deletion_count": pending_deletion_count,
+        "company_support":        SiteSettings.get_solo(),
     })
 
 
@@ -945,13 +1019,94 @@ def add_expense(request, expense_id=None):
 
 @login_required
 def delete_expense(request, expense_id):
-    """POST — permanently delete an expense record."""
+    """
+    POST — Expenses cannot be deleted directly by a Library once recorded.
+    Requires a written reason and creates/updates a Company approval request.
+    Only the Company (Superuser panel) can approve and delete the expense.
+    """
+    from core.models import SiteSettings
+    from django.utils.html import escape
+
     library = _get_library_or_404(request)
     expense = get_object_or_404(Expense, pk=expense_id, library=library)
 
     if request.method == "POST":
-        expense.delete()
-        messages.success(request, "Expense deleted.")
+        reason = (request.POST.get("reason") or "").strip()
+        if not reason:
+            messages.error(
+                request,
+                "A written reason is required before an expense can be deleted. "
+                "Please submit a written reason and contact the Company for approval.",
+            )
+            return redirect("finance:expense_list")
+
+        company_support = SiteSettings.get_solo()
+        requester_name = request.user.get_full_name() or request.user.username
+        requester_email = getattr(request.user, "email", "") or getattr(library, "institute_email", "") or ""
+        category_display = expense.get_category_display() if expense.category else ""
+
+        pending_req = ExpenseDeletionRequest.objects.filter(
+            library=library,
+            expense=expense,
+            status=ExpenseDeletionRequest.STATUS_PENDING,
+        ).first()
+
+        if pending_req:
+            pending_req.reason = reason
+            pending_req.requested_by = requester_name[:150]
+            pending_req.requested_by_email = requester_email
+            pending_req.save(update_fields=["reason", "requested_by", "requested_by_email", "updated_at"])
+            del_req = pending_req
+            verb = "updated"
+        else:
+            del_req = ExpenseDeletionRequest.objects.create(
+                library=library,
+                expense=expense,
+                expense_amount=expense.amount,
+                expense_date=expense.date,
+                expense_description=expense.description,
+                expense_category=category_display[:60],
+                expense_recorded_by=(expense.recorded_by or "")[:150],
+                reason=reason,
+                requested_by=requester_name[:150],
+                requested_by_email=requester_email,
+                status=ExpenseDeletionRequest.STATUS_PENDING,
+            )
+            verb = "submitted"
+
+        # Notify Company support email asynchronously
+        try:
+            from core.email_service import build_html_email, send_basic_email
+            support_to = (company_support.support_email or "").strip()
+            if support_to:
+                subj = f"Expense Deletion Request #{del_req.pk} — {library.library_name}"
+                plain = (
+                    f"Library: {library.library_name} ({library.library_code})\n"
+                    f"Requested By: {requester_name}\n"
+                    f"Expense: {expense.description} | Date: {expense.date} | Amount: Rs. {expense.amount}\n"
+                    f"Written Reason:\n{reason}\n\n"
+                    "Please review and approve/reject in Superuser Dashboard > Expense Deletions."
+                )
+                body = (
+                    f"<p><strong>{escape(library.library_name)}</strong> ({escape(library.library_code)}) "
+                    f"has submitted a written request to delete a recorded expense.</p>"
+                    f"<p><strong>Expense:</strong> {escape(expense.description)}<br>"
+                    f"<strong>Date:</strong> {escape(str(expense.date))}<br>"
+                    f"<strong>Amount:</strong> &#8377;{escape(str(expense.amount))}</p>"
+                    f"<p><strong>Written Reason:</strong><br>{escape(reason)}</p>"
+                    f"<p>Review this request in the Superuser Dashboard under <strong>Expense Deletions</strong>.</p>"
+                )
+                send_basic_email(subj, plain, build_html_email(subj, body), support_to)
+        except Exception:
+            pass
+
+        messages.success(
+            request,
+            f"Written deletion request ({verb}) sent to {company_support.company_name}. "
+            f"Please contact the Company ({company_support.support_email}"
+            f"{' / ' + company_support.support_phone if company_support.support_phone else ''}) "
+            f"— the expense will remain locked until approved by the Company.",
+        )
 
     return redirect("finance:expense_list")
 
@@ -1091,9 +1246,10 @@ def daily_collection(request):
             Payment.METHOD_ONLINE, Payment.METHOD_UPI, Payment.METHOD_CARD,
         ])),
     )
+    payments_list = _attach_payment_member_photos(library, payments)
 
     return render(request, "finance/daily_collection.html", {
-        "payments":      payments,
+        "payments":      payments_list,
         "day_total":     stats["day_total"]    or Decimal("0.00"),
         "cash_total":    stats["cash_total"]   or Decimal("0.00"),
         "online_total":  stats["online_total"] or Decimal("0.00"),
@@ -1305,7 +1461,9 @@ def audit_log(request):
         qs = qs.filter(transaction_date__date__gte=d_from)
     if d_to:
         qs = qs.filter(transaction_date__date__lte=d_to)
-    if method:
+    if method == Payment.METHOD_ONLINE:
+        qs = qs.filter(method__in=[Payment.METHOD_ONLINE, Payment.METHOD_UPI, Payment.METHOD_CARD])
+    elif method:
         qs = qs.filter(method=method)
     if status:
         qs = qs.filter(status=status)
@@ -1374,6 +1532,7 @@ def audit_log(request):
 
     paginator = Paginator(qs, 50)
     page_obj  = paginator.get_page(request.GET.get("page", 1))
+    _attach_payment_member_photos(library, page_obj.object_list)
 
     return render(request, "finance/audit_log.html", {
         "page_obj":        page_obj,
@@ -1392,31 +1551,100 @@ def audit_log(request):
 @login_required
 def vendor_list(request):
     """Manage book suppliers/vendors for the library."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
     from .models import Vendor
 
     library = _get_library_or_404(request)
-    if request.method == "POST":
-        name = (request.POST.get("name") or "").strip()
-        if not name:
-            messages.error(request, "Vendor name is required.")
-        else:
-            Vendor.objects.update_or_create(
-                library=library,
-                name=name[:200],
-                defaults={
-                    "contact_person": (request.POST.get("contact_person") or "").strip()[:150],
-                    "phone":          (request.POST.get("phone") or "").strip()[:20],
-                    "email":          (request.POST.get("email") or "").strip(),
-                    "gstin":          (request.POST.get("gstin") or "").strip()[:20],
-                    "address":        (request.POST.get("address") or "").strip(),
-                    "notes":          (request.POST.get("notes") or "").strip(),
-                },
-            )
-            messages.success(request, f'Vendor "{name}" saved.')
-        return redirect("finance:vendor_list")
+    form_errors = {}
+    form_data = {}
+    modal_open = False
 
-    vendors = Vendor.objects.filter(library=library).annotate(purchase_count=Count("purchases"))
-    return render(request, "finance/vendor_list.html", {"vendors": vendors})
+    if request.method == "POST":
+        vendor_id = (request.POST.get("vendor_id") or "").strip()
+        name = (request.POST.get("name") or "").strip()[:200]
+        phone = (request.POST.get("phone") or "").strip()[:20]
+        email = (request.POST.get("email") or "").strip()
+        gstin = (request.POST.get("gstin") or "").strip().upper()[:20]
+        address = (request.POST.get("address") or "").strip()
+        notes = (request.POST.get("notes") or "").strip()
+
+        form_data = {
+            "vendor_id": vendor_id,
+            "name": name,
+            "phone": phone,
+            "email": email,
+            "gstin": gstin,
+            "address": address,
+            "notes": notes,
+        }
+
+        if not name:
+            form_errors["name"] = "Vendor name is required."
+        if not phone:
+            form_errors["phone"] = "Phone number is required."
+        if not email:
+            form_errors["email"] = "Email address is required."
+        else:
+            try:
+                validate_email(email)
+            except ValidationError:
+                form_errors["email"] = "Please enter a valid email address."
+        if not address:
+            form_errors["address"] = "Address is required."
+        if not gstin:
+            form_errors["gstin"] = "GST number (GSTIN) is required."
+
+        existing_vendor = None
+        if vendor_id.isdigit():
+            existing_vendor = Vendor.objects.filter(library=library, pk=int(vendor_id)).first()
+            if existing_vendor and name and Vendor.objects.filter(
+                library=library, name=name
+            ).exclude(pk=existing_vendor.pk).exists():
+                form_errors["name"] = "Another vendor with this name already exists."
+
+        if form_errors:
+            modal_open = True
+            messages.error(request, next(iter(form_errors.values())))
+        else:
+            defaults = {
+                "contact_person": "",
+                "phone":          phone,
+                "email":          email,
+                "gstin":          gstin,
+                "address":        address,
+                "notes":          notes,
+            }
+            if existing_vendor:
+                existing_vendor.name = name
+                for field, value in defaults.items():
+                    setattr(existing_vendor, field, value)
+                existing_vendor.save()
+                messages.success(request, f'Vendor "{name}" updated.')
+            else:
+                Vendor.objects.update_or_create(
+                    library=library,
+                    name=name,
+                    defaults=defaults,
+                )
+                messages.success(request, f'Vendor "{name}" saved.')
+            return redirect("finance:vendor_list")
+
+    vendors = list(
+        Vendor.objects.filter(library=library).annotate(purchase_count=Count("purchases"))
+    )
+    return render(
+        request,
+        "finance/vendor_list.html",
+        {
+            "vendors": vendors,
+            "total_purchases": sum(v.purchase_count for v in vendors),
+            "gstin_count": sum(1 for v in vendors if (v.gstin or "").strip()),
+            "modal_open": modal_open,
+            "form_errors": form_errors,
+            "form_data": form_data,
+        },
+    )
 
 
 @login_required
@@ -1508,6 +1736,7 @@ def purchase_list(request):
     )
     total_spent = purchases.aggregate(t=Sum("total_amount"))["t"] or Decimal("0.00")
     pending_amt = purchases.filter(payment_status=BookPurchase.STATUS_PENDING).aggregate(t=Sum("total_amount"))["t"] or Decimal("0.00")
+    ps = get_razorpay_credentials(library)
 
     return render(request, "finance/purchase_list.html", {
         "purchases": purchases,
@@ -1516,6 +1745,7 @@ def purchase_list(request):
         "total_spent": total_spent,
         "pending_amount": pending_amt,
         "today": date.today().isoformat(),
+        "razorpay_ready": ps.is_configured(),
     })
 
 
@@ -1531,17 +1761,131 @@ def mark_purchase_paid(request, pk):
             exp = purchase.expense
             if exp is None:
                 vendor_label = f" ({purchase.vendor.name})" if purchase.vendor else ""
+                note_parts = [p for p in [f"Invoice: {purchase.invoice_number}" if purchase.invoice_number else "", "Method: Cash"] if p]
                 exp = Expense.objects.create(
                     library=library,
                     date=date.today(),
                     description=f"Book Purchase: {purchase.title_snapshot} x{purchase.quantity}{vendor_label}",
                     category=Expense.CATEGORY_BOOKS,
                     amount=purchase.total_amount,
-                    notes=f"Invoice: {purchase.invoice_number}" if purchase.invoice_number else "",
+                    notes=" · ".join(note_parts),
                     recorded_by=request.user.get_full_name() or request.user.username,
                 )
             purchase.payment_status = BookPurchase.STATUS_PAID
             purchase.expense = exp
             purchase.save(update_fields=["payment_status", "expense"])
-        messages.success(request, f'Purchase "{purchase.title_snapshot}" marked paid and logged to Expenses.')
+        messages.success(request, f'Purchase "{purchase.title_snapshot}" marked paid in Cash and logged to Expenses.')
+    return redirect("finance:purchase_list")
+
+
+@login_required
+@require_POST
+def create_purchase_order(request, pk):
+    """Create a Razorpay Test Mode order for a pending BookPurchase."""
+    from .models import BookPurchase
+
+    library = _get_library_or_404(request)
+    purchase = get_object_or_404(BookPurchase, pk=pk, library=library)
+    if purchase.payment_status == BookPurchase.STATUS_PAID:
+        return JsonResponse({"error": "This book purchase is already marked paid."}, status=400)
+
+    ps = get_razorpay_credentials(library)
+    if not ps.is_configured():
+        return JsonResponse({"error": "Razorpay Test Mode credentials are not configured."}, status=503)
+
+    try:
+        import razorpay
+        from finance.razorpay_service import amount_to_paise
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        amount_paise = amount_to_paise(purchase.total_amount)
+        order = client.order.create({
+            "amount": amount_paise,
+            "currency": "INR",
+            "receipt": f"PUR-{purchase.pk}",
+            "notes": {"purchase_id": str(purchase.pk), "library_id": str(library.pk)},
+        })
+        return JsonResponse({
+            "order_id": order["id"],
+            "amount": amount_paise,
+            "key_id": ps.key_id,
+            "purchase_id": purchase.pk,
+            "title": purchase.title_snapshot,
+            "library_name": library.library_name,
+        })
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("create_purchase_order failed for purchase %s", purchase.pk)
+        return JsonResponse({"error": "Unable to start Razorpay order for purchase."}, status=502)
+
+
+@login_required
+@require_POST
+def purchase_payment_success(request, pk):
+    """Verify Razorpay payment for a pending BookPurchase and sync to Expense."""
+    from .models import BookPurchase, Expense
+    from finance.razorpay_service import RazorpayVerificationError, verify_and_capture_payment
+
+    library = _get_library_or_404(request)
+    purchase = get_object_or_404(BookPurchase, pk=pk, library=library)
+    if purchase.payment_status == BookPurchase.STATUS_PAID:
+        messages.info(request, f'Purchase "{purchase.title_snapshot}" is already paid.')
+        return redirect("finance:purchase_list")
+
+    order_id = (request.POST.get("razorpay_order_id") or "").strip()
+    payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    signature = (request.POST.get("razorpay_signature") or "").strip()
+    if not (order_id and payment_id and signature):
+        messages.error(request, "Missing Razorpay payment details.")
+        return redirect("finance:purchase_list")
+
+    ps = get_razorpay_credentials(library)
+    if not ps.is_configured():
+        messages.error(request, "Razorpay Test Mode credentials are not configured.")
+        return redirect("finance:purchase_list")
+
+    try:
+        import razorpay
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        verify_and_capture_payment(
+            client,
+            order_id=order_id,
+            payment_id=payment_id,
+            signature=signature,
+            amount=purchase.total_amount,
+            currency="INR",
+        )
+    except RazorpayVerificationError as exc:
+        messages.error(request, str(exc))
+        return redirect("finance:purchase_list")
+    except Exception:
+        messages.error(request, "Razorpay verification failed for book purchase.")
+        return redirect("finance:purchase_list")
+
+    with db_txn.atomic():
+        locked = BookPurchase.objects.select_for_update().get(pk=purchase.pk, library=library)
+        if locked.payment_status != BookPurchase.STATUS_PAID:
+            exp = locked.expense
+            if exp is None:
+                vendor_label = f" ({locked.vendor.name})" if locked.vendor else ""
+                note_parts = [
+                    p for p in [
+                        f"Invoice: {locked.invoice_number}" if locked.invoice_number else "",
+                        f"Method: Razorpay ({payment_id})",
+                    ] if p
+                ]
+                exp = Expense.objects.create(
+                    library=library,
+                    date=date.today(),
+                    description=f"Book Purchase: {locked.title_snapshot} x{locked.quantity}{vendor_label}",
+                    category=Expense.CATEGORY_BOOKS,
+                    amount=locked.total_amount,
+                    notes=" · ".join(note_parts),
+                    recorded_by=request.user.get_full_name() or request.user.username,
+                )
+            locked.payment_status = BookPurchase.STATUS_PAID
+            locked.expense = exp
+            locked.save(update_fields=["payment_status", "expense"])
+
+    messages.success(request, f'Purchase "{purchase.title_snapshot}" paid via Razorpay ({payment_id}) and logged to Expenses.')
     return redirect("finance:purchase_list")

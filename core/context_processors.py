@@ -63,6 +63,7 @@ def library_notifications(request):
         "admin_user_initials": "AD",
         "library_logo_b64": "",
         "admin_feature_access": {},
+        "admin_has_active_subscription": True,
         "portal_feature_access": {},
     }
     user = getattr(request, "user", None)
@@ -150,7 +151,8 @@ def library_notifications(request):
             "library_logo_b64": library_logo_b64,
             "portal_feature_access": portal_feature_access,
         }
-        from subscriptions.features import library_has_feature
+        from subscriptions.features import library_has_active_subscription, library_has_feature
+        ctx["admin_has_active_subscription"] = library_has_active_subscription(library)
         page_features = {
             "books": ["book_add", "book_edit", "book_delete", "book_import", "data_export", "barcode_generation", "stock_audit", "request_review"],
             "members": ["member_registration", "member_approval", "member_status", "member_delete", "member_edit", "clearance_certificates", "academic_records", "member_renewals", "overdue_reminders"],
@@ -159,10 +161,10 @@ def library_notifications(request):
             "reports": ["data_export"],
         }
         requested_features = {
-            "library_dashboard", "book_list", "book_add", "stock_audit", "request_review",
-            "member_profiles", "member_registration", "clearance_certificates", "academic_records",
+            "library_dashboard", "book_list", "book_add", "book_categories", "stock_audit", "request_review",
+            "member_profiles", "member_registration", "member_status", "clearance_certificates", "academic_records",
             "member_applications",
-            "circulation_history", "book_issue", "fine_management",
+            "circulation_history", "book_issue", "overdue_management", "fine_management",
             "in_app_notifications",
             "reports", "data_export",
             "finance_operations", "payment_management", "income_management",
@@ -178,6 +180,15 @@ def library_notifications(request):
                 "booking_status", "library_statistics", "overdue_management",
             ))
         access = {key: library_has_feature(library, key) for key in requested_features}
+        access["books_menu"] = any(
+            access.get(key, False) for key in ("book_list", "book_add", "stock_audit", "request_review")
+        )
+        access["members_menu"] = any(
+            access.get(key, False) for key in ("member_profiles", "member_registration", "member_status", "clearance_certificates")
+        )
+        access["transactions_menu"] = any(
+            access.get(key, False) for key in ("circulation_history", "book_issue", "overdue_management", "fine_management")
+        )
         access["finance_operations"] = any(
             access.get(key, False)
             for key in ("finance_operations", "payment_management", "income_management", "expense_management", "procurement_management", "finance_reports", "finance_audit_log")

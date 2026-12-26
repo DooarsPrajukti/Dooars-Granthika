@@ -44,6 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
           name: order.name,
           description: order.description,
           order_id: order.order_id,
+          prefill: order.prefill || undefined,
           theme: { color: '#06b6d4' },
           handler: async (result) => {
             handlerInvoked = true;

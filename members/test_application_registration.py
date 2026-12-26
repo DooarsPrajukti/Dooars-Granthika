@@ -2,7 +2,7 @@ import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone as datetime_timezone
 from threading import Barrier
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -438,3 +438,257 @@ class MemberApplicationConcurrentApprovalTests(TransactionTestCase):
             results = list(pool.map(approve, [application.pk for application in apps]))
         self.assertEqual(sum(results), 1)
         self.assertEqual(Member.objects.filter(owner=owner, status="active").count(), 1)
+
+
+class AdmissionFeePaymentAndAutoActivationTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from accounts.models import MemberSettings
+
+        self.Decimal = Decimal
+        self.owner = User.objects.create_user(username="adm-fee-owner", email="admfee@example.com")
+        self.library = Library.objects.create(
+            user=self.owner,
+            library_name="Admission Fee Library",
+            institute_type="public_library",
+            institute_name="Admission Fee Library",
+            institute_email="admfee@example.com",
+            address="Station Road",
+        )
+        self.member_settings, _ = MemberSettings.objects.get_or_create(library=self.library)
+        self.plan = Plan.objects.create(
+            name="Standard",
+            slug="standard-adm-test",
+            tier=Plan.TIER_BASIC,
+            is_active=True,
+            is_draft=False,
+            max_members=20,
+        )
+        Subscription.objects.create(
+            library=self.library,
+            plan=self.plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today(),
+        )
+
+    def _create_verified_application(self, email="applicant@example.test"):
+        return MemberApplication.objects.create(
+            library=self.library,
+            category="general",
+            first_name="Arup",
+            last_name="Roy",
+            email=email,
+            phone="9876543210",
+            status=MemberApplication.STATUS_DOCUMENT_VERIFICATION,
+            date_of_birth=date(2002, 4, 15),
+            photo=PNG,
+            id_type="aadhaar",
+            identity_document=encrypt_application_identity_document(b"id-bytes"),
+            identity_document_mime_type="application/pdf",
+            identity_document_name="id.pdf",
+            identity_consent=True,
+        )
+
+    def test_free_admission_hides_payment_buttons_and_shows_activate_now(self):
+        self.member_settings.membership_fee = self.Decimal("0.00")
+        self.member_settings.save(update_fields=["membership_fee"])
+        application = self._create_verified_application("free@example.test")
+
+        self.client.force_login(self.owner)
+        detail = self.client.get(reverse("members:member_application_detail", args=[application.pk]), secure=True)
+        self.assertContains(detail, "Free Admission")
+        self.assertContains(detail, "Activate Now")
+        self.assertNotContains(detail, "Make a Payment")
+        self.assertNotContains(detail, "Pay Now")
+
+        session = self.client.session
+        session["member_application_tracking_id"] = application.pk
+        session.save()
+        track = self.client.get(reverse("members:application_tracking_dashboard"), secure=True)
+        self.assertContains(track, "Free Admission")
+        self.assertNotContains(track, "Make a Payment")
+        self.assertNotContains(track, "Pay Now")
+
+        res = self.client.post(
+            reverse("members:member_application_action", args=[application.pk]),
+            {"action": "approve"},
+            secure=True,
+        )
+        self.assertRedirects(res, reverse("members:member_application_detail", args=[application.pk]), fetch_redirect_response=False)
+        application.refresh_from_db()
+        self.assertEqual(application.status, MemberApplication.STATUS_ACCOUNT_ACTIVATED)
+        self.assertIsNotNone(application.member)
+        self.assertEqual(application.member.status, "active")
+
+    @override_settings(
+        RAZORPAY_KEY_ID="rzp_test_adm123",
+        RAZORPAY_KEY_SECRET="adm_secret_123",
+        RAZORPAY_TEST_MODE=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_fractional_paid_admission_blocks_manual_activation_and_auto_activates_after_member_payment(self):
+        from django.core import mail
+        from finance.models import Payment as FinancePayment
+
+        self.member_settings.membership_fee = self.Decimal("0.50")
+        self.member_settings.save(update_fields=["membership_fee"])
+        application = self._create_verified_application("paid050@example.test")
+
+        self.client.force_login(self.owner)
+        detail = self.client.get(reverse("members:member_application_detail", args=[application.pk]), secure=True)
+        self.assertNotContains(detail, "Activate Now")
+        self.assertContains(detail, "Make a Payment")
+        self.assertContains(detail, "Pay Now")
+
+        # Direct manual approval POST must be blocked before payment
+        self.client.post(
+            reverse("members:member_application_action", args=[application.pk]),
+            {"action": "approve"},
+            secure=True,
+        )
+        application.refresh_from_db()
+        self.assertIsNone(application.member)
+        self.assertEqual(application.status, MemberApplication.STATUS_DOCUMENT_VERIFICATION)
+
+        # Admin enables Member Website Make a Payment
+        self.client.post(
+            reverse("members:member_application_action", args=[application.pk]),
+            {"action": "enable_member_payment"},
+            secure=True,
+        )
+        application.refresh_from_db()
+        self.assertEqual(application.status, MemberApplication.STATUS_PAYMENT_PENDING)
+        self.assertEqual(application.admission_fee_amount, self.Decimal("0.50"))
+        self.assertTrue(application.member_payment_enabled)
+
+        # Applicant opens Member Website and sees Make a Payment
+        self.client.logout()
+        session = self.client.session
+        session["member_application_tracking_id"] = application.pk
+        session.save()
+        track = self.client.get(reverse("members:application_tracking_dashboard"), secure=True)
+        self.assertContains(track, "Make a Payment")
+
+        # Order creation creates Razorpay order for 50 paise
+        fake_client = MagicMock()
+        fake_client.order.create.return_value = {"id": "order_adm_50p"}
+        with patch("razorpay.Client", return_value=fake_client):
+            order_res = self.client.post(
+                reverse("members:application_member_razorpay_order", args=[application.pk]),
+                secure=True,
+            )
+        self.assertEqual(order_res.status_code, 200)
+        self.assertEqual(order_res.json()["amount"], 50)
+        self.assertEqual(order_res.json()["order_id"], "order_adm_50p")
+
+        # Failed signature keeps account pending and sets PAY_FAILED
+        from finance.razorpay_service import RazorpayVerificationError
+        with patch("finance.razorpay_service.verify_and_capture_payment", side_effect=RazorpayVerificationError("Invalid signature")):
+            self.client.post(
+                reverse("members:application_member_razorpay_verify", args=[application.pk]),
+                {
+                    "razorpay_order_id": "order_adm_50p",
+                    "razorpay_payment_id": "pay_fail_01",
+                    "razorpay_signature": "bad_sig",
+                },
+                secure=True,
+            )
+        application.refresh_from_db()
+        self.assertEqual(application.payment_status, MemberApplication.PAY_FAILED)
+        self.assertIsNone(application.member)
+
+        # Valid server-verified Razorpay payment automatically activates member & records transaction once
+        mail.outbox.clear()
+        with patch("finance.razorpay_service.verify_and_capture_payment", return_value={"id": "pay_ok_50p", "status": "captured"}):
+            ok_res = self.client.post(
+                reverse("members:application_member_razorpay_verify", args=[application.pk]),
+                {
+                    "razorpay_order_id": "order_adm_50p",
+                    "razorpay_payment_id": "pay_ok_50p",
+                    "razorpay_signature": "valid_sig",
+                },
+                secure=True,
+            )
+        self.assertRedirects(ok_res, reverse("members:application_tracking_dashboard"), fetch_redirect_response=False)
+        application.refresh_from_db()
+        self.assertEqual(application.status, MemberApplication.STATUS_ACCOUNT_ACTIVATED)
+        self.assertEqual(application.payment_status, MemberApplication.PAY_PAID)
+        self.assertEqual(application.transaction_id, "pay_ok_50p")
+        self.assertIsNotNone(application.paid_at)
+        self.assertIsNotNone(application.member)
+        self.assertEqual(application.member.status, "active")
+        self.assertEqual(FinancePayment.objects.filter(library=self.library, gateway_payment_id="pay_ok_50p").count(), 1)
+        confirm_emails = [m for m in mail.outbox if "Membership Confirmed" in m.subject]
+        self.assertEqual(len(confirm_emails), 1)
+
+        # Re-posting verify OR firing duplicate webhook must NOT duplicate Member, FinancePayment, or email
+        from finance.razorpay_webhooks import process_razorpay_event
+        with patch("finance.razorpay_service.verify_and_capture_payment", return_value={"id": "pay_ok_50p", "status": "captured"}):
+            self.client.post(
+                reverse("members:application_member_razorpay_verify", args=[application.pk]),
+                {
+                    "razorpay_order_id": "order_adm_50p",
+                    "razorpay_payment_id": "pay_ok_50p",
+                    "razorpay_signature": "valid_sig",
+                },
+                secure=True,
+            )
+        process_razorpay_event(self.library, "payment.captured", {
+            "payload": {"payment": {"entity": {
+                "id": "pay_ok_50p",
+                "order_id": "order_adm_50p",
+                "currency": "INR",
+                "amount": 50,
+                "status": "captured",
+            }}}
+        })
+        self.assertEqual(Member.objects.filter(owner=self.owner, email="paid050@example.test").count(), 1)
+        self.assertEqual(FinancePayment.objects.filter(library=self.library, gateway_payment_id="pay_ok_50p").count(), 1)
+        confirm_emails_after = [m for m in mail.outbox if "Membership Confirmed" in m.subject]
+        self.assertEqual(len(confirm_emails_after), 1)
+
+    @override_settings(
+        RAZORPAY_KEY_ID="rzp_test_adm123",
+        RAZORPAY_KEY_SECRET="adm_secret_123",
+        RAZORPAY_TEST_MODE=True,
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    )
+    def test_admin_pay_now_and_webhook_only_activation(self):
+        from django.core import mail
+        from finance.models import Payment as FinancePayment
+        from finance.razorpay_webhooks import process_razorpay_event
+
+        self.member_settings.membership_fee = self.Decimal("1.00")
+        self.member_settings.save(update_fields=["membership_fee"])
+        application = self._create_verified_application("webhook1rs@example.test")
+
+        self.client.force_login(self.owner)
+        fake_client = MagicMock()
+        fake_client.order.create.return_value = {"id": "order_adm_100p"}
+        with patch("razorpay.Client", return_value=fake_client):
+            order_res = self.client.post(
+                reverse("members:application_admin_razorpay_order", args=[application.pk]),
+                secure=True,
+            )
+        self.assertEqual(order_res.status_code, 200)
+        self.assertEqual(order_res.json()["amount"], 100)
+
+        # Even if browser never returns, signed Razorpay webhook auto-activates account
+        mail.outbox.clear()
+        matched = process_razorpay_event(self.library, "payment.captured", {
+            "payload": {"payment": {"entity": {
+                "id": "pay_wh_100p",
+                "order_id": "order_adm_100p",
+                "currency": "INR",
+                "amount": 100,
+                "status": "captured",
+            }}}
+        })
+        self.assertTrue(matched)
+        application.refresh_from_db()
+        self.assertEqual(application.status, MemberApplication.STATUS_ACCOUNT_ACTIVATED)
+        self.assertEqual(application.payment_status, MemberApplication.PAY_PAID)
+        self.assertEqual(application.transaction_id, "pay_wh_100p")
+        self.assertIsNotNone(application.member)
+        self.assertEqual(FinancePayment.objects.filter(library=self.library, gateway_payment_id="pay_wh_100p").count(), 1)

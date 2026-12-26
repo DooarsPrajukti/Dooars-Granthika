@@ -23,18 +23,18 @@
 <div class="appdetail-grid">
   <section class="appdetail-card"><h2>Applicant</h2><p><strong>Name:</strong> {{ application.full_name }}</p><p><strong>Category:</strong> {{ application.get_category_display }}</p><p><strong>Date of birth:</strong> {{ application.date_of_birth|date:"d M Y" }}</p><p><strong>Phone:</strong> {{ application.phone }}</p><p><strong>Email:</strong> {{ application.email }}</p><p><img src="{% url 'members:member_application_photo' application.pk %}" alt="Applicant profile photo" style="max-width:150px;max-height:180px;object-fit:cover;border-radius:12px"></p></section>
 
-  <section class="appdetail-card"><h2>Institution details</h2>{% if application.category == 'student' or application.category == 'teacher' %}<p><strong>Department:</strong> {{ application.department.name|default:"—" }}</p><p><strong>Class:</strong> {{ application.class_course.name|default:"—" }}</p>{% else %}<p>General Member application. No department or class is attached.</p>{% endif %}<p><strong>Current status:</strong> {{ application.get_status_display }}</p><p><strong>Last updated:</strong> {{ application.updated_at|date:"d M Y, g:i A" }}</p></section>
+  <section class="appdetail-card"><h2>Institution details</h2>{% if application.category == 'student' or application.category == 'teacher' %}<p><strong>Department:</strong> {{ application.department.name|default:"—" }}</p><p><strong>Class:</strong> {{ application.class_course.name|default:"—" }}</p>{% else %}<p>General Member application. No department or class is attached.</p>{% endif %}<p><strong>Current status:</strong> {{ application.get_status_display }}</p><p><strong>Admission fee:</strong> {% if is_paid_admission %}&#8377;{{ admission_fee|floatformat:2 }} (One-Time){% else %}Free Admission (&#8377;0.00){% endif %}</p><p><strong>Payment status:</strong> {{ application.get_payment_status_display }}</p>{% if application.transaction_id %}<p><strong>Transaction ID:</strong> <code>{{ application.transaction_id }}</code></p>{% endif %}{% if application.paid_at %}<p><strong>Paid on:</strong> {{ application.paid_at|date:"d M Y, g:i A" }}</p>{% endif %}<p><strong>Last updated:</strong> {{ application.updated_at|date:"d M Y, g:i A" }}</p></section>
 
   <section class="appdetail-card"><h2>Identity verification</h2><p><strong>ID type:</strong> {{ application.get_id_type_display }}</p><p><strong>Consent recorded:</strong> {{ application.identity_consent|yesno:"Yes,No" }}</p><p><a class="response-file" href="{% url 'members:member_application_identity' application.pk %}" target="_blank" rel="noopener">Open secure ID document</a></p><small>Only institution staff can open this tenant-scoped link.</small></section>
 
   {% if application.category == 'general' and application.status == 'account_activated' and application.member_id %}
-    <section class="appdetail-card"><h2>Registration approved</h2><div class="appactions"><a href="{% url 'members:member_detail' application.member_id %}">Open member profile</a></div></section>
+    <section class="appdetail-card"><h2>Registration approved</h2><p>Member account is active{% if application.transaction_id %} (Paid &#8377;{{ application.admission_fee_amount|floatformat:2 }} &middot; Txn: <code>{{ application.transaction_id }}</code>){% endif %}.</p><div class="appactions"><a href="{% url 'members:member_detail' application.member_id %}">Open member profile</a></div></section>
   {% elif application.status == 'account_activated' or application.status == 'rejected' %}
-    <section class="appdetail-card"><h2>Application complete</h2><p>{{ application.get_status_display }}</p></section>
+    <section class="appdetail-card"><h2>Application complete</h2><p>{{ application.get_status_display }}{% if application.transaction_id %} &middot; Txn: <code>{{ application.transaction_id }}</code>{% endif %}</p></section>
   {% else %}
     <section class="appdetail-card"><h2>Review actions</h2><p>Complete each review step to reveal the next action. Reject remains available until the application is closed.</p>
       <div class="appactions">
-        {% if application.status == 'submitted' %}
+        {% if application.status == 'submitted' or application.status == 'waiting_list' %}
           <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="review">Under Review</button></form>
         {% elif application.status == 'under_review' %}
           <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="verify_id">Verify Identity</button></form>
@@ -43,11 +43,34 @@
           <button type="button" class="request" id="openRequestInfo" aria-expanded="false" aria-controls="requestInfoPanel">Request Information</button>
         {% elif application.status == 'information_required' %}
           <span style="padding:9px 12px;color:#475569;">Waiting for the applicant to provide the requested information.</span>
-        {% elif application.status == 'document_verification' %}
-          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="approve">Approve and Activate</button></form>
+        {% elif can_activate_manually %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="approve" id="activateNowBtn">Activate Now</button></form>
+        {% elif can_collect_admission_fee %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="enable_member_payment" id="enableMemberPayBtn" class="request">{% if application.status == 'payment_pending' %}Resend Make a Payment Link{% else %}Make a Payment{% endif %}</button></form>
+          {% if razorpay_ready %}
+          <button type="button" id="adminPayNowBtn" style="background:#16A34A;" data-order-url="{% url 'members:application_admin_razorpay_order' application.pk %}" data-fail-url="{% url 'members:application_admin_razorpay_fail' application.pk %}">Pay Now (&#8377;{{ admission_fee|floatformat:2 }})</button>
+          {% endif %}
         {% endif %}
         <button type="button" class="warn" id="openReject" aria-expanded="false" aria-controls="rejectPanel">Reject</button>
       </div>
+      {% if can_collect_admission_fee %}
+      <div style="margin-top:8px;padding:11px 13px;border-radius:10px;background:{% if application.payment_status == 'failed' %}#FEF2F2;border:1px solid #FECACA;color:#991B1B{% else %}#ECFEFF;border:1px solid #A5F3FC;color:#155E75{% endif %};font-size:13px;line-height:1.5;">
+        {% if application.payment_status == 'failed' %}
+          <strong>Last Payment Failed:</strong> {{ application.payment_failure_reason|default:"Payment attempt failed." }} Account remains pending until a verified Razorpay payment succeeds.
+        {% else %}
+          <strong>Paid Admission (&#8377;{{ admission_fee|floatformat:2 }}):</strong> Use <strong>Make a Payment</strong> so the member pays from the Member Website, or click <strong>Pay Now</strong> to complete Razorpay checkout at the desk. Account activates automatically upon server verification.
+        {% endif %}
+        {% if not razorpay_ready %}
+          <div style="margin-top:6px;color:#B45309;font-weight:600;">Configure Razorpay Test Mode keys in .env or Payment Settings to enable Pay Now checkout.</div>
+        {% endif %}
+      </div>
+      <form id="adminAdmissionRzpVerifyForm" method="post" action="{% url 'members:application_admin_razorpay_verify' application.pk %}" style="display:none;">
+        {% csrf_token %}
+        <input type="hidden" name="razorpay_order_id" id="admAdmRzpOrderId" />
+        <input type="hidden" name="razorpay_payment_id" id="admAdmRzpPaymentId" />
+        <input type="hidden" name="razorpay_signature" id="admAdmRzpSignature" />
+      </form>
+      {% endif %}
       <form id="requestInfoPanel" class="review-panel" method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="request_info"><h3>What information should the applicant provide?</h3><label for="information_request">Request details *</label><textarea id="information_request" class="appremarks" name="applicant_remarks" minlength="5" required placeholder="Explain exactly what needs clarification or correction.">{{ application.information_request }}</textarea><small>This request appears on the applicant’s verified tracking page.</small><label for="request_internal_notes">Internal notes (only library staff can see these)</label><textarea id="request_internal_notes" class="appremarks" name="internal_remarks">{{ application.internal_remarks }}</textarea><button type="submit" class="review-submit">Send information request</button></form>
       <form id="rejectPanel" class="review-panel" method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="reject"><h3>Reject application</h3><label for="rejection_reason">Reason shown to the applicant *</label><textarea id="rejection_reason" class="appremarks" name="applicant_remarks" minlength="5" required placeholder="Explain why this application was rejected.">{{ application.rejection_reason }}</textarea><button type="submit" class="review-submit" style="background:#dc2626">Confirm rejection</button></form>
     </section>
@@ -68,6 +91,9 @@
 
 {% block extra_js %}
 {% if application.status != 'account_activated' and application.status != 'rejected' %}
+{% if can_collect_admission_fee and razorpay_ready %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+{% endif %}
 <script>
 (() => {
   const controls = [[document.getElementById('openRequestInfo'), document.getElementById('requestInfoPanel')], [document.getElementById('openReject'), document.getElementById('rejectPanel')]];
@@ -86,6 +112,64 @@
       }
     });
   });
+
+  const payBtn = document.getElementById('adminPayNowBtn');
+  if (payBtn) {
+    payBtn.addEventListener('click', async () => {
+      const orig = payBtn.textContent;
+      payBtn.disabled = true;
+      payBtn.textContent = 'Starting Razorpay Test Checkout...';
+      try {
+        const csrf = document.querySelector('#adminAdmissionRzpVerifyForm [name=csrfmiddlewaretoken]').value;
+        const res = await fetch(payBtn.dataset.orderUrl, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrf },
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || 'Could not initiate Razorpay payment.');
+        if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+        const rzp = new Razorpay({
+          key: data.key_id,
+          amount: data.amount,
+          currency: data.currency || 'INR',
+          name: 'Dooars Granthika',
+          description: 'Admission Fee (' + data.application_number + ')',
+          order_id: data.order_id,
+          prefill: { name: data.applicant, email: data.email, contact: data.phone },
+          theme: { color: '#0891B2' },
+          handler: function (resp) {
+            document.getElementById('admAdmRzpOrderId').value = resp.razorpay_order_id;
+            document.getElementById('admAdmRzpPaymentId').value = resp.razorpay_payment_id;
+            document.getElementById('admAdmRzpSignature').value = resp.razorpay_signature;
+            document.getElementById('adminAdmissionRzpVerifyForm').submit();
+          },
+          modal: {
+            ondismiss: function () {
+              payBtn.disabled = false;
+              payBtn.textContent = orig;
+            },
+          },
+        });
+        rzp.on('payment.failed', async function (resp) {
+          const reason = (resp && resp.error && resp.error.description) || 'Razorpay payment failed.';
+          try {
+            await fetch(payBtn.dataset.failUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRFToken': csrf },
+              body: new URLSearchParams({ reason: reason }),
+            });
+          } catch (_) {}
+          alert(reason);
+          window.location.reload();
+        });
+        rzp.open();
+      } catch (err) {
+        alert(err.message || 'Unable to start Razorpay checkout.');
+        payBtn.disabled = false;
+        payBtn.textContent = orig;
+      }
+    });
+  }
 })();
 </script>
 {% endif %}

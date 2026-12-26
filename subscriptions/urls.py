@@ -9,6 +9,8 @@ urlpatterns = [
     # ── Tenant-facing ──────────────────────────────────────────────────────
     path("plans/",                             views.PlansView.as_view(),          name="plans"),
     path("my-subscription/",                  views.MySubscriptionView.as_view(), name="my_subscription"),
+    path("invoices/<int:pk>/razorpay-order/", views.InvoiceRazorpayOrderView.as_view(), name="invoice_razorpay_order"),
+    path("invoices/<int:pk>/razorpay-verify/", views.InvoiceRazorpayVerifyView.as_view(), name="invoice_razorpay_verify"),
     path("checkout/<slug:plan_slug>/",         views.CheckoutView.as_view(),       name="checkout"),
     path("payment-status/<uuid:payment_id>/",           views.PaymentStatusView.as_view(),    name="payment_status"),
     path("payment-status/<uuid:payment_id>/verify/",    views.PaymentVerifyView.as_view(),    name="payment_verify"),

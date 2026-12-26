@@ -65,7 +65,16 @@ from core.security import (
     validate_uploaded_image,
     validate_uploaded_pdf,
 )
-from subscriptions.models import CommonFeature, Feature, FeatureGroup, Plan, PlanEntitlement, Subscription as PlanSubscription
+from subscriptions.models import (
+    CommonFeature,
+    Feature,
+    FeatureAccessAuditLog,
+    FeatureGroup,
+    LibraryFeatureOverride,
+    Plan,
+    PlanEntitlement,
+    Subscription as PlanSubscription,
+)
 from .forms import (
     PlanForm, PlanDeleteForm,
     LibraryFilterForm, LibrarySuspendForm,
@@ -1273,6 +1282,19 @@ def notifications_feed(request):
                 'timestamp': subscription.expiry_date.isoformat(),
             })
 
+    if can_billing or (staff and staff.has_perm_flag('can_manage_plans')) or is_su:
+        for log_entry in ActivityLog.objects.filter(
+            model_name='Plan',
+            action__in=('plan_created', 'plan_updated'),
+            created_at__gte=week_ago,
+        ).order_by('-created_at')[:5]:
+            items.append({
+                'title': 'Subscription plan created' if log_entry.action == 'plan_created' else 'Subscription plan updated',
+                'detail': log_entry.notes or f'Plan #{log_entry.object_id}',
+                'url': reverse('superuser:plans_list'),
+                'timestamp': log_entry.created_at.isoformat(),
+            })
+
     if can_billing:
         for payment in BillingTransaction.objects.filter(
             status=BillingTransaction.STATUS_FAILED,
@@ -1301,9 +1323,155 @@ def notifications_feed(request):
         except Exception:
             pass
 
+    if can_libraries or can_billing:
+        try:
+            from finance.models import ExpenseDeletionRequest
+            for del_req in ExpenseDeletionRequest.objects.filter(
+                status=ExpenseDeletionRequest.STATUS_PENDING,
+            ).select_related('library').order_by('-created_at')[:5]:
+                items.append({
+                    'title': 'Expense deletion request',
+                    'detail': f'{del_req.library.library_name} · ₹{del_req.expense_amount}',
+                    'url': reverse('superuser:expense_deletion_requests'),
+                    'timestamp': del_req.created_at.isoformat(),
+                })
+        except Exception:
+            pass
+
     items.sort(key=lambda item: item['timestamp'], reverse=True)
     items = items[:10]
     return JsonResponse({'items': items, 'count': len(items)})
+
+
+@superuser_view
+@staff_permission_required('can_view_libraries')
+def expense_deletion_requests(request):
+    """Company queue to review written reasons and approve/reject Expense deletions."""
+    from finance.models import ExpenseDeletionRequest
+
+    status_filter = (request.GET.get('status') or 'pending').strip()
+    search = (request.GET.get('q') or '').strip()
+
+    qs = ExpenseDeletionRequest.objects.select_related('library', 'expense')
+    if status_filter in (
+        ExpenseDeletionRequest.STATUS_PENDING,
+        ExpenseDeletionRequest.STATUS_APPROVED,
+        ExpenseDeletionRequest.STATUS_REJECTED,
+    ):
+        qs = qs.filter(status=status_filter)
+    else:
+        status_filter = 'all'
+
+    if search:
+        qs = qs.filter(
+            Q(library__library_name__icontains=search)
+            | Q(library__library_code__icontains=search)
+            | Q(expense_description__icontains=search)
+            | Q(reason__icontains=search)
+            | Q(requested_by__icontains=search)
+        )
+
+    counts = {
+        'total': ExpenseDeletionRequest.objects.count(),
+        'pending': ExpenseDeletionRequest.objects.filter(status=ExpenseDeletionRequest.STATUS_PENDING).count(),
+        'approved': ExpenseDeletionRequest.objects.filter(status=ExpenseDeletionRequest.STATUS_APPROVED).count(),
+        'rejected': ExpenseDeletionRequest.objects.filter(status=ExpenseDeletionRequest.STATUS_REJECTED).count(),
+    }
+
+    page = Paginator(qs, 20).get_page(request.GET.get('page'))
+    return render(request, 'superuser/libraries/expense_deletions.html', {
+        'requests_page': page,
+        'status_filter': status_filter,
+        'search': search,
+        'counts': counts,
+    })
+
+
+@superuser_view
+@staff_permission_required('can_manage_libraries')
+@require_POST
+def expense_deletion_action(request, pk):
+    """Company action to approve (permanently delete expense) or reject a deletion request."""
+    from finance.models import ExpenseDeletionRequest
+
+    del_req = get_object_or_404(
+        ExpenseDeletionRequest.objects.select_related('library', 'expense'),
+        pk=pk,
+    )
+    action = (request.POST.get('action') or '').strip()
+    remarks = (request.POST.get('company_remarks') or '').strip()
+    reviewer_name = request.user.get_full_name() or request.user.username
+
+    if del_req.status != ExpenseDeletionRequest.STATUS_PENDING:
+        messages.info(request, 'This expense deletion request has already been processed.')
+        return redirect('superuser:expense_deletion_requests')
+
+    if action == 'approve':
+        with dj_tx.atomic():
+            if del_req.expense is not None:
+                del_req.expense.delete()
+            del_req.expense = None
+            del_req.status = ExpenseDeletionRequest.STATUS_APPROVED
+            del_req.company_remarks = remarks or 'Approved by Company after written review.'
+            del_req.reviewed_by = reviewer_name[:150]
+            del_req.reviewed_at = timezone.now()
+            del_req.save()
+            ActivityLog.objects.create(
+                model_name='ExpenseDeletionRequest',
+                object_id=del_req.pk,
+                action='expense_deletion_approved',
+                user=request.user,
+                library=del_req.library,
+                notes=f"Deleted expense '{del_req.expense_description}' (₹{del_req.expense_amount}). Reason: {del_req.reason}",
+            )
+        try:
+            from core.email_service import send_admin_activity_notification_email
+            send_admin_activity_notification_email(
+                del_req.library,
+                subject=f"Expense Deletion Approved — {del_req.expense_description}",
+                message=(
+                    f"Your written request to delete the expense '{del_req.expense_description}' "
+                    f"(₹{del_req.expense_amount} on {del_req.expense_date}) has been approved by the Company "
+                    f"and the expense record has been deleted. Remarks: {del_req.company_remarks}"
+                ),
+            )
+        except Exception:
+            pass
+        messages.success(
+            request,
+            f"Approved deletion of '{del_req.expense_description}' (₹{del_req.expense_amount}) for {del_req.library.library_name}.",
+        )
+    elif action == 'reject':
+        del_req.status = ExpenseDeletionRequest.STATUS_REJECTED
+        del_req.company_remarks = remarks or 'Rejected by Company.'
+        del_req.reviewed_by = reviewer_name[:150]
+        del_req.reviewed_at = timezone.now()
+        del_req.save()
+        ActivityLog.objects.create(
+            model_name='ExpenseDeletionRequest',
+            object_id=del_req.pk,
+            action='expense_deletion_rejected',
+            user=request.user,
+            library=del_req.library,
+            notes=f"Rejected deletion of '{del_req.expense_description}' (₹{del_req.expense_amount}). Remarks: {del_req.company_remarks}",
+        )
+        try:
+            from core.email_service import send_admin_activity_notification_email
+            send_admin_activity_notification_email(
+                del_req.library,
+                subject=f"Expense Deletion Rejected — {del_req.expense_description}",
+                message=(
+                    f"Your request to delete the expense '{del_req.expense_description}' "
+                    f"(₹{del_req.expense_amount}) was rejected by the Company. Remarks: {del_req.company_remarks}"
+                ),
+            )
+        except Exception:
+            pass
+        messages.info(request, f"Rejected deletion request for '{del_req.expense_description}'. Expense retained.")
+    else:
+        messages.error(request, 'Invalid action.')
+
+    return redirect('superuser:expense_deletion_requests')
 
 
 
@@ -1383,12 +1551,20 @@ def library_detail(request, pk):
         .order_by('-created_at')[:5]
     )
 
+    custom_overrides = list(
+        LibraryFeatureOverride.objects.filter(library=library)
+        .exclude(mode=LibraryFeatureOverride.MODE_INHERIT)
+        .select_related('feature')
+    )
+
     context = {
         'library':         library,
         'book_count':      book_count,
         'member_count':    member_count,
         'activity_logs':   activity_logs,
         'recent_billing':  recent_billing,
+        'custom_overrides': custom_overrides,
+        'override_count':  len(custom_overrides),
     }
     return render(request, 'superuser/libraries/library_detail.html', context)
 
@@ -1685,27 +1861,35 @@ def _plan_builder_context(form, plan=None):
 @superuser_only
 def plan_create(request):
     form = PlanForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        plan = form.save()                          # ← removed bogus slug auto-gen
-        if plan.is_active and not plan.is_draft and (
-            plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
-        ):
-            from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
-            assign_free_plan_to_unsubscribed_libraries(plan)
-        ActivityLog.log(
-            action='plan_created',
-            model_name='Plan',
-            object_id=plan.pk,
-            user=request.user,
-            notes=f'Plan "{plan.name}" created at ₹{plan.price}/mo',
-        )
-        if form.plan_action == 'draft':
-            messages.success(request, f'Draft "{plan.name or "Untitled plan"}" saved. It is not available for subscriptions.')
-        elif form.plan_action == 'publish':
-            messages.success(request, f'Plan "{plan.name}" published and available for subscriptions.')
+    if request.method == 'POST':
+        if form.is_valid():
+            plan = form.save()                          # ← removed bogus slug auto-gen
+            if plan.is_active and not plan.is_draft and (
+                plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
+            ):
+                from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
+                assign_free_plan_to_unsubscribed_libraries(plan)
+            ActivityLog.log(
+                action='plan_created',
+                model_name='Plan',
+                object_id=plan.pk,
+                user=request.user,
+                notes=f'Plan "{plan.name or "Untitled plan"}" ({"Draft" if plan.is_draft else "Published"}) created at ₹{plan.price if plan.price is not None else "0.00"}/mo',
+            )
+            if form.plan_action == 'draft':
+                messages.success(request, f'Plan draft "{plan.name or "Untitled plan"}" created and saved. Publish it when ready for library signups.')
+            elif form.plan_action == 'publish':
+                messages.success(request, f'Subscription plan "{plan.name}" created and published! Libraries can now subscribe to this plan.')
+            else:
+                messages.success(request, f'Plan "{plan.name or "Untitled plan"}" created.')
+            return redirect('superuser:plans_list')
         else:
-            messages.success(request, f'Plan "{plan.name or "Untitled plan"}" saved.')
-        return redirect('superuser:plan_edit', pk=plan.pk)
+            first_errs = []
+            for fname, errs in form.errors.items():
+                for err in errs:
+                    first_errs.append(err)
+            summary = first_errs[0] if first_errs else 'Please fix the highlighted errors before saving the plan.'
+            messages.error(request, f'Plan could not be created: {summary}')
 
     context = _plan_builder_context(form)
     context['form'] = form
@@ -1717,27 +1901,32 @@ def plan_edit(request, pk):
     plan = get_object_or_404(Plan, pk=pk)
     form = PlanForm(request.POST or None, instance=plan)
 
-    if request.method == 'POST' and form.is_valid():
-        plan = form.save()
-        if plan.is_active and not plan.is_draft and (
-            plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
-        ):
-            from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
-            assign_free_plan_to_unsubscribed_libraries(plan)
-        ActivityLog.log(
-            action='plan_updated',
-            model_name='Plan',
-            object_id=plan.pk,
-            user=request.user,
-            notes=f'Plan "{plan.name}" updated',
-        )
-        if form.plan_action == 'draft':
-            messages.success(request, f'Draft "{plan.name or "Untitled plan"}" saved.')
-        elif form.plan_action == 'publish':
-            messages.success(request, f'Plan "{plan.name}" published.')
+    if request.method == 'POST':
+        if form.is_valid():
+            plan = form.save()
+            if plan.is_active and not plan.is_draft and (
+                plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
+            ):
+                from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
+                assign_free_plan_to_unsubscribed_libraries(plan)
+            ActivityLog.log(
+                action='plan_updated',
+                model_name='Plan',
+                object_id=plan.pk,
+                user=request.user,
+                notes=f'Plan "{plan.name}" updated',
+            )
+            if form.plan_action == 'draft':
+                messages.success(request, f'Draft "{plan.name or "Untitled plan"}" saved.')
+            elif form.plan_action == 'publish':
+                messages.success(request, f'Plan "{plan.name}" published and now live for libraries.')
+            else:
+                messages.success(request, f'Plan "{plan.name or "Untitled plan"}" updated.')
+            return redirect('superuser:plan_edit', pk=plan.pk)
         else:
-            messages.success(request, f'Plan "{plan.name or "Untitled plan"}" updated.')
-        return redirect('superuser:plan_edit', pk=plan.pk)
+            first_errs = [err for errs in form.errors.values() for err in errs]
+            summary = first_errs[0] if first_errs else 'Please fix the highlighted errors.'
+            messages.error(request, f'Plan changes could not be saved: {summary}')
 
     context = _plan_builder_context(form, plan)
     context['form'] = form
@@ -1971,6 +2160,230 @@ def plan_comparison(request):
     })
 
 
+@superuser_only
+def feature_access_hub(request):
+    """Centralized Company Feature Management Hub (Global, Plan-wise, Institution-wise & History)."""
+    Library = _get_library_model()
+    features = list(
+        Feature.objects.exclude(key='staff_limit')
+        .select_related('group')
+        .prefetch_related('dependencies')
+        .order_by('group__sort_order', 'sort_order', 'name')
+    )
+    groups = list(FeatureGroup.objects.filter(is_active=True).order_by('sort_order', 'name'))
+    plans = list(Plan.objects.order_by('display_order', 'price', 'name'))
+    entitlements = PlanEntitlement.objects.filter(plan__in=plans, feature__in=features)
+    by_pair = {(e.plan_id, e.feature_id): e for e in entitlements}
+    common_ids = set(CommonFeature.objects.filter(is_enabled=True).values_list('feature_id', flat=True))
+
+    for feature in features:
+        feature.is_common = feature.pk in common_ids
+        feature.plan_matrix = []
+        for plan in plans:
+            entry = by_pair.get((plan.pk, feature.pk))
+            if feature.is_common:
+                feature.plan_matrix.append({'included': True, 'plan': plan})
+            elif entry is not None:
+                feature.plan_matrix.append({'included': bool(entry.is_enabled), 'plan': plan})
+            elif not plan.feature_catalog_managed and feature.legacy_plan_field:
+                feature.plan_matrix.append({'included': bool(getattr(plan, feature.legacy_plan_field, False)), 'plan': plan})
+            else:
+                feature.plan_matrix.append({'included': False, 'plan': plan})
+
+    libraries = list(
+        Library.objects.select_related('subscription_detail__plan', 'user')
+        .annotate(
+            override_total=Count(
+                'feature_overrides',
+                filter=~Q(feature_overrides__mode=LibraryFeatureOverride.MODE_INHERIT),
+            )
+        )
+        .order_by('library_name')
+    )
+
+    audit_scope = (request.GET.get('scope') or '').strip()
+    audit_qs = FeatureAccessAuditLog.objects.select_related('feature', 'library', 'plan', 'actor')
+    if audit_scope:
+        audit_qs = audit_qs.filter(scope=audit_scope)
+    audit_logs = list(audit_qs[:80])
+
+    return render(request, 'superuser/subscriptions/feature_access_hub.html', {
+        'feature_groups': groups,
+        'features': features,
+        'plans': plans,
+        'libraries': libraries,
+        'audit_logs': audit_logs,
+        'audit_scope': audit_scope,
+        'active_tab': request.GET.get('tab', 'global'),
+        'globally_locked_count': sum(1 for f in features if f.is_globally_locked),
+        'globally_disabled_count': sum(1 for f in features if not f.is_active),
+        'override_total_count': LibraryFeatureOverride.objects.exclude(mode=LibraryFeatureOverride.MODE_INHERIT).count(),
+    })
+
+
+@superuser_only
+@require_POST
+def feature_global_action(request, pk):
+    """Apply Global Enable/Disable or Global Lock/Unlock (Priority 1) and audit-log it."""
+    feature = get_object_or_404(Feature, pk=pk)
+    action = (request.POST.get('action') or '').strip()
+    reason = (request.POST.get('reason') or '').strip()[:255]
+    prev_state = f"{'Active' if feature.is_active else 'Disabled'} / {'Locked' if feature.is_globally_locked else 'Unlocked'}"
+
+    if action == 'disable':
+        feature.is_active = False
+        if reason:
+            feature.global_lock_reason = reason
+        feature.save(update_fields=['is_active', 'global_lock_reason', 'updated_at'])
+        audit_action = 'global_disabled'
+        messages.warning(request, f'"{feature.name}" is now globally DISABLED for all libraries.')
+    elif action == 'enable':
+        feature.is_active = True
+        feature.is_globally_locked = False
+        feature.global_lock_reason = ''
+        feature.save(update_fields=['is_active', 'is_globally_locked', 'global_lock_reason', 'updated_at'])
+        audit_action = 'global_enabled'
+        messages.success(request, f'"{feature.name}" is now globally ENABLED & UNLOCKED.')
+    elif action == 'lock':
+        feature.is_globally_locked = True
+        if reason:
+            feature.global_lock_reason = reason
+        feature.save(update_fields=['is_globally_locked', 'global_lock_reason', 'updated_at'])
+        audit_action = 'global_locked'
+        messages.warning(request, f'"{feature.name}" is now globally LOCKED across all plans & institutions.')
+    elif action == 'unlock':
+        feature.is_globally_locked = False
+        feature.global_lock_reason = ''
+        feature.save(update_fields=['is_globally_locked', 'global_lock_reason', 'updated_at'])
+        audit_action = 'global_unlocked'
+        messages.success(request, f'"{feature.name}" is now globally UNLOCKED.')
+    else:
+        messages.error(request, 'Invalid global feature action.')
+        return redirect('superuser:feature_access_hub')
+
+    new_state = f"{'Active' if feature.is_active else 'Disabled'} / {'Locked' if feature.is_globally_locked else 'Unlocked'}"
+    FeatureAccessAuditLog.objects.create(
+        scope=FeatureAccessAuditLog.SCOPE_GLOBAL,
+        feature=feature,
+        actor=request.user,
+        action=audit_action,
+        previous_state=prev_state,
+        new_state=new_state,
+        reason=reason,
+    )
+    ActivityLog.log(
+        action=audit_action,
+        model_name='Feature',
+        object_id=feature.pk,
+        user=request.user,
+        notes=f'{feature.key}: {prev_state} -> {new_state}' + (f' ({reason})' if reason else ''),
+    )
+    return redirect('superuser:feature_access_hub')
+
+
+@superuser_only
+def library_feature_controls(request, pk):
+    """Per-Institution Feature Access Matrix & Custom Override Editor (Priority 2)."""
+    Library = _get_library_model()
+    library = get_object_or_404(Library.objects.select_related('user', 'subscription_detail__plan'), pk=pk)
+    from subscriptions.features import evaluate_library_feature, get_active_plan, sync_library_feature_settings
+
+    if request.method == 'POST':
+        valid_modes = {m for m, _ in LibraryFeatureOverride.MODE_CHOICES}
+        features_all = list(Feature.objects.exclude(key='staff_limit'))
+        reason = (request.POST.get('reason') or '').strip()[:255]
+        changed = 0
+        with dj_tx.atomic():
+            for feature in features_all:
+                field_name = f'override_{feature.pk}'
+                if field_name not in request.POST:
+                    continue
+                new_mode = (request.POST.get(field_name) or LibraryFeatureOverride.MODE_INHERIT).strip()
+                if new_mode not in valid_modes:
+                    continue
+                existing = LibraryFeatureOverride.objects.filter(library=library, feature=feature).first()
+                old_mode = existing.mode if existing else LibraryFeatureOverride.MODE_INHERIT
+                if new_mode == LibraryFeatureOverride.MODE_INHERIT:
+                    if existing is not None:
+                        existing.delete()
+                        changed += 1
+                else:
+                    if existing is None or existing.mode != new_mode or (reason and existing.reason != reason):
+                        LibraryFeatureOverride.objects.update_or_create(
+                            library=library,
+                            feature=feature,
+                            defaults={
+                                'mode': new_mode,
+                                'reason': reason,
+                                'updated_by': request.user,
+                            },
+                        )
+                        changed += 1
+                    else:
+                        continue
+                if old_mode != new_mode:
+                    FeatureAccessAuditLog.objects.create(
+                        scope=FeatureAccessAuditLog.SCOPE_OVERRIDE,
+                        feature=feature,
+                        library=library,
+                        actor=request.user,
+                        action=f'override_{new_mode}',
+                        previous_state=old_mode,
+                        new_state=new_mode,
+                        reason=reason or f'Company override updated for {library.library_name}',
+                    )
+        sync_library_feature_settings(library)
+        if changed:
+            ActivityLog.log(
+                action='library_feature_overrides_updated',
+                library=library,
+                user=request.user,
+                notes=f'{changed} feature override(s) updated for {library.library_name}.',
+            )
+            messages.success(request, f'Updated {changed} custom feature access rule(s) for "{library.library_name}".')
+        else:
+            messages.info(request, 'No feature override changes were detected.')
+        return redirect('superuser:library_feature_controls', pk=library.pk)
+
+    active_plan = get_active_plan(library)
+    overrides = {
+        ov.feature_id: ov
+        for ov in LibraryFeatureOverride.objects.filter(library=library)
+    }
+    features = list(
+        Feature.objects.exclude(key='staff_limit')
+        .select_related('group')
+        .order_by('group__sort_order', 'sort_order', 'name')
+    )
+    groups_map = {}
+    groups_ordered = []
+    for feature in features:
+        ev = evaluate_library_feature(library, feature.key)
+        ov = overrides.get(feature.pk)
+        row = {
+            'feature': feature,
+            'eval': ev,
+            'override_mode': ov.mode if ov else LibraryFeatureOverride.MODE_INHERIT,
+            'override_reason': ov.reason if ov else '',
+        }
+        if feature.group_id not in groups_map:
+            groups_map[feature.group_id] = {'group': feature.group, 'rows': []}
+            groups_ordered.append(groups_map[feature.group_id])
+        groups_map[feature.group_id]['rows'].append(row)
+
+    recent_audits = list(
+        FeatureAccessAuditLog.objects.filter(library=library)
+        .select_related('feature', 'actor')[:25]
+    )
+    return render(request, 'superuser/libraries/library_feature_controls.html', {
+        'library': library,
+        'active_plan': active_plan,
+        'feature_groups': groups_ordered,
+        'override_choices': LibraryFeatureOverride.MODE_CHOICES,
+        'recent_audits': recent_audits,
+    })
+
+
 # ─────────────────────────────────────────────
 #  Billing Transactions
 # ─────────────────────────────────────────────
@@ -2072,10 +2485,80 @@ def invoices(request):
     paginator = Paginator(qs, 30)
     page      = paginator.get_page(request.GET.get('page', 1))
 
+    from finance.razorpay_config import get_razorpay_credentials
+    creds = get_razorpay_credentials(platform_only=True)
+
     return render(request, 'superuser/billing/invoices.html', {
-        'invoices': page,
-        'form':     form,
+        'invoices':       page,
+        'form':           form,
+        'razorpay_ready': creds.is_configured(),
     })
+
+
+@staff_permission_required('can_manage_billing')
+@require_POST
+def invoice_mark_cash_paid(request, pk):
+    from .invoice_service import settle_invoice_payment
+
+    invoice = get_object_or_404(Invoice.objects.select_related('library'), pk=pk)
+    if invoice.status not in (Invoice.STATUS_UNPAID, Invoice.STATUS_OVERDUE):
+        messages.warning(request, f'Invoice {invoice.number} is already {invoice.get_status_display().lower()}.')
+        return redirect('superuser:invoices')
+
+    settle_invoice_payment(
+        invoice,
+        method='cash',
+        actor=request.user,
+        notes=f'Cash payment recorded by {request.user.get_full_name() or request.user.username}',
+    )
+    messages.success(request, f'Invoice {invoice.number} marked Paid in Cash (₹{invoice.total}).')
+    return redirect('superuser:invoices')
+
+
+@staff_permission_required('can_manage_billing')
+@require_POST
+def invoice_razorpay_order(request, pk):
+    from .invoice_service import create_invoice_razorpay_order
+    from finance.razorpay_service import RazorpayVerificationError
+
+    invoice = get_object_or_404(Invoice.objects.select_related('library'), pk=pk)
+    try:
+        payload = create_invoice_razorpay_order(invoice)
+        return JsonResponse(payload)
+    except RazorpayVerificationError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except Exception:
+        return JsonResponse({'error': 'Could not initiate Razorpay order for invoice.'}, status=502)
+
+
+@staff_permission_required('can_manage_billing')
+@require_POST
+def invoice_razorpay_verify(request, pk):
+    from .invoice_service import verify_and_settle_invoice_razorpay
+    from finance.razorpay_service import RazorpayVerificationError
+
+    invoice = get_object_or_404(Invoice.objects.select_related('library'), pk=pk)
+    order_id = (request.POST.get('razorpay_order_id') or '').strip()
+    payment_id = (request.POST.get('razorpay_payment_id') or '').strip()
+    signature = (request.POST.get('razorpay_signature') or '').strip()
+    if not (order_id and payment_id and signature):
+        messages.error(request, 'Missing Razorpay verification details.')
+        return redirect('superuser:invoices')
+
+    try:
+        verify_and_settle_invoice_razorpay(
+            invoice,
+            order_id=order_id,
+            payment_id=payment_id,
+            signature=signature,
+            actor=request.user,
+        )
+        messages.success(request, f'Invoice {invoice.number} paid via Razorpay ({payment_id}).')
+    except RazorpayVerificationError as exc:
+        messages.error(request, str(exc))
+    except Exception:
+        messages.error(request, 'Razorpay verification failed for this invoice.')
+    return redirect('superuser:invoices')
 
 
 @staff_permission_required('can_manage_billing')
@@ -2342,7 +2825,7 @@ def settings_save(request, section):
     }
     allowed_keys = {
         'site_name', 'support_email', 'timezone', 'currency', 'default_trial_days',
-        'grace_period_days', 'tax_rate', 'invoice_prefix', 'notify_emails',
+        'grace_period_days', 'tax_rate', 'invoice_prefix', 'notify_emails', 'payment_gateway',
         'allow_registrations', 'allow_trials', 'maintenance_mode',
         'auto_invoice_email', 'auto_payment_reminder', 'auto_activate_on_payment',
         'notify_new_library', 'notify_expiry_7d', 'notify_failed_payment', 'notify_weekly_digest',
@@ -2351,6 +2834,8 @@ def settings_save(request, section):
     data = {}
     for key, value in request.POST.items():
         if key in allowed_keys:
+            if key == 'payment_gateway' and value not in ('razorpay', 'cash'):
+                value = 'razorpay'
             data[key] = value
 
     # Only toggle booleans belonging to this section (preserve other tabs' settings)

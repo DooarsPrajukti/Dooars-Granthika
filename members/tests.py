@@ -373,8 +373,11 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertEqual(resp_tea.status_code, 302)
         tea = Member.objects.get(owner=self.owner, email="meera.tea@example.com")
 
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
         self.library.institute_type = "public_library"
         self.library.save(update_fields=["institute_type", "updated_at"])
+        id_pdf = SimpleUploadedFile("govt_id.pdf", b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF", content_type="application/pdf")
         resp_gen = self.client.post(
             reverse("members:member_add"),
             {
@@ -386,6 +389,9 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
                 "date_of_birth": "1995-11-10",
                 "gender": "M",
                 "area_type": "urban",
+                "govt_id_type": "aadhaar",
+                "roll_number": "1234-5678-9012",
+                "govt_id_upload": id_pdf,
                 "occupation": "Writer",
                 "status": "active",
             },
@@ -406,6 +412,38 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             self.assertEqual(len(card_reader.pages), 1)
             self.assertAlmostEqual(float(card_reader.pages[0].mediabox.width), 595.28, delta=1)
             self.assertAlmostEqual(float(card_reader.pages[0].mediabox.height), 419.53, delta=1)
+
+    def test_general_member_add_requires_government_id_fields(self):
+        self.library.institute_type = "public_library"
+        self.library.save(update_fields=["institute_type", "updated_at"])
+
+        get_resp = self.client.get(reverse("members:member_add"))
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode("utf-8")
+        self.assertIn('<label for="rollNumber" id="roll-label" class="required">Government ID Number</label>', html)
+        self.assertIn('<label for="govtIdType" class="required">Government ID Type</label>', html)
+        self.assertIn('<label for="govtIdUpload" class="required">Government ID Card Photo / PDF</label>', html)
+
+        post_resp = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "general",
+                "first_name": "Missing",
+                "last_name": "IdUser",
+                "email": "missing.id@example.com",
+                "phone": "9876543999",
+                "date_of_birth": "1995-11-10",
+                "gender": "M",
+                "area_type": "urban",
+                "status": "active",
+            },
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertFalse(Member.objects.filter(owner=self.owner, email="missing.id@example.com").exists())
+        err_html = post_resp.content.decode("utf-8")
+        self.assertIn("Please select a Government ID Type.", err_html)
+        self.assertIn("Please enter the Government ID Number.", err_html)
+        self.assertIn("Please upload a Government ID Card Photo or PDF.", err_html)
 
     def test_bulk_member_import_csv_and_template(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

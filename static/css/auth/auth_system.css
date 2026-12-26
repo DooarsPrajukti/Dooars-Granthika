@@ -965,7 +965,8 @@ a:hover {
 }
 
 .auth-status-badge.is-information_required,
-.auth-status-badge.is-waiting_list {
+.auth-status-badge.is-waiting_list,
+.auth-status-badge.is-payment_pending {
   background: var(--auth-warning-bg);
   border-color: var(--auth-warning-border);
   color: var(--auth-warning);

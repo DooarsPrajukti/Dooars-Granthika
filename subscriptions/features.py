@@ -89,114 +89,278 @@ def library_has_active_subscription(library: Optional[Library]) -> bool:
     return get_active_plan(library) is not None
 
 
-def library_has_feature(library: Optional[Library], feature: str, _visited=None, _ignore_user_setting=False) -> bool:
-    """
-    Check feature access against the library's current active Plan. Missing
-    subscription state fails closed.
-    """
-    if library is None:
+FEATURE_ALIASES = {
+    "student_portal": "student_portal",
+    "teacher_portal": "teacher_portal",
+    "member_portal": "member_portal",
+    "advance_booking": "advance_booking",
+    "prebooking": "advance_booking",
+    "reports": "reports",
+    "export": "data_export",
+    "sms": "sms_notifications",
+    "email_reminders": "email_reminders",
+    "api_access": "api_access",
+    "custom_branding": "custom_branding",
+    "priority_support": "priority_support",
+}
+
+_STUDENT_KEYS = {
+    "student_portal", "student_dashboard", "student_profile", "student_book_catalog",
+    "student_book_details", "student_borrowed_books", "student_book_requests",
+    "student_prebooking", "student_renewals", "student_fines", "student_payment_history",
+    "student_notifications",
+}
+_TEACHER_KEYS = {
+    "teacher_portal", "teacher_dashboard", "teacher_profile", "teacher_book_catalog",
+    "teacher_borrowing", "teacher_classrooms", "teacher_study_materials",
+}
+_MEMBER_KEYS = {
+    "member_portal", "member_dashboard", "member_profile", "member_book_catalog",
+    "member_borrowing_history", "member_book_requests", "member_prebooking",
+    "member_renewals", "member_fines", "member_payment_history", "member_notifications",
+}
+
+
+def _is_role_eligible(library: Library, key: str) -> bool:
+    if key in _STUDENT_KEYS and not is_institution_library(library):
         return False
+    if key in _TEACHER_KEYS and not is_institution_library(library):
+        return False
+    if key in _MEMBER_KEYS and not is_public_library(library):
+        return False
+    return True
 
-    if _visited is None:
-        _visited = set()
 
-    aliases = {
-        "student_portal": "student_portal",
-        "teacher_portal": "teacher_portal",
-        "member_portal": "member_portal",
-        "advance_booking": "advance_booking",
-        "prebooking": "advance_booking",
-        "reports": "reports",
-        "export": "data_export",
-        "sms": "sms_notifications",
-        "email_reminders": "email_reminders",
-        "api_access": "api_access",
-        "custom_branding": "custom_branding",
-        "priority_support": "priority_support",
+def evaluate_library_feature(
+    library: Optional[Library],
+    feature: str,
+    _visited=None,
+    _ignore_user_setting: bool = False,
+) -> dict:
+    """
+    Evaluate a feature for *library* using the 4-level priority hierarchy:
+      1. Global Company Restriction (Feature.is_active / Feature.is_globally_locked)
+      2. Institution-Specific Company Override (LibraryFeatureOverride)
+      3. Subscription Plan Entitlement (PlanEntitlement / CommonFeature)
+      4. Institution Admin Feature Toggle (LibraryFeatureSetting)
+    """
+    base = {
+        "key": feature,
+        "allowed": False,
+        "eligible": False,
+        "locked_by_company": False,
+        "enabled_by_company": False,
+        "upgrade_required": False,
+        "can_admin_toggle": False,
+        "admin_enabled": False,
+        "override_mode": "inherit",
+        "status_code": "unavailable",
+        "status_label": "Unavailable",
+        "reason": "",
     }
-    key = aliases.get(feature, feature)
-    if key in _visited:
-        return False
-    visited = set(_visited)
+    if library is None:
+        return base
+
+    visited = set(_visited or ())
+    key = FEATURE_ALIASES.get(feature, feature)
+    base["key"] = key
+    if key in visited:
+        return base
     visited.add(key)
-    from subscriptions.models import Feature
+
+    from subscriptions.models import (
+        CommonFeature,
+        Feature,
+        LibraryFeatureOverride,
+        LibraryFeatureSetting,
+    )
 
     try:
-        catalog_feature = Feature.objects.get(key=key, is_active=True)
+        catalog_feature = Feature.objects.get(key=key)
     except Feature.DoesNotExist:
-        return False
+        return base
 
     if catalog_feature.implementation_status not in (Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL):
-        return False
+        base["status_code"] = "unavailable"
+        base["status_label"] = "Unavailable"
+        return base
 
-    # Before the company creates its first plan, implemented capabilities are
-    # available without subscription, role, or per-library toggle restrictions.
-    # Planned/deprecated capabilities stay unavailable (for example SMS until
-    # provider credentials exist).
-    if not company_plans_configured():
-        _save_feature_lock_state(library, catalog_feature, True, effective=True)
-        return True
-
-    plan = get_active_plan(library)
-    if plan is None:
-        _save_feature_lock_state(library, catalog_feature, False)
-        return False
-
-    from subscriptions.models import CommonFeature
-    common_enabled = CommonFeature.objects.filter(feature=catalog_feature, is_enabled=True).exists()
-
-    role_eligible = True
-    if key in {"student_portal", "student_dashboard", "student_profile", "student_book_catalog",
-               "student_book_details", "student_borrowed_books", "student_book_requests",
-               "student_prebooking", "student_renewals", "student_fines", "student_payment_history",
-               "student_notifications"} and not is_institution_library(library):
-        role_eligible = False
-    if key in {"teacher_portal", "teacher_dashboard", "teacher_profile", "teacher_book_catalog",
-               "teacher_borrowing", "teacher_classrooms", "teacher_study_materials"} and not is_institution_library(library):
-        role_eligible = False
-    if key in {"member_portal", "member_dashboard", "member_profile", "member_book_catalog",
-               "member_borrowing_history", "member_book_requests", "member_prebooking",
-               "member_renewals", "member_fines", "member_payment_history", "member_notifications"} and not is_public_library(library):
-        role_eligible = False
-
-    if common_enabled:
-        enabled = True
-    elif plan.feature_catalog_managed:
-        entitlement = plan.feature_entitlements.filter(feature=catalog_feature).only("is_enabled").first()
-        enabled = bool(entitlement and entitlement.is_enabled)
-    else:
-        # Existing plans remain on their exact legacy configuration until a Super Admin
-        # reviews and saves the granular catalog selection for that plan.
-        enabled = (
-            bool(getattr(plan, catalog_feature.legacy_plan_field, False))
-            if catalog_feature.legacy_plan_field else True
-        )
-
-    plan_eligible = bool(enabled and role_eligible)
-    for dependency in catalog_feature.dependencies.all():
-        if dependency.key != key and not library_has_feature(
-            library, dependency.key, visited, _ignore_user_setting=True
-        ):
-            plan_eligible = False
-            break
-
-    if not plan_eligible:
+    # ── Priority 1: Global Company Restriction ───────────────────────────────
+    if not catalog_feature.is_active:
         _save_feature_lock_state(library, catalog_feature, False, effective=False)
-        return False
+        return {
+            **base,
+            "locked_by_company": True,
+            "status_code": "disabled_by_company",
+            "status_label": "Disabled by Company",
+            "reason": catalog_feature.global_lock_reason or "Globally disabled by platform administrator.",
+        }
+
+    if catalog_feature.is_globally_locked:
+        _save_feature_lock_state(library, catalog_feature, False, effective=False)
+        return {
+            **base,
+            "locked_by_company": True,
+            "status_code": "locked_by_company",
+            "status_label": "Locked by Company",
+            "reason": catalog_feature.global_lock_reason or "Globally locked by platform administrator.",
+        }
+
+    # ── Role eligibility (Academic Institution vs Public Library) ─────────────
+    role_eligible = _is_role_eligible(library, key)
+    if not role_eligible:
+        _save_feature_lock_state(library, catalog_feature, False, effective=False)
+        return {
+            **base,
+            "status_code": "not_applicable",
+            "status_label": "Not Applicable for Library Type",
+        }
+
+    # ── Priority 2: Institution-Specific Company Override ────────────────────
+    override = (
+        LibraryFeatureOverride.objects.filter(library=library, feature=catalog_feature)
+        .only("mode", "reason")
+        .first()
+    )
+    override_mode = override.mode if override else LibraryFeatureOverride.MODE_INHERIT
+    override_reason = override.reason if override else ""
+
+    if override_mode == LibraryFeatureOverride.MODE_LOCK:
+        _save_feature_lock_state(library, catalog_feature, False, effective=False)
+        return {
+            **base,
+            "override_mode": override_mode,
+            "locked_by_company": True,
+            "status_code": "locked_by_company",
+            "status_label": "Locked by Company",
+            "reason": override_reason or "Locked for this library by platform administrator.",
+        }
+
+    if override_mode == LibraryFeatureOverride.MODE_DISABLE:
+        _save_feature_lock_state(library, catalog_feature, False, effective=False)
+        return {
+            **base,
+            "override_mode": override_mode,
+            "locked_by_company": True,
+            "status_code": "disabled_by_company",
+            "status_label": "Disabled by Company",
+            "reason": override_reason or "Disabled for this library by platform administrator.",
+        }
+
+    override_granted = override_mode == LibraryFeatureOverride.MODE_GRANT
+
+    # ── Priority 3: Subscription Plan Entitlement ────────────────────────────
+    plans_exist = company_plans_configured()
+    plan_enabled = False
+    has_active_plan = True
+    if override_granted:
+        plan_enabled = True
+    elif not plans_exist:
+        plan_enabled = True
+    else:
+        plan = get_active_plan(library)
+        if plan is None:
+            has_active_plan = False
+            plan_enabled = False
+        else:
+            common_enabled = CommonFeature.objects.filter(feature=catalog_feature, is_enabled=True).exists()
+            if common_enabled:
+                plan_enabled = True
+            elif plan.feature_catalog_managed:
+                entitlement = plan.feature_entitlements.filter(feature=catalog_feature).only("is_enabled").first()
+                plan_enabled = bool(entitlement and entitlement.is_enabled)
+            else:
+                plan_enabled = (
+                    bool(getattr(plan, catalog_feature.legacy_plan_field, False))
+                    if catalog_feature.legacy_plan_field
+                    else True
+                )
+
+    if not plan_enabled:
+        _save_feature_lock_state(library, catalog_feature, False, effective=False)
+        return {
+            **base,
+            "override_mode": override_mode,
+            "upgrade_required": True,
+            "status_code": "upgrade_required" if not has_active_plan else "not_in_plan",
+            "status_label": "Upgrade Required" if not has_active_plan else "Not Included in Current Plan",
+        }
+
+    # Check upstream dependencies (Priority 1/2/3 level)
+    for dependency in catalog_feature.dependencies.all():
+        if dependency.key != key:
+            dep_eval = evaluate_library_feature(library, dependency.key, visited, _ignore_user_setting=True)
+            if not dep_eval["allowed"]:
+                _save_feature_lock_state(library, catalog_feature, False, effective=False)
+                return {
+                    **base,
+                    "override_mode": override_mode,
+                    "locked_by_company": dep_eval["locked_by_company"],
+                    "upgrade_required": dep_eval["upgrade_required"],
+                    "status_code": dep_eval["status_code"],
+                    "status_label": dep_eval["status_label"],
+                    "reason": dep_eval["reason"],
+                }
+
+    can_toggle = catalog_feature.feature_type == Feature.TYPE_BOOLEAN
     if _ignore_user_setting:
-        return True
-    from subscriptions.models import LibraryFeatureSetting
-    setting = LibraryFeatureSetting.objects.filter(library=library, feature=catalog_feature).only(
-        "id", "is_enabled", "plan_eligible", "is_locked", "effective_enabled"
-    ).first()
-    effective = setting is None or setting.is_enabled
+        return {
+            **base,
+            "allowed": True,
+            "eligible": True,
+            "enabled_by_company": override_granted,
+            "can_admin_toggle": can_toggle,
+            "admin_enabled": True,
+            "override_mode": override_mode,
+            "status_code": "enabled_by_company" if override_granted else "available",
+            "status_label": "Enabled by Company" if override_granted else "Available",
+            "reason": override_reason,
+        }
+
+    # ── Priority 4: Institution Admin Feature Toggle ─────────────────────────
+    setting = (
+        LibraryFeatureSetting.objects.filter(library=library, feature=catalog_feature)
+        .only("id", "is_enabled", "plan_eligible", "is_locked", "effective_enabled")
+        .first()
+    )
+    admin_enabled = setting is None or setting.is_enabled
+    effective = admin_enabled
     if effective:
         for dependency in catalog_feature.dependencies.all():
-            if dependency.key != key and not library_has_feature(library, dependency.key, visited):
-                effective = False
-                break
-    _save_feature_lock_state(library, catalog_feature, plan_eligible, effective=effective, existing_setting=setting)
-    return effective
+            if dependency.key != key:
+                dep_full = evaluate_library_feature(library, dependency.key, visited, _ignore_user_setting=False)
+                if not dep_full["allowed"]:
+                    effective = False
+                    break
+
+    _save_feature_lock_state(library, catalog_feature, True, effective=effective, existing_setting=setting)
+    return {
+        **base,
+        "allowed": bool(effective),
+        "eligible": True,
+        "enabled_by_company": override_granted,
+        "can_admin_toggle": can_toggle,
+        "admin_enabled": bool(admin_enabled),
+        "override_mode": override_mode,
+        "status_code": "enabled_by_company" if override_granted else "available",
+        "status_label": "Enabled by Company" if override_granted else "Available",
+        "reason": override_reason,
+    }
+
+
+def library_has_feature(library: Optional[Library], feature: str, _visited=None, _ignore_user_setting=False) -> bool:
+    """
+    Check feature access against Global Restriction, Institution Override,
+    Active Subscription Plan, and Institution Admin Toggle. Fails closed.
+    """
+    return bool(
+        evaluate_library_feature(
+            library,
+            feature,
+            _visited=_visited,
+            _ignore_user_setting=_ignore_user_setting,
+        )["allowed"]
+    )
 
 
 def _save_feature_lock_state(library, feature, eligible: bool, effective: Optional[bool] = None, existing_setting=None) -> None:
@@ -241,77 +405,47 @@ def _save_feature_lock_state(library, feature, eligible: bool, effective: Option
 
 
 def sync_library_feature_settings(library: Optional[Library]) -> list[dict]:
-    """Return the full registry with persisted effective/locked state for settings UI."""
+    """Return the full feature registry with priority-resolved states for *library*."""
     if library is None:
         return []
     from subscriptions.models import Feature, LibraryFeatureSetting
 
-    features = list(Feature.objects.filter(is_active=True).select_related("group").prefetch_related("dependencies"))
+    features = list(
+        Feature.objects.exclude(key="staff_limit")
+        .select_related("group")
+        .prefetch_related("dependencies")
+    )
+    evaluations = {}
+    for feature in features:
+        evaluations[feature.pk] = evaluate_library_feature(library, feature.key)
+
     settings_by_feature = {
         setting.feature_id: setting
         for setting in LibraryFeatureSetting.objects.filter(library=library, feature__in=features)
     }
-    unrestricted = not company_plans_configured()
-    if unrestricted:
-        to_create = []
-        to_update = []
-        now = timezone.now()
-        for feature in features:
-            if feature.implementation_status not in (Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL):
-                continue
-            existing = settings_by_feature.get(feature.pk)
-            if existing is None:
-                new_setting = LibraryFeatureSetting(
-                    library=library,
-                    feature=feature,
-                    is_enabled=True,
-                    effective_enabled=True,
-                    plan_eligible=True,
-                    is_locked=False,
-                )
-                to_create.append(new_setting)
-                settings_by_feature[feature.pk] = new_setting
-            elif (
-                not existing.is_enabled
-                or not existing.effective_enabled
-                or not existing.plan_eligible
-                or existing.is_locked
-            ):
-                existing.is_enabled = True
-                existing.effective_enabled = True
-                existing.plan_eligible = True
-                existing.is_locked = False
-                existing.updated_at = now
-                to_update.append(existing)
-        if to_create:
-            LibraryFeatureSetting.objects.bulk_create(to_create, ignore_conflicts=True)
-            settings_by_feature = {
-                setting.feature_id: setting
-                for setting in LibraryFeatureSetting.objects.filter(library=library, feature__in=features)
-            }
-        if to_update:
-            LibraryFeatureSetting.objects.bulk_update(
-                to_update,
-                ["is_enabled", "effective_enabled", "plan_eligible", "is_locked", "updated_at"],
-            )
-    else:
-        for feature in features:
-            library_has_feature(library, feature.key)
-        settings_by_feature = {
-            setting.feature_id: setting
-            for setting in LibraryFeatureSetting.objects.filter(library=library, feature__in=features)
-        }
-    return [
-        {
+    results = []
+    for feature in features:
+        ev = evaluations[feature.pk]
+        if ev["status_code"] == "not_applicable":
+            continue
+        setting = settings_by_feature.get(feature.pk)
+        results.append({
             "feature": feature,
-            "setting": settings_by_feature.get(feature.pk),
-            "eligible": bool(settings_by_feature.get(feature.pk) and settings_by_feature[feature.pk].plan_eligible),
-            "locked": bool(not settings_by_feature.get(feature.pk) or settings_by_feature[feature.pk].is_locked),
-            "enabled": bool(settings_by_feature.get(feature.pk) and settings_by_feature[feature.pk].is_enabled),
-            "effective_enabled": bool(settings_by_feature.get(feature.pk) and settings_by_feature[feature.pk].effective_enabled),
-        }
-        for feature in features
-    ]
+            "setting": setting,
+            "eligible": bool(ev["eligible"]),
+            "locked": not bool(ev["eligible"]),
+            "enabled": bool(ev["admin_enabled"]),
+            "effective_enabled": bool(ev["allowed"]),
+            "status_code": ev["status_code"],
+            "status_label": ev["status_label"],
+            "upgrade_required": bool(ev["upgrade_required"]),
+            "locked_by_company": bool(ev["locked_by_company"]),
+            "enabled_by_company": bool(ev["enabled_by_company"]),
+            "can_admin_toggle": bool(ev["can_admin_toggle"]),
+            "override_mode": ev["override_mode"],
+            "reason": ev["reason"],
+        })
+    return results
 
 
 PLAN_LIMIT_FEATURES = {

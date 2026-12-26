@@ -1,0 +1,124 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Feature Overrides — {{ library.library_name }}{% endblock %}
+{% block breadcrumb %}Institution Feature Access{% endblock %}
+{% block nav_libraries %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ library.library_name }} — Feature Access &amp; Overrides</h1>
+    <p class="page-subtitle">
+      {{ library.library_code }} &middot; {{ library.get_institute_type_display }} &middot; Active Plan:
+      <strong>{% if active_plan %}{{ active_plan.name }}{% else %}None{% endif %}</strong>
+    </p>
+  </div>
+  <div class="page-actions">
+    <a href="{% url 'superuser:library_detail' library.pk %}" class="btn btn-secondary">← Library Detail</a>
+    <a href="{% url 'superuser:feature_access_hub' %}" class="btn btn-secondary">Feature Hub</a>
+  </div>
+</div>
+
+<div class="alert alert-info" style="margin-bottom:18px;">
+  <span class="alert-icon">ℹ</span>
+  <div class="alert-text">
+    <strong>Priority Order:</strong> Global Restriction overrides Institution Override, which overrides Plan Entitlement, which restricts Institution Admin toggles.
+  </div>
+</div>
+
+<form method="post">
+  {% csrf_token %}
+  <div class="card mb-2">
+    <div class="card-body" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+      <div style="flex:1 1 320px;">
+        <label class="form-label" for="override-reason">Audit Reason / Note (optional)</label>
+        <input id="override-reason" type="text" name="reason" class="form-control" placeholder="e.g. Custom enterprise trial grant, compliance lock...">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary">Save Institution Overrides</button>
+      </div>
+    </div>
+  </div>
+
+  {% for bucket in feature_groups %}
+  <div class="card mb-2">
+    <div class="card-header">
+      <span class="card-title">{{ bucket.group.name }}</span>
+      <span class="text-muted" style="font-size:12px;">{{ bucket.group.description }}</span>
+    </div>
+    <div class="table-wrapper" style="border:none;border-radius:0;">
+      <table>
+        <thead>
+          <tr>
+            <th>Feature</th>
+            <th>Effective Status</th>
+            <th>Company Override Rule</th>
+            <th>Key</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in bucket.rows %}
+          <tr>
+            <td class="td-name">
+              {{ row.feature.name }}
+              <div class="text-muted" style="font-size:12px;font-weight:400;white-space:normal;">{{ row.feature.description }}</div>
+              {% if row.override_reason %}<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Saved note: {{ row.override_reason }}</div>{% endif %}
+            </td>
+            <td>
+              {% if row.eval.status_code == 'disabled_by_company' %}
+                <span class="badge badge-danger">Disabled by Company</span>
+              {% elif row.eval.status_code == 'locked_by_company' %}
+                <span class="badge badge-warning">Locked by Company</span>
+              {% elif row.eval.status_code == 'enabled_by_company' %}
+                <span class="badge badge-info">Enabled by Company</span>
+              {% elif row.eval.status_code == 'available' %}
+                <span class="badge badge-active">{% if row.eval.allowed %}Available{% else %}Off (Admin Toggle){% endif %}</span>
+              {% elif row.eval.status_code == 'not_applicable' %}
+                <span class="badge badge-neutral">N/A for Library Type</span>
+              {% else %}
+                <span class="badge badge-neutral">{{ row.eval.status_label }}</span>
+              {% endif %}
+            </td>
+            <td style="min-width:230px;">
+              <select name="override_{{ row.feature.pk }}" class="form-control">
+                {% for val, label in override_choices %}
+                  <option value="{{ val }}" {% if row.override_mode == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="td-mono">{{ row.feature.key }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endfor %}
+
+  <div style="display:flex;justify-content:flex-end;margin:16px 0 28px;">
+    <button type="submit" class="btn btn-primary">Save All Overrides</button>
+  </div>
+</form>
+
+<div class="card">
+  <div class="card-header"><span class="card-title">Recent Feature Audit History for {{ library.library_name }}</span></div>
+  <div class="table-wrapper" style="border:none;border-radius:0;">
+    <table>
+      <thead><tr><th>When</th><th>Scope</th><th>Feature</th><th>Change</th><th>Actor</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for log in recent_audits %}
+        <tr>
+          <td class="td-mono">{{ log.created_at|date:"M d, H:i" }}</td>
+          <td><span class="badge badge-neutral">{{ log.get_scope_display }}</span></td>
+          <td class="td-name">{{ log.feature.name }}</td>
+          <td class="td-mono">{{ log.previous_state }} &rarr; {{ log.new_state }}</td>
+          <td>{{ log.actor.username|default:"System" }}</td>
+          <td>{{ log.reason|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6"><div class="empty-state" style="padding:20px;"><div class="empty-text">No feature audit entries for this institution yet.</div></div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

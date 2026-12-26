@@ -58,6 +58,26 @@
             <div class="auth-kv-label">Last Updated</div>
             <div class="auth-kv-value">{{ application.updated_at|date:"d M Y, g:i A" }}</div>
           </div>
+          <div>
+            <div class="auth-kv-label">One-Time Admission Fee</div>
+            <div class="auth-kv-value">
+              {% if is_paid_admission %}&#8377;{{ admission_fee|floatformat:2 }}{% else %}Free Admission (&#8377;0.00){% endif %}
+            </div>
+          </div>
+          <div>
+            <div class="auth-kv-label">Payment Status</div>
+            <div class="auth-kv-value">{{ application.get_payment_status_display }}</div>
+          </div>
+          {% if application.transaction_id %}
+          <div>
+            <div class="auth-kv-label">Transaction ID</div>
+            <div class="auth-kv-value" style="font-family:ui-monospace,Menlo,Consolas,monospace;">{{ application.transaction_id }}</div>
+          </div>
+          <div>
+            <div class="auth-kv-label">Payment Date</div>
+            <div class="auth-kv-value">{{ application.paid_at|date:"d M Y, g:i A" }}</div>
+          </div>
+          {% endif %}
         </div>
       </div>
 
@@ -67,9 +87,59 @@
           <div style="font-weight:800; font-size:1rem;">Membership Approved &amp; Active</div>
           <p style="margin:0;">
             Your membership application with <strong>{{ application.library.library_name }}</strong> has been approved{% if application.member %} (Member ID: <strong>{{ application.member.member_id }}</strong>){% endif %}.
+            {% if application.transaction_id %}
+              One-Time Admission Fee of <strong>&#8377;{{ application.admission_fee_amount|floatformat:2 }}</strong> paid (Transaction ID: <code>{{ application.transaction_id }}</code>).
+            {% endif %}
             Sign in on the Member Sign In page using your Member ID or registered email address with a 6-digit Email OTP (no password required).
           </p>
           <a href="{% url 'accounts:signin' %}" class="auth-btn auth-btn-primary">Go to Member Sign In →</a>
+        </div>
+      {% elif can_member_pay %}
+        <div class="auth-alert {% if application.payment_status == 'failed' %}error{% else %}info{% endif %}" role="region" aria-labelledby="admission-pay-heading" style="flex-direction:column; align-items:stretch; gap:12px;">
+          <div>
+            <div id="admission-pay-heading" style="font-weight:800; font-size:1rem;">
+              {% if application.payment_status == 'failed' %}Payment Failed — Try Again{% else %}One-Time Admission Fee Payment Required{% endif %}
+            </div>
+            <p style="margin:4px 0 0; color:var(--auth-text);">
+              {% if application.payment_status == 'failed' %}
+                {{ application.payment_failure_reason|default:"Your last payment attempt failed." }} Your account remains pending until payment succeeds.
+              {% else %}
+                Your document verification is complete. Pay the one-time admission fee of <strong>&#8377;{{ admission_fee|floatformat:2 }}</strong> using Razorpay to activate your membership account automatically.
+              {% endif %}
+            </p>
+          </div>
+          {% if razorpay_ready %}
+          <div>
+            <button type="button"
+                    id="memberMakePaymentBtn"
+                    class="auth-btn auth-btn-primary"
+                    data-order-url="{% url 'members:application_member_razorpay_order' application.pk %}"
+                    data-fail-url="{% url 'members:application_member_razorpay_fail' application.pk %}">
+              Make a Payment (&#8377;{{ admission_fee|floatformat:2 }})
+            </button>
+          </div>
+          <form id="memberAdmissionRzpVerifyForm" method="post" action="{% url 'members:application_member_razorpay_verify' application.pk %}" style="display:none;">
+            {% csrf_token %}
+            <input type="hidden" name="razorpay_order_id" id="memAdmRzpOrderId" />
+            <input type="hidden" name="razorpay_payment_id" id="memAdmRzpPaymentId" />
+            <input type="hidden" name="razorpay_signature" id="memAdmRzpSignature" />
+          </form>
+          {% else %}
+          <p style="margin:0; font-size:0.88rem; color:#B45309; font-weight:600;">
+            Online payment gateway is currently unavailable. Please complete Razorpay Test Mode payment with the library desk.
+          </p>
+          {% endif %}
+        </div>
+      {% elif application.status == 'document_verification' %}
+        <div class="auth-alert info" role="status" style="flex-direction:column; align-items:flex-start; gap:6px;">
+          <div style="font-weight:800; font-size:1rem;">Document Verification Complete</div>
+          <p style="margin:0;">
+            {% if is_paid_admission %}
+              One-Time Admission Fee: <strong>&#8377;{{ admission_fee|floatformat:2 }}</strong>. Awaiting payment enablement by the library or desk payment.
+            {% else %}
+              Your admission is <strong>Free (&#8377;0.00)</strong>. Waiting for final activation by {{ application.library.library_name }}.
+            {% endif %}
+          </p>
         </div>
       {% elif application.status == 'rejected' %}
         <div class="auth-alert error" role="alert" style="flex-direction:column; align-items:flex-start; gap:6px;">
@@ -162,5 +232,65 @@
   </main>
 
   <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+  {% if can_member_pay and razorpay_ready %}
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+  document.getElementById('memberMakePaymentBtn')?.addEventListener('click', async function () {
+    const payBtn = this;
+    const orig = payBtn.textContent;
+    payBtn.disabled = true;
+    payBtn.textContent = 'Starting Razorpay Checkout...';
+    try {
+      const csrf = document.querySelector('#memberAdmissionRzpVerifyForm [name=csrfmiddlewaretoken]').value;
+      const res = await fetch(payBtn.dataset.orderUrl, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrf },
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start Razorpay payment.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: data.currency || 'INR',
+        name: '{{ application.library.library_name|escapejs }}',
+        description: 'Admission Fee (' + data.application_number + ')',
+        order_id: data.order_id,
+        prefill: { name: data.applicant, email: data.email, contact: data.phone },
+        theme: { color: '#06B6D4' },
+        handler: function (resp) {
+          document.getElementById('memAdmRzpOrderId').value = resp.razorpay_order_id;
+          document.getElementById('memAdmRzpPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('memAdmRzpSignature').value = resp.razorpay_signature;
+          document.getElementById('memberAdmissionRzpVerifyForm').submit();
+        },
+        modal: {
+          ondismiss: function () {
+            payBtn.disabled = false;
+            payBtn.textContent = orig;
+          },
+        },
+      });
+      rzp.on('payment.failed', async function (resp) {
+        const reason = (resp && resp.error && resp.error.description) || 'Razorpay payment failed.';
+        try {
+          await fetch(payBtn.dataset.failUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRFToken': csrf },
+            body: new URLSearchParams({ reason: reason }),
+          });
+        } catch (_) {}
+        alert(reason);
+        window.location.reload();
+      });
+      rzp.open();
+    } catch (err) {
+      alert(err.message || 'Unable to start Razorpay payment.');
+      payBtn.disabled = false;
+      payBtn.textContent = orig;
+    }
+  });
+  </script>
+  {% endif %}
 </body>
 </html>

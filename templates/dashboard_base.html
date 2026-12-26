@@ -66,17 +66,17 @@
     </div>
 
     <ul class="sidebar-nav">
-      {% if admin_feature_access.library_dashboard %}<li>
+      <li>
         <a class="nav-item {% block nav_dashboard %}{% endblock %}"
            href="{% url 'accounts:admin_dashboard' %}">
           <span class="nav-icon"><i class="fas fa-home"></i></span>
           <span class="nav-label">Dashboard</span>
         </a>
-      </li>{% endif %}
-      {% if admin_feature_access.book_list %}<li class="nav-group" data-nav-group="books" data-nav-prefixes="/books/">
+      </li>
+      {% if admin_feature_access.books_menu %}<li class="nav-group" data-nav-group="books" data-nav-prefixes="/books/">
         <div class="nav-group__row">
           <a class="nav-item nav-group__link {% block nav_books %}{% endblock %}"
-             href="{% url 'books:book_list' %}">
+             href="{% if admin_feature_access.book_list %}{% url 'books:book_list' %}{% elif admin_feature_access.book_add %}{% url 'books:book_create' %}{% elif admin_feature_access.stock_audit %}{% url 'books:stock_audit_list' %}{% else %}{% url 'books:acquisition_requests' %}{% endif %}">
             <span class="nav-icon"><i class="fas fa-book"></i></span>
             <span class="nav-label">Books</span>
           </a>
@@ -89,17 +89,17 @@
           </button>
         </div>
         <ul class="nav-submenu" id="booksSubmenu" hidden>
-          <li><a href="{% url 'books:book_list' %}" class="nav-subitem">All Books</a></li>
+          {% if admin_feature_access.book_list %}<li><a href="{% url 'books:book_list' %}" class="nav-subitem">All Books</a></li>{% endif %}
           {% if admin_feature_access.book_add %}<li><a href="{% url 'books:book_create' %}" class="nav-subitem">Add New Book</a></li>{% endif %}
-          <li><a href="{% url 'books:stock_dashboard' %}" class="nav-subitem">Stock Dashboard</a></li>
+          {% if admin_feature_access.book_list %}<li><a href="{% url 'books:stock_dashboard' %}" class="nav-subitem">Stock Dashboard</a></li>{% endif %}
           {% if admin_feature_access.stock_audit %}<li><a href="{% url 'books:stock_audit_list' %}" class="nav-subitem">Stock Audit</a></li>{% endif %}
           {% if admin_feature_access.request_review %}<li><a href="{% url 'books:acquisition_requests' %}" class="nav-subitem">Book Requests</a></li>{% endif %}
         </ul>
       </li>{% endif %}
-      {% if admin_feature_access.member_profiles %}<li class="nav-group" data-nav-group="members">
+      {% if admin_feature_access.members_menu %}<li class="nav-group" data-nav-group="members">
         <div class="nav-group__row">
           <a class="nav-item nav-group__link {% block nav_members %}{% endblock %}"
-             href="{% url 'members:members_list' %}">
+             href="{% if admin_feature_access.member_profiles %}{% url 'members:members_list' %}{% elif admin_feature_access.member_registration %}{% url 'members:member_add' %}{% elif admin_feature_access.member_status %}{% url 'members:members_active' %}{% else %}{% url 'members:clearance_check' %}{% endif %}">
             <span class="nav-icon"><i class="fas fa-users"></i></span>
             <span class="nav-label">Members</span>
           </a>
@@ -112,14 +112,16 @@
           </button>
         </div>
         <ul class="nav-submenu" id="membersSubmenu" hidden>
-          <li><a href="{% url 'members:members_list' %}" class="nav-subitem">All Members</a></li>
+          {% if admin_feature_access.member_profiles %}<li><a href="{% url 'members:members_list' %}" class="nav-subitem">All Members</a></li>{% endif %}
           {% if admin_feature_access.member_registration %}<li><a href="{% url 'members:member_add' %}" class="nav-subitem">Add New Member</a></li>{% endif %}
+          {% if admin_feature_access.member_status %}
           <li><a href="{% url 'members:members_active' %}" class="nav-subitem">Active Members</a></li>
           <li><a href="{% url 'members:members_inactive' %}" class="nav-subitem">Inactive Members</a></li>
           {% if admin_is_academic %}
           <li><a href="{% url 'members:members_passout' %}" class="nav-subitem">Pass Out Students</a></li>
           <li><a href="{% url 'members:teachers_active' %}" class="nav-subitem">Active Teachers</a></li>
           <li><a href="{% url 'members:teachers_inactive_retired' %}" class="nav-subitem">Inactive &amp; Retired Teachers</a></li>
+          {% endif %}
           {% endif %}
           {% if admin_feature_access.member_registration %}<li><a href="{% url 'members:member_import_bulk' %}" class="nav-subitem">Bulk Import</a></li>{% endif %}
           {% if admin_feature_access.clearance_certificates %}<li><a href="{% url 'members:clearance_check' %}" class="nav-subitem">Clearance Check</a></li>{% endif %}
@@ -152,10 +154,10 @@
           {% endif %}
         </ul>
       </li>{% endif %}
-      {% if admin_feature_access.circulation_history %}<li class="nav-group" data-nav-group="transactions" data-nav-prefixes="/transactions/">
+      {% if admin_feature_access.transactions_menu %}<li class="nav-group" data-nav-group="transactions" data-nav-prefixes="/transactions/">
         <div class="nav-group__row">
           <a class="nav-item nav-group__link {% block nav_transactions %}{% endblock %}"
-             href="{% url 'transactions:transaction_list' %}">
+             href="{% if admin_feature_access.circulation_history %}{% url 'transactions:transaction_list' %}{% elif admin_feature_access.book_issue %}{% url 'transactions:issue_book' %}{% elif admin_feature_access.overdue_management %}{% url 'transactions:overdue_list' %}{% else %}{% url 'transactions:fine_list' %}{% endif %}">
             <span class="nav-icon"><i class="fas fa-exchange-alt"></i></span>
             <span class="nav-label">Transactions</span>
           </a>
@@ -168,11 +170,11 @@
           </button>
         </div>
         <ul class="nav-submenu" id="transactionsSubmenu" hidden>
-          <li><a href="{% url 'transactions:transaction_list' %}" class="nav-subitem">All Transactions</a></li>
+          {% if admin_feature_access.circulation_history %}<li><a href="{% url 'transactions:transaction_list' %}" class="nav-subitem">All Transactions</a></li>{% endif %}
           {% if admin_feature_access.book_issue %}<li><a href="{% url 'transactions:issue_book' %}" class="nav-subitem">Issue Book</a></li>{% endif %}
-          <li><a href="{% url 'transactions:overdue_list' %}" class="nav-subitem">Overdue Books</a></li>
+          {% if admin_feature_access.overdue_management %}<li><a href="{% url 'transactions:overdue_list' %}" class="nav-subitem">Overdue Books</a></li>{% endif %}
           {% if admin_feature_access.fine_management %}<li><a href="{% url 'transactions:fine_list' %}" class="nav-subitem">Fines</a></li>{% endif %}
-          <li><a href="{% url 'transactions:missing_books' %}" class="nav-subitem">Missing / Lost Books</a></li>
+          {% if admin_feature_access.circulation_history %}<li><a href="{% url 'transactions:missing_books' %}" class="nav-subitem">Missing / Lost Books</a></li>{% endif %}
         </ul>
       </li>{% endif %}
       {% if admin_feature_access.reports %}<li class="nav-group" data-nav-group="reports" data-nav-prefixes="/reports/">
@@ -245,6 +247,13 @@
           {% if admin_feature_access.finance_audit_log %}<li><a href="{% url 'finance:audit_log' %}" class="nav-subitem">Audit Log</a></li>{% endif %}
         </ul>
       </li>{% endif %}
+      <li>
+        <a class="nav-item {% block nav_subscription %}{% endblock %}"
+           href="{% url 'subscriptions:plans' %}">
+          <span class="nav-icon"><i class="fas fa-crown"></i></span>
+          <span class="nav-label">Subscription Plans</span>
+        </a>
+      </li>
     </ul>
 
     <div class="sidebar-footer">
@@ -333,7 +342,7 @@
 <script src="{% static 'js/dashboard_base.js' %}?v=20261226c"></script>
 {% block extra_js %}{% endblock %}
 
-<script src="{% static 'js/live_sync.js' %}?v=20261224a"></script>
+<script src="{% static 'js/live_sync.js' %}?v=20261226h"></script>
 <script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
 </body>
 </html>

@@ -23,6 +23,19 @@
     </div>
   </div>
 
+  {% if not admin_has_active_subscription %}
+  <div class="alert-banner alert-warning" style="background:#FFFBEB;border:1.5px solid #FCD34D;color:#92400E;">
+    <div class="alert-icon" style="color:#D97706;">
+      <i class="fas fa-crown"></i>
+    </div>
+    <div class="alert-content">
+      <strong>No Active Subscription Plan</strong>
+      <span>Subscribe to an active plan to unlock library modules, member portals, and capacity limits.</span>
+    </div>
+    <a href="{% url 'subscriptions:plans' %}" class="alert-action" style="background:#0891B2;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:700;">Choose / Upgrade Plan →</a>
+  </div>
+  {% endif %}
+
   {% comment %} {# ═══════════════════════════════════════════════
      PRIORITY ALERT BANNER
   ═══════════════════════════════════════════════ #} {% endcomment %}
@@ -138,6 +151,16 @@
         <i class="fas fa-bell"></i>
         <span>Notifications{% if admin_unread_notifications_count %} ({{ admin_unread_notifications_count }}){% endif %}</span>
       </a>{% endif %}
+      {% if not admin_has_active_subscription %}
+      <a href="{% url 'subscriptions:plans' %}" class="action-btn action-btn-primary">
+        <i class="fas fa-crown"></i>
+        <span>Choose Subscription Plan</span>
+      </a>
+      <a href="{% url 'accounts:settings' %}" class="action-btn">
+        <i class="fas fa-sliders-h"></i>
+        <span>Library Settings</span>
+      </a>
+      {% endif %}
     </div>
   </div>
 

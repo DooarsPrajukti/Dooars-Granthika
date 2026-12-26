@@ -181,6 +181,9 @@ const Toast = {
     document.querySelectorAll('.django-message').forEach(msg => {
       this.show(msg.dataset.message, msg.dataset.type || 'info');
     });
+    document.querySelectorAll('.messages-container .alert[data-toast-message]').forEach(el => {
+      this.show(el.dataset.toastMessage, el.dataset.toastType || 'info', 5500);
+    });
   },
 
   show(message, type = 'info', duration = 4000) {
@@ -311,15 +314,25 @@ window.safeExportTable = function (id, filename) {
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', (e) => {
-      const submitBtn = form.querySelector('[type="submit"]');
+      const submitBtn = e.submitter || form.querySelector('[type="submit"]');
       if (!submitBtn) return;
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;">
-        <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-        </svg>
-        Processing…
-      </span>`;
+      if (submitBtn.name && !form.querySelector(`input[type="hidden"][data-submitter-clone="1"][name="${submitBtn.name}"]`)) {
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = submitBtn.name;
+        hidden.value = submitBtn.value;
+        hidden.dataset.submitterClone = '1';
+        form.appendChild(hidden);
+      }
+      setTimeout(() => {
+        form.querySelectorAll('[type="submit"]').forEach(btn => { btn.disabled = true; });
+        submitBtn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;">
+          <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+          </svg>
+          Processing…
+        </span>`;
+      }, 0);
     });
   });
 });

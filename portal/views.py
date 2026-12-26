@@ -2512,7 +2512,7 @@ def portal_fine_receipt(request, payment_id):
 @_any_portal_required
 def portal_drive_backup(request):
     """Student / Teacher / Member Google Drive Backup dashboard."""
-    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured
+    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured, resolve_redirect_uri
     from core.models import GoogleDriveBackupConnection
 
     member = request.portal_member
@@ -2527,6 +2527,7 @@ def portal_drive_backup(request):
             "gdrive_conn": gdrive_conn,
             "gdrive_folder_name": get_target_drive_folder_name(request.user),
             "gdrive_oauth_ready": oauth_is_configured(),
+            "gdrive_redirect_uri": resolve_redirect_uri(request),
         },
     )
 
@@ -2968,11 +2969,10 @@ def member_self_register_payment(request, request_code):
             except Exception:
                 return JsonResponse({"error": "Unable to initiate Razorpay payment."}, status=500)
 
-        # Manual / UPI / Offline payment reference submission
+        # Cash at Library Desk reference submission (online goes through Razorpay).
         pay_ref = (request.POST.get("payment_reference") or "").strip()[:120]
-        pay_method = (request.POST.get("payment_method") or "upi").strip()[:20]
         if not pay_ref:
-            messages.error(request, "Please enter a UPI / Transaction Reference ID.")
+            messages.error(request, "Please enter the cash receipt reference from the library desk.")
             return render(request, "portal/self_register_payment.html", {
                 "reg_req": reg_req,
                 "library": library,
@@ -2980,7 +2980,7 @@ def member_self_register_payment(request, request_code):
                 "razorpay_key_id": razorpay_key_id,
             })
 
-        reg_req.payment_method = pay_method if pay_method in ("upi", "online", "cash") else "upi"
+        reg_req.payment_method = "cash"
         reg_req.payment_reference = pay_ref
         reg_req.payment_status = MemberRegistrationRequest.PAY_SUBMITTED
         reg_req.receipt_number = reg_req.receipt_number or f"RCP-{reg_req.request_code}"
@@ -3417,16 +3417,13 @@ def member_renewal_payment(request, request_code):
                     "error": "Unable to initiate online payment."
                 }, status=500)
 
-        # Manual UPI / cash / offline reference submission.
+        # Cash at Library Desk reference submission (online goes through Razorpay).
         pay_ref = (
             request.POST.get("payment_reference") or ""
         ).strip()[:120]
-        pay_method = (
-            request.POST.get("payment_method") or "upi"
-        ).strip().lower()
 
         if not pay_ref:
-            messages.error(request, "Please enter the transaction / receipt reference.")
+            messages.error(request, "Please enter the cash receipt reference from the library desk.")
             return render(request, "portal/member/renewal_payment.html", {
                 **_portal_base_ctx(member, library),
                 "renewal": renewal,
@@ -3444,9 +3441,7 @@ def member_renewal_payment(request, request_code):
                 request_code=renewal.request_code,
             )
 
-        renewal.payment_method = (
-            pay_method if pay_method in ("upi", "online", "cash") else "upi"
-        )
+        renewal.payment_method = "cash"
         renewal.payment_reference = pay_ref
         renewal.payment_status = MemberRenewalRequest.PAY_SUBMITTED
         renewal.status = MemberRenewalRequest.STATUS_PENDING_APPROVAL

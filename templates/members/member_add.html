@@ -6,7 +6,7 @@
 {% block nav_members %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/members/member_add.css' %}?v=20261226e" />
+<link rel="stylesheet" href="{% static 'css/members/member_add.css' %}?v=20261226f" />
 {% endblock %}
 
 {% block content %}
@@ -372,16 +372,20 @@
                 {% else %}
                   <label for="rollNumber" id="roll-label" class="required">Government ID Number</label>
                   <input type="text" id="rollNumber" name="roll_number" class="form-control" required
-                         placeholder="Aadhaar / Voter ID / PAN…"
-                         value="{{ form.roll_number.value|default:'' }}" />
+                         placeholder="Aadhaar / Voter ID / PAN / Any Govt. ID…"
+                         value="{{ form.govt_id.value|default:'' }}" />
                 {% endif %}
-                {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
+                {% if institute_type == "Institution" %}
+                  {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
+                {% else %}
+                  {% if form.govt_id.errors %}<span class="error-message">{{ form.govt_id.errors.0 }}</span>{% endif %}
+                {% endif %}
               </div>
 
               {% if institute_type != "Institution" %}
               <div class="form-group" id="govt-id-type-wrapper">
-                <label for="govtIdType">Government ID Type</label>
-                <select id="govtIdType" name="govt_id_type" class="form-control">
+                <label for="govtIdType" class="required">Government ID Type</label>
+                <select id="govtIdType" name="govt_id_type" class="form-control" required>
                   <option value="">— Select ID card type —</option>
                   <option value="aadhaar"  {% if form.govt_id_type.value == 'aadhaar'  %}selected{% endif %}>Aadhaar Card</option>
                   <option value="voter"    {% if form.govt_id_type.value == 'voter'    %}selected{% endif %}>Voter ID Card</option>
@@ -424,7 +428,7 @@
 
               {% if institute_type != "Institution" %}
               <div class="form-group full-width" id="govt-id-upload-wrapper">
-                <label for="govtIdUpload">Government ID Card Photo / PDF</label>
+                <label for="govtIdUpload" class="required">Government ID Card Photo / PDF</label>
                 <label for="govtIdUpload" class="mf-doc-drop" id="govtIdDropLabel">
                   <span class="mf-doc-drop__icon"><i class="fas fa-id-card"></i></span>
                   <span class="mf-doc-drop__body">
@@ -433,6 +437,7 @@
                   </span>
                 </label>
                 <input type="file" id="govtIdUpload" name="govt_id_upload" class="sr-only-file"
+                       data-required-upload="true"
                        accept="image/jpeg,image/png,image/webp,application/pdf" />
                 {% if form.govt_id_upload.errors %}<span class="error-message">{{ form.govt_id_upload.errors.0 }}</span>{% endif %}
               </div>
@@ -517,5 +522,5 @@
 
 {% block extra_js %}
 <script src="{% static 'js/members/members.js' %}?v=20261226e"></script>
-<script src="{% static 'js/members/member_add.js' %}?v=20261226e"></script>
+<script src="{% static 'js/members/member_add.js' %}?v=20261226f"></script>
 {% endblock %}

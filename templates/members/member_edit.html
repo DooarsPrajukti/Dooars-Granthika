@@ -355,23 +355,24 @@
         <!-- Roll Number / Employee ID / Govt ID — label and behaviour changes by member role / institute type -->
         <div class="form-group" id="roll-wrapper">
           {% if member.role == 'general' or institute_type != "Institution" %}
-            <label for="rollNumber" id="roll-label">Government ID Number</label>
-            <input type="text" id="rollNumber" name="roll_number" class="form-control"
-                   placeholder="Aadhaar / Voter ID / PAN…"
-                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
+            <label for="rollNumber" id="roll-label" class="required">Government ID Number</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control" required
+                   placeholder="Aadhaar / Voter ID / PAN / Any Govt. ID…"
+                   value="{{ form.govt_id.value|default:member.roll_number|default_if_none:'' }}" />
+            {% if form.govt_id.errors %}<span class="error-message">{{ form.govt_id.errors.0 }}</span>{% endif %}
           {% else %}
             <label for="rollNumber" id="roll-label">Roll Number</label>
             <input type="text" id="rollNumber" name="roll_number" class="form-control"
                    placeholder="e.g. CS2024001"
                    value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
+            {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
           {% endif %}
-          {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
         </div>
 
         {% if member.role == 'general' or institute_type != "Institution" %}
         <div class="form-group" id="govt-id-type-wrapper">
-          <label for="govtIdType">Government ID Type</label>
-          <select id="govtIdType" name="govt_id_type" class="form-control">
+          <label for="govtIdType" class="required">Government ID Type</label>
+          <select id="govtIdType" name="govt_id_type" class="form-control" required>
             <option value="">— Select ID card type —</option>
             <option value="aadhaar"  {% if form.govt_id_type.value == 'aadhaar'  %}selected{% endif %}>Aadhaar Card</option>
             <option value="voter"    {% if form.govt_id_type.value == 'voter'    %}selected{% endif %}>Voter ID Card</option>
@@ -383,7 +384,7 @@
         </div>
 
         <div class="form-group full-width" id="govt-id-upload-wrapper">
-          <label for="govtIdUpload">Government ID Card Photo / PDF</label>
+          <label for="govtIdUpload" class="required">Government ID Card Photo / PDF</label>
           {% if govt_id_doc_available %}
           <div style="margin-bottom:.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
             {% if govt_id_is_image %}

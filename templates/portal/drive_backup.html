@@ -41,7 +41,7 @@
 
   {% if not gdrive_oauth_ready %}
     <div class="alert alert-warning">
-      <strong>OAuth Setup Pending:</strong> Google Drive OAuth credentials (<code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code>) are not configured on this server yet. You can still use <strong>Download My Backup ZIP</strong> anytime.
+      <strong>OAuth Setup Pending:</strong> Google Drive OAuth credentials (<code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code>) are not configured on this server yet. Authorized Redirect URI: <code>{{ gdrive_redirect_uri }}</code>. You can still use <strong>Download My Backup ZIP</strong> anytime.
     </div>
   {% endif %}
 

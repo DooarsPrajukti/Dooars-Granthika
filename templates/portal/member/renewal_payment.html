@@ -31,7 +31,7 @@
 
   {% if gateway_ready %}
     <button type="button" id="rzpPayBtn" class="btn btn-primary" style="width:100%;padding:12px;">
-      Pay ₹{{ renewal.fee_amount|floatformat:2 }} Online via Razorpay
+      Pay ₹{{ renewal.fee_amount|floatformat:2 }} Online via Razorpay (UPI, Cards, NetBanking)
     </button>
 
     <form id="rzpVerifyForm" method="post"
@@ -49,24 +49,21 @@
   <form method="post">
     {% csrf_token %}
     <input type="hidden" name="action" value="submit_reference">
+    <input type="hidden" name="payment_method" value="cash">
 
-    <label style="display:block;font-weight:700;margin-bottom:6px;">Payment Method</label>
-    <select name="payment_method"
-            style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:14px;">
-      <option value="upi">UPI / QR Transfer</option>
-      <option value="online">NetBanking / Card</option>
-      <option value="cash">Cash at Library Desk</option>
-    </select>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#334155;">
+      <strong>Offline Payment:</strong> Cash at Library Desk <span style="color:#64748b;">(Use Razorpay above for UPI, Card &amp; NetBanking)</span>
+    </div>
 
     <label style="display:block;font-weight:700;margin-bottom:6px;">
-      UTR / Transaction / Receipt Reference
+      Cash Receipt Reference
     </label>
     <input type="text" name="payment_reference" required maxlength="120"
-           placeholder="Enter payment reference"
+           placeholder="Enter cash receipt reference"
            style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:16px;">
 
     <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
-      Submit Payment Reference
+      Submit Cash Receipt Reference
     </button>
   </form>
 
@@ -79,7 +76,12 @@
 {% if gateway_ready %}
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-document.getElementById("rzpPayBtn")?.addEventListener("click", async () => {
+document.getElementById("rzpPayBtn")?.addEventListener("click", async function () {
+  const payBtn = this;
+  if (payBtn.disabled) return;
+  const origText = payBtn.textContent;
+  payBtn.disabled = true;
+  payBtn.textContent = "Starting Razorpay Test Checkout…";
   const csrf = document.querySelector("#rzpVerifyForm [name=csrfmiddlewaretoken]").value;
   const body = new URLSearchParams({action: "create_razorpay_order"});
 
@@ -90,13 +92,16 @@ document.getElementById("rzpPayBtn")?.addEventListener("click", async () => {
         "Content-Type": "application/x-www-form-urlencoded",
         "X-CSRFToken": csrf
       },
+      credentials: "same-origin",
       body
     });
 
     const data = await response.json();
-    if (!response.ok) {
-      alert(data.error || "Unable to start payment.");
-      return;
+    if (!response.ok || data.error) {
+      throw new Error(data.error || "Unable to start payment.");
+    }
+    if (typeof Razorpay === "undefined") {
+      throw new Error("Razorpay Checkout script failed to load.");
     }
 
     const checkout = new Razorpay({
@@ -106,17 +111,32 @@ document.getElementById("rzpPayBtn")?.addEventListener("click", async () => {
       name: "{{ library.library_name|escapejs }}",
       description: "Membership Renewal {{ renewal.request_code|escapejs }}",
       order_id: data.order_id,
+      theme: { color: "#06b6d4" },
       handler: function(result) {
         document.getElementById("rzp_order_id").value = result.razorpay_order_id;
         document.getElementById("rzp_payment_id").value = result.razorpay_payment_id;
         document.getElementById("rzp_signature").value = result.razorpay_signature;
         document.getElementById("rzpVerifyForm").submit();
+      },
+      modal: {
+        ondismiss: function () {
+          payBtn.disabled = false;
+          payBtn.textContent = origText;
+        }
       }
+    });
+
+    checkout.on("payment.failed", function (resp) {
+      alert((resp && resp.error && resp.error.description) || "Test payment failed. Please try again.");
+      payBtn.disabled = false;
+      payBtn.textContent = origText;
     });
 
     checkout.open();
   } catch (error) {
-    alert("Network error while initiating payment.");
+    alert(error.message || "Network error while initiating payment.");
+    payBtn.disabled = false;
+    payBtn.textContent = origText;
   }
 });
 </script>

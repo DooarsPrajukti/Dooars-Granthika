@@ -216,6 +216,46 @@
       {% endif %}
     </div>
 
+    <!-- Company Invoices (Razorpay Online Payment) -->
+    {% if invoices %}
+    <div class="ms-card ms-card-full" style="margin-top:16px;">
+      <div class="ms-card-head">
+        <h2><i class="fas fa-file-invoice-dollar"></i> Company Invoices</h2>
+      </div>
+      <div class="pay-list">
+        {% for inv in invoices %}
+        <div class="pay-row">
+          <div class="pay-icon pay-{% if inv.status == 'paid' %}success{% elif inv.status == 'overdue' %}failed{% else %}pending{% endif %}">
+            <i class="fas fa-file-invoice"></i>
+          </div>
+          <div class="pay-info">
+            <div class="pay-plan">{{ inv.number }} · {{ inv.plan_name|capfirst|default:"Subscription" }}</div>
+            <div class="pay-meta">Due {{ inv.due_date|date:"d M Y" }}</div>
+          </div>
+          <div class="pay-right" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <div class="pay-amount">₹{{ inv.total }}</div>
+            {% if inv.status == 'unpaid' or inv.status == 'overdue' %}
+              {% if gateway_ready %}
+              <button type="button"
+                      class="ms-action-btn btn-primary-sm js-tenant-inv-rzp"
+                      style="padding:4px 10px;font-size:.75rem;"
+                      data-order-url="{% url 'subscriptions:invoice_razorpay_order' inv.pk %}"
+                      data-verify-url="{% url 'subscriptions:invoice_razorpay_verify' inv.pk %}">
+                Pay via Razorpay
+              </button>
+              {% else %}
+              <span class="pay-badge pay-badge-pending">{{ inv.get_status_display }}</span>
+              {% endif %}
+            {% else %}
+              <span class="pay-badge pay-badge-{{ inv.status }}">{{ inv.get_status_display }}</span>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
     <!-- Quick actions -->
     <div class="ms-actions">
       <a href="{% url 'subscriptions:plans' %}" class="ms-action-btn btn-primary-sm">
@@ -228,6 +268,65 @@
   </div><!-- /ms-col-aside -->
 
 </div><!-- /ms-grid -->
+
+{% if gateway_ready and invoices %}
+<form id="tenantInvRzpVerifyForm" method="post" style="display:none;">
+  {% csrf_token %}
+  <input type="hidden" name="razorpay_order_id" id="tInvRzpOrderId" />
+  <input type="hidden" name="razorpay_payment_id" id="tInvRzpPaymentId" />
+  <input type="hidden" name="razorpay_signature" id="tInvRzpSignature" />
+</form>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.querySelectorAll('.js-tenant-inv-rzp').forEach(function (btn) {
+  btn.addEventListener('click', async function () {
+    if (btn.disabled) return;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    const csrf = document.querySelector('#tenantInvRzpVerifyForm [name=csrfmiddlewaretoken]').value;
+    try {
+      const res = await fetch(btn.dataset.orderUrl, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrf },
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start Razorpay payment.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: 'INR',
+        name: data.library_name || 'Dooars Granthika',
+        description: 'Invoice ' + (data.invoice_number || '') + ' (Test Mode)',
+        order_id: data.order_id,
+        theme: { color: '#06b6d4' },
+        handler: function (resp) {
+          const form = document.getElementById('tenantInvRzpVerifyForm');
+          form.action = btn.dataset.verifyUrl;
+          document.getElementById('tInvRzpOrderId').value = resp.razorpay_order_id;
+          document.getElementById('tInvRzpPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('tInvRzpSignature').value = resp.razorpay_signature;
+          form.submit();
+        },
+        modal: { ondismiss: function () { btn.disabled = false; btn.textContent = orig; } }
+      });
+      rzp.on('payment.failed', function (resp) {
+        alert((resp && resp.error && resp.error.description) || 'Razorpay test payment failed.');
+        btn.disabled = false;
+        btn.textContent = orig;
+      });
+      rzp.open();
+    } catch (err) {
+      alert(err.message || 'Unable to start Razorpay payment.');
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+});
+</script>
+{% endif %}
 
 {% endif %}
 {% endblock %}

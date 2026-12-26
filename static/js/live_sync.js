@@ -26,6 +26,9 @@
     var reconnectTimer = null;
     var reconnectDelay = 1000;
     var stopped = false;
+    var hasConnectedOnce = false;
+    var needsReconnectSync = false;
+    var dispatchedConnectForCurrentSocket = false;
 
     function dispatch(name, detail) {
         window.dispatchEvent(
@@ -58,6 +61,7 @@
 
         var url = new URL("/ws/live/", window.location.href);
         url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+        dispatchedConnectForCurrentSocket = false;
 
         try {
             socket = new WebSocket(url.toString());
@@ -71,10 +75,16 @@
 
         socket.addEventListener("open", function () {
             reconnectDelay = 1000;
-
-            dispatch("dg:live-connection", {
-                status: "connected"
-            });
+            if (!dispatchedConnectForCurrentSocket) {
+                dispatchedConnectForCurrentSocket = true;
+                var reconnected = needsReconnectSync;
+                hasConnectedOnce = true;
+                needsReconnectSync = false;
+                dispatch("dg:live-connection", {
+                    status: "connected",
+                    reconnected: reconnected
+                });
+            }
         });
 
         socket.addEventListener("message", function (event) {
@@ -87,9 +97,16 @@
             }
 
             if (data.type === "connected") {
-                dispatch("dg:live-connection", {
-                    status: "connected"
-                });
+                if (!dispatchedConnectForCurrentSocket) {
+                    dispatchedConnectForCurrentSocket = true;
+                    var reconnected = needsReconnectSync;
+                    hasConnectedOnce = true;
+                    needsReconnectSync = false;
+                    dispatch("dg:live-connection", {
+                        status: "connected",
+                        reconnected: reconnected
+                    });
+                }
                 return;
             }
 
@@ -106,6 +123,10 @@
 
         socket.addEventListener("close", function (event) {
             socket = null;
+            dispatchedConnectForCurrentSocket = false;
+            if (hasConnectedOnce) {
+                needsReconnectSync = true;
+            }
 
             dispatch("dg:live-connection", {
                 status: "disconnected",
@@ -563,9 +584,9 @@
         }
     });
 
-    // Restore current data after a reconnect.
+    // Restore current data ONLY after an actual reconnect (not initial page load).
     window.addEventListener("dg:live-connection", function (event) {
-        if (event.detail && event.detail.status === "connected") {
+        if (event.detail && event.detail.status === "connected" && event.detail.reconnected) {
             refreshPortalNotifications();
             refreshPortalLoans();
             refreshTransactionList();

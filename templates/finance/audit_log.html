@@ -5,7 +5,7 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/audit_log.css' %}">
+<link rel="stylesheet" href="{% static 'css/finance/audit_log.css' %}?v=20261226h">
 {% endblock %}
 
 {% block content %}
@@ -162,7 +162,16 @@
             <td>
               <div class="al-member">
                 <div class="al-member__avatar">
-                  {% if payment.member_name %}{{ payment.member_name|first|upper }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}{{ payment.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                  {% if payment.member_photo_pk %}
+                    <img src="{% url 'members:member_photo' payment.member_photo_pk %}"
+                         alt="{{ payment.member_name|default:'Member' }}"
+                         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
+                    <span class="al-member__initial" style="display:none;">
+                      {% if payment.member_name %}{{ payment.member_name|first|upper }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}{{ payment.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                    </span>
+                  {% else %}
+                    {% if payment.member_name %}{{ payment.member_name|first|upper }}{% elif payment.fine and payment.fine.transaction and payment.fine.transaction.member %}{{ payment.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                  {% endif %}
                 </div>
                 <div>
                   <div class="al-member__name">

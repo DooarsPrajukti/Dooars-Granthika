@@ -1212,10 +1212,11 @@ class GeneralMemberForm(_BaseMemberForm):
         help_text="Rural / Urban classification.",
     )
     govt_id_type = forms.ChoiceField(
-        required=False,
+        required=True,
         choices=[("", "– Select ID card type –"), *Member.GOVT_ID_TYPE_CHOICES],
         widget=_select(),
         label="Government ID Type",
+        error_messages={"required": "Please select a Government ID Type."},
     )
     govt_id = forms.CharField(
         required=False,
@@ -1259,6 +1260,10 @@ class GeneralMemberForm(_BaseMemberForm):
         }
 
     def __init__(self, *args, **kwargs):
+        if args and args[0] is not None and "govt_id" not in args[0] and args[0].get("roll_number"):
+            mutable_data = args[0].copy()
+            mutable_data["govt_id"] = mutable_data.get("roll_number", "")
+            args = (mutable_data, *args[1:])
         super().__init__(*args, **kwargs)
 
         self.fields["department"].label     = "Organisation / Institution (optional)"
@@ -1288,6 +1293,31 @@ class GeneralMemberForm(_BaseMemberForm):
                 self.fields["notes"].initial     = notes_raw[m.end():]
             else:
                 self.fields["notes"].initial = notes_raw
+
+    def clean(self):
+        cleaned = super().clean()
+        govt_id_num = (
+            cleaned.get("govt_id")
+            or self.data.get("roll_number")
+            or ""
+        ).strip()
+        if not govt_id_num:
+            self.add_error("govt_id", "Please enter the Government ID Number.")
+
+        has_new_upload = bool(cleaned.get("govt_id_upload"))
+        has_existing_doc = False
+        if self.instance and self.instance.pk and not cleaned.get("clear_govt_id"):
+            app_record = getattr(self.instance, "application_record", None)
+            has_existing_doc = bool(
+                self.instance.govt_id_document
+                or (app_record and getattr(app_record, "identity_document", None))
+            )
+        if not has_new_upload and not has_existing_doc:
+            self.add_error(
+                "govt_id_upload",
+                "Please upload a Government ID Card Photo or PDF.",
+            )
+        return cleaned
 
     def clean_govt_id_upload(self):
         upload = self.cleaned_data.get("govt_id_upload")

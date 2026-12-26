@@ -22,6 +22,27 @@
 <div class="plan-editor-layout">
   <form method="post" data-confirm>
     {% csrf_token %}
+    {% if plan.is_draft or not plan.is_active %}
+    <div class="alert alert-warning" style="margin-bottom:16px;">
+      <span class="alert-icon">⚠</span>
+      <div class="alert-text">
+        <strong>{% if plan.is_draft %}Draft plan — not yet live:{% else %}Inactive plan — not live:{% endif %}</strong>
+        Libraries cannot use the features in this plan until you click <strong>Activate / Publish</strong> below.
+      </div>
+    </div>
+    {% endif %}
+    {% if form.errors %}
+    <div class="alert alert-danger" style="margin-bottom:16px;">
+      <span class="alert-icon">✕</span>
+      <div class="alert-text">
+        <strong>Please fix the following before saving:</strong>
+        <ul style="margin:6px 0 0 18px;">
+          {% for field_item in form %}{% for err in field_item.errors %}<li><strong>{{ field_item.label }}:</strong> {{ err }}</li>{% endfor %}{% endfor %}
+          {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% endif %}
     <div class="card">
       <div class="card-header">
         <span class="card-title">Plan Information</span>
@@ -62,6 +83,7 @@
           <div class="form-group">
             <label class="form-label">Billing Cycle</label>
             {{ form.billing_cycle }}
+            {% if form.billing_cycle.errors %}<div class="form-error">{{ form.billing_cycle.errors.0 }}</div>{% endif %}
           </div>
           <div class="form-group">
             <label class="form-label">Duration (days) <span class="required">*</span></label>
@@ -172,4 +194,8 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% get_static_prefix %}js/superuser/plan_builder.js?v=20261225b"></script>
 {% endblock %}

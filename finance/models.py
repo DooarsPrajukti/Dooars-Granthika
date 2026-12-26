@@ -716,3 +716,62 @@ class BookPurchase(models.Model):
 
     def __str__(self):
         return f"{self.title_snapshot} ({self.quantity}x) — ₹{self.total_amount}"
+
+
+class ExpenseDeletionRequest(models.Model):
+    """
+    Requires a written reason from a Library Admin and approval from the
+    Company (Superuser) before any recorded Expense can be deleted.
+    """
+
+    STATUS_PENDING  = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING,  "Pending Company Approval"),
+        (STATUS_APPROVED, "Approved & Deleted"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    library = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.CASCADE,
+        related_name="expense_deletion_requests",
+    )
+    expense = models.ForeignKey(
+        Expense,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="deletion_requests",
+    )
+
+    # Immutable snapshots kept even after the Expense row is deleted
+    expense_amount      = models.DecimalField(max_digits=10, decimal_places=2)
+    expense_date        = models.DateField()
+    expense_description = models.CharField(max_length=500)
+    expense_category    = models.CharField(max_length=60, blank=True)
+    expense_recorded_by = models.CharField(max_length=150, blank=True)
+
+    reason             = models.TextField(help_text="Written reason submitted by the library.")
+    requested_by       = models.CharField(max_length=150, blank=True)
+    requested_by_email = models.EmailField(blank=True)
+
+    status          = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    company_remarks = models.TextField(blank=True)
+    reviewed_by     = models.CharField(max_length=150, blank=True)
+    reviewed_at     = models.DateTimeField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes  = [
+            models.Index(fields=["library", "status"]),
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.library.library_name} — {self.expense_description[:40]} ({self.status})"

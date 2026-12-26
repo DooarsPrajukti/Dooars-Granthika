@@ -277,6 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   govtIdInput?.addEventListener('change', () => {
     const file = govtIdInput.files && govtIdInput.files[0];
+    govtIdDropLabel?.classList.remove('is-invalid');
     if (!file) {
       govtIdDropLabel?.classList.remove('has-file');
       if (govtIdFileTitle) govtIdFileTitle.textContent = 'Click to attach Government ID card';
@@ -331,9 +332,16 @@ document.addEventListener('DOMContentLoaded', () => {
   syncMemberCardPreview();
 
 
-  // ── Submit spinner ────────────────────────────────────────────────────────
+  // ── Submit validation + spinner ──────────────────────────────────────────
 
-  $('memberForm')?.addEventListener('submit', () => {
+  $('memberForm')?.addEventListener('submit', (e) => {
+    if (govtIdInput && govtIdInput.dataset.requiredUpload === 'true' && !(govtIdInput.files && govtIdInput.files.length)) {
+      e.preventDefault();
+      govtIdDropLabel?.classList.add('is-invalid');
+      govtIdDropLabel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast('Please attach a Government ID Card Photo or PDF.', 'error');
+      return;
+    }
     const btn = $('submitBtn');
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…'; }
   });

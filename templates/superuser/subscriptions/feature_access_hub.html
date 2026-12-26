@@ -1,0 +1,290 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Centralized Feature Access Control{% endblock %}
+{% block breadcrumb %}Feature Access Hub{% endblock %}
+{% block nav_feature_hub %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Centralized Feature Access Control</h1>
+    <p class="page-subtitle">Control global feature availability, plan-wise mappings, institution custom overrides, and audit history from one console.</p>
+  </div>
+  <div class="page-actions">
+    <a href="{% url 'superuser:common_features' %}" class="btn btn-secondary">Common Features</a>
+    <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">Subscription Plans</a>
+    <a href="{% url 'superuser:plan_comparison' %}" class="btn btn-primary">Plan Comparison</a>
+  </div>
+</div>
+
+<div class="stats-grid" style="margin-bottom:20px;">
+  <div class="stat-card accent-blue">
+    <div class="stat-label">Total Registry Features</div>
+    <div class="stat-value">{{ features|length }}</div>
+  </div>
+  <div class="stat-card accent-success">
+    <div class="stat-label">Subscription Plans</div>
+    <div class="stat-value">{{ plans|length }}</div>
+  </div>
+  <div class="stat-card accent-warning">
+    <div class="stat-label">Globally Locked / Disabled</div>
+    <div class="stat-value">{{ globally_locked_count|add:globally_disabled_count }}</div>
+  </div>
+  <div class="stat-card accent-teal">
+    <div class="stat-label">Custom Institution Overrides</div>
+    <div class="stat-value">{{ override_total_count }}</div>
+  </div>
+</div>
+
+<div class="alert alert-info" style="margin-bottom:18px;">
+  <span class="alert-icon">ℹ</span>
+  <div class="alert-text">
+    <strong>Permission Priority:</strong>
+    1) Global Company Restriction &rarr; 2) Institution Custom Override &rarr; 3) Subscription Plan Entitlement &rarr; 4) Institution Admin Toggle.
+  </div>
+</div>
+
+<div class="tab-wrapper">
+  <div class="tabs" style="margin-bottom:16px;">
+    <button type="button" class="tab-btn {% if active_tab == 'global' %}active{% endif %}" data-tab="hub-global">All Features &amp; Global Control</button>
+    <button type="button" class="tab-btn {% if active_tab == 'plans' %}active{% endif %}" data-tab="hub-plans">Plan-Wise Feature Access</button>
+    <button type="button" class="tab-btn {% if active_tab == 'institutions' %}active{% endif %}" data-tab="hub-institutions">Institution-Wise Access</button>
+    <button type="button" class="tab-btn {% if active_tab == 'history' %}active{% endif %}" data-tab="hub-history">Feature Access History</button>
+  </div>
+
+  <!-- TAB 1: Global Control -->
+  <div class="tab-panel {% if active_tab == 'global' %}active{% endif %}" id="hub-global">
+    <div class="card">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span class="card-title">Global Feature Control (Priority 1)</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="hub-feat-search" type="search" class="form-control" placeholder="Search feature or key..." style="width:240px;">
+          <select id="hub-group-filter" class="form-control" style="width:210px;">
+            <option value="all">All categories</option>
+            {% for group in feature_groups %}
+              <option value="{{ group.key }}">{{ group.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="table-wrapper" style="border:none;border-radius:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Feature &amp; Description</th>
+              <th>Category</th>
+              <th>Key / Module</th>
+              <th>Global Status</th>
+              <th>Global Controls</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for feature in features %}
+            <tr data-hub-row data-group="{{ feature.group.key }}" data-text="{{ feature.name|lower }} {{ feature.key|lower }} {{ feature.description|lower }}">
+              <td class="td-name">
+                {{ feature.name }}
+                {% if feature.is_common %}<span class="badge badge-info" style="margin-left:6px;">Common</span>{% endif %}
+                <div class="text-muted" style="font-size:12px;font-weight:400;white-space:normal;">{{ feature.description }}</div>
+                {% if feature.global_lock_reason %}<div style="font-size:11.5px;color:var(--warning);margin-top:2px;">Reason: {{ feature.global_lock_reason }}</div>{% endif %}
+              </td>
+              <td>{{ feature.group.name }}</td>
+              <td class="td-mono">{{ feature.key }}<br><span class="text-muted">{{ feature.module }}</span></td>
+              <td>
+                {% if not feature.is_active %}
+                  <span class="badge badge-danger">Disabled by Company</span>
+                {% elif feature.is_globally_locked %}
+                  <span class="badge badge-warning">Locked by Company</span>
+                {% else %}
+                  <span class="badge badge-active">Available (Unlocked)</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <form method="post" action="{% url 'superuser:feature_global_action' feature.pk %}" style="display:inline;">
+                    {% csrf_token %}
+                    {% if feature.is_active %}
+                      <input type="hidden" name="action" value="disable">
+                      <button type="submit" class="btn btn-danger btn-sm">Disable</button>
+                    {% else %}
+                      <input type="hidden" name="action" value="enable">
+                      <button type="submit" class="btn btn-success btn-sm">Enable</button>
+                    {% endif %}
+                  </form>
+                  <form method="post" action="{% url 'superuser:feature_global_action' feature.pk %}" style="display:inline;">
+                    {% csrf_token %}
+                    {% if feature.is_globally_locked %}
+                      <input type="hidden" name="action" value="unlock">
+                      <button type="submit" class="btn btn-secondary btn-sm">Unlock</button>
+                    {% else %}
+                      <input type="hidden" name="action" value="lock">
+                      <button type="submit" class="btn btn-warning btn-sm">Lock</button>
+                    {% endif %}
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Plan-Wise Matrix -->
+  <div class="tab-panel {% if active_tab == 'plans' %}active{% endif %}" id="hub-plans">
+    <div class="card">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <span class="card-title">Subscription Plan Feature Matrix</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          {% for plan in plans %}
+            <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm">Edit {{ plan.name|default:plan.slug }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="table-wrapper" style="border:none;border-radius:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>Category</th>
+              {% for plan in plans %}
+                <th>
+                  {{ plan.name|default:"Draft" }}
+                  <div class="text-muted" style="font-size:11px;font-weight:400;">{% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}</div>
+                </th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for feature in features %}
+            <tr>
+              <td class="td-name">{{ feature.name }}</td>
+              <td>{{ feature.group.name }}</td>
+              {% for cell in feature.plan_matrix %}
+                <td>
+                  {% if not feature.is_active %}
+                    <span class="badge badge-danger">Disabled</span>
+                  {% elif feature.is_globally_locked %}
+                    <span class="badge badge-warning">Locked</span>
+                  {% elif cell.included %}
+                    <span class="badge badge-active">Included</span>
+                  {% else %}
+                    <span class="badge badge-neutral">No</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Institution-Wise Feature Access -->
+  <div class="tab-panel {% if active_tab == 'institutions' %}active{% endif %}" id="hub-institutions">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Institution Feature Overrides (Priority 2)</span></div>
+      <div class="table-wrapper" style="border:none;border-radius:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Institution / Library</th>
+              <th>Code</th>
+              <th>Type</th>
+              <th>Active Plan</th>
+              <th>Active Custom Overrides</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for lib in libraries %}
+            <tr>
+              <td class="td-name">{{ lib.library_name }}</td>
+              <td class="td-mono">{{ lib.library_code }}</td>
+              <td>{{ lib.get_institute_type_display }}</td>
+              <td>
+                {% if lib.subscription_detail and lib.subscription_detail.is_active %}
+                  <span class="badge badge-active">{{ lib.subscription_detail.plan.name }}</span>
+                {% else %}
+                  <span class="badge badge-neutral">None</span>
+                {% endif %}
+              </td>
+              <td class="td-mono">{{ lib.override_total }}</td>
+              <td>
+                <a href="{% url 'superuser:library_feature_controls' lib.pk %}" class="btn btn-primary btn-sm">Manage Feature Overrides</a>
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6"><div class="empty-state"><div class="empty-text">No registered institutions yet.</div></div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: Audit History -->
+  <div class="tab-panel {% if active_tab == 'history' %}active{% endif %}" id="hub-history">
+    <div class="card">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <span class="card-title">Feature Access Audit History</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a href="{% url 'superuser:feature_access_hub' %}?tab=history" class="btn btn-sm {% if not audit_scope %}btn-primary{% else %}btn-secondary{% endif %}">All</a>
+          <a href="{% url 'superuser:feature_access_hub' %}?tab=history&scope=global" class="btn btn-sm {% if audit_scope == 'global' %}btn-primary{% else %}btn-secondary{% endif %}">Global</a>
+          <a href="{% url 'superuser:feature_access_hub' %}?tab=history&scope=override" class="btn btn-sm {% if audit_scope == 'override' %}btn-primary{% else %}btn-secondary{% endif %}">Overrides</a>
+          <a href="{% url 'superuser:feature_access_hub' %}?tab=history&scope=plan" class="btn btn-sm {% if audit_scope == 'plan' %}btn-primary{% else %}btn-secondary{% endif %}">Plans</a>
+          <a href="{% url 'superuser:feature_access_hub' %}?tab=history&scope=library_toggle" class="btn btn-sm {% if audit_scope == 'library_toggle' %}btn-primary{% else %}btn-secondary{% endif %}">Admin Toggles</a>
+        </div>
+      </div>
+      <div class="table-wrapper" style="border:none;border-radius:0;">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Scope</th>
+              <th>Target</th>
+              <th>Feature</th>
+              <th>Change</th>
+              <th>Actor</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in audit_logs %}
+            <tr>
+              <td class="td-mono">{{ log.created_at|date:"M d, H:i" }}</td>
+              <td><span class="badge badge-neutral">{{ log.get_scope_display }}</span></td>
+              <td>{% if log.library %}{{ log.library.library_name }}{% elif log.plan %}{{ log.plan.name }}{% else %}Platform Global{% endif %}</td>
+              <td class="td-name">{{ log.feature.name }}</td>
+              <td class="td-mono">{{ log.previous_state }} &rarr; {{ log.new_state }}</td>
+              <td>{{ log.actor.username|default:"System" }}</td>
+              <td>{{ log.reason|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7"><div class="empty-state"><div class="empty-text">No feature access changes recorded yet.</div></div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const q = document.getElementById('hub-feat-search');
+  const g = document.getElementById('hub-group-filter');
+  const apply = () => {
+    const query = (q?.value || '').trim().toLowerCase();
+    const grp = g?.value || 'all';
+    document.querySelectorAll('[data-hub-row]').forEach(row => {
+      const okText = !query || row.dataset.text.includes(query);
+      const okGrp = grp === 'all' || row.dataset.group === grp;
+      row.hidden = !(okText && okGrp);
+    });
+  };
+  q?.addEventListener('input', apply);
+  g?.addEventListener('change', apply);
+})();
+</script>
+{% endblock %}

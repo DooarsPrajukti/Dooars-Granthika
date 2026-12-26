@@ -62,6 +62,16 @@ def _on_expense_or_purchase_saved(sender, instance, **kwargs):
 def _on_book_saved(sender, instance, **kwargs):
     owner = getattr(instance, "owner", None)
     _invalidate_dashboard_cache(getattr(owner, "library", None))
+    _schedule_for_user(owner)
+
+
+def _on_library_record_saved(sender, instance, **kwargs):
+    lib = getattr(instance, "library", None)
+    _invalidate_dashboard_cache(lib)
+    _schedule_for_user(getattr(lib, "user", None))
+    member = getattr(instance, "member", None)
+    if member is not None:
+        _schedule_for_user(getattr(member, "user", None))
 
 
 def connect_gdrive_backup_signals() -> None:
@@ -69,7 +79,11 @@ def connect_gdrive_backup_signals() -> None:
 
     for label, receiver in (
         ("members.Member", _on_member_saved),
+        ("members.MemberRegistrationRequest", _on_library_record_saved),
+        ("members.MemberApplication", _on_library_record_saved),
+        ("members.MemberRenewalRequest", _on_library_record_saved),
         ("transactions.Transaction", _on_transaction_saved),
+        ("finance.Fine", _on_library_record_saved),
         ("finance.Payment", _on_payment_saved),
         ("finance.Expense", _on_expense_or_purchase_saved),
         ("finance.BookPurchase", _on_expense_or_purchase_saved),

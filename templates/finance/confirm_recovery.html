@@ -5,17 +5,17 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226g" />
 {% endblock %}
 
 {% block content %}
-<div class="fin-wrapper" style="max-width:680px;">
+<div class="fin-wrapper">
 
   <!-- Breadcrumb -->
-  <div style="display:flex;align-items:center;gap:6px;margin-bottom:20px;font-size:12px;color:var(--fin-faint);">
-    <a href="{% url 'finance:overview' %}" style="color:var(--fin-faint);text-decoration:none;">Finance</a>
-    <i class="fas fa-chevron-right" style="font-size:9px;"></i>
-    <span style="color:var(--fin-blue-mid);font-weight:600;">Confirm Recovery</span>
+  <div class="fin-breadcrumb">
+    <a href="{% url 'finance:overview' %}">Finance Overview</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">Confirm Recovery</span>
   </div>
 
   <div class="fin-page-header">
@@ -30,6 +30,7 @@
     </div>
   </div>
 
+  <div class="fin-form-shell">
   <div class="fin-panel">
     <div class="fin-panel__head">
       <div class="fin-panel__title">
@@ -91,6 +92,7 @@
       {% endif %}
 
     </div>
+  </div>
   </div>
 
 </div>

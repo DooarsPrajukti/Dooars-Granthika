@@ -23,8 +23,13 @@ load_dotenv(os.path.join(BASE_DIR, '.env'), encoding='utf-8-sig')
 DEBUG = os.getenv("DEBUG", "False").strip().lower() in ("true", "1", "yes")
 OFFLINE_MODE = os.getenv("DG_OFFLINE_MODE", "False").strip().lower() in ("true", "1", "yes")
 ALLOW_DEMO_CHECKOUT = os.getenv("ALLOW_DEMO_CHECKOUT", "").strip().lower() in ("true", "1", "yes")
+RAZORPAY_TEST_MODE = os.getenv("RAZORPAY_TEST_MODE", "True").strip().lower() in ("true", "1", "yes")
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
-RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+RAZORPAY_KEY_SECRET = (
+    os.getenv("RAZORPAY_KEY_SECRET")
+    or os.getenv("RAZORPAY_KEY_SECRET_ID")
+    or ""
+).strip()
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
 
 SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("SK")
@@ -249,9 +254,9 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").strip().lower() in ("true", 
 if EMAIL_USE_SSL:
     EMAIL_USE_TLS = False
 try:
-    EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT") or 15)
+    EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT") or 60)
 except (TypeError, ValueError):
-    EMAIL_TIMEOUT = 15
+    EMAIL_TIMEOUT = 60
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").strip()
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "").strip() or EMAIL_HOST_USER or "noreply@dooarsgranthika.local"
@@ -265,6 +270,8 @@ else:
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# Allow Razorpay Checkout & Google OAuth popups to communicate with window.opener instead of stalling on about:blank
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin-allow-popups"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"

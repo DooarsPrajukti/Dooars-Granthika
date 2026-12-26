@@ -20,6 +20,9 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'superuser:libraries_list' %}" class="btn btn-secondary">← Libraries</a>
+    {% if request.user.is_superuser %}
+      <a href="{% url 'superuser:library_feature_controls' library.pk %}" class="btn btn-primary">Manage Feature Access &amp; Overrides{% if override_count %} ({{ override_count }}){% endif %}</a>
+    {% endif %}
     {% if library.subscription and staff_perms.can_manage_libraries %}
       {% if library.subscription.is_active %}
         <a href="{% url 'superuser:library_suspend' library.pk %}" class="btn btn-warning">Suspend</a>

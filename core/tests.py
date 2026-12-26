@@ -123,6 +123,7 @@ class GoogleDriveBackupTests(TestCase):
             self.assertIn("members_directory.csv", names)
             self.assertIn("transactions_history.csv", names)
             self.assertIn("finance_ledger.csv", names)
+            self.assertIn("registrations_and_applications.json", names)
             self.assertIn("Clean Code", zf.read("books_catalog.csv").decode("utf-8-sig"))
 
         # Teacher ZIP download (includes registration, transactions, ID card, clearance cert)

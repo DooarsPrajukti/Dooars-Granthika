@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  function initTransactionList() {
+  function initTransactionList(fromFragment) {
 
   /* ── Select All ── */
   const selectAll = document.getElementById('selectAll');
@@ -95,20 +95,24 @@
     });
   }
 
-  /* ── Animate rows in ── */
-  const rows = document.querySelectorAll('.data-table tbody tr');
-  rows.forEach((row, i) => {
-    row.style.opacity = '0';
-    row.style.transform = 'translateY(8px)';
-    row.style.transition = `opacity .2s ease ${i * 30}ms, transform .2s ease ${i * 30}ms`;
-    requestAnimationFrame(() => {
-      row.style.opacity = '1';
-      row.style.transform = 'translateY(0)';
+  /* ── Animate rows in (initial page load only) ── */
+  if (!fromFragment) {
+    const rows = document.querySelectorAll('.data-table tbody tr');
+    rows.forEach((row, i) => {
+      row.style.opacity = '0';
+      row.style.transform = 'translateY(8px)';
+      row.style.transition = `opacity .2s ease ${i * 30}ms, transform .2s ease ${i * 30}ms`;
+      requestAnimationFrame(() => {
+        row.style.opacity = '1';
+        row.style.transform = 'translateY(0)';
+      });
     });
-  });
+  }
 
   }
 
-  window.addEventListener("dg:transaction-fragment-replaced", initTransactionList);
-  initTransactionList();
+  window.addEventListener("dg:transaction-fragment-replaced", function () {
+    initTransactionList(true);
+  });
+  initTransactionList(false);
 })();

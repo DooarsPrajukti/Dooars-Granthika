@@ -1018,6 +1018,7 @@ class MemberApplication(models.Model):
     STATUS_WAITING_LIST = "waiting_list"
     STATUS_INFORMATION_REQUIRED = "information_required"
     STATUS_RESPONSE_RECEIVED = "response_received"
+    STATUS_PAYMENT_PENDING = "payment_pending"
     STATUS_APPROVED = "approved"
     STATUS_REJECTED = "rejected"
     STATUS_ACCOUNT_ACTIVATED = "account_activated"
@@ -1029,9 +1030,21 @@ class MemberApplication(models.Model):
         (STATUS_WAITING_LIST, "Waiting List"),
         (STATUS_INFORMATION_REQUIRED, "Information Required"),
         (STATUS_RESPONSE_RECEIVED, "Information Received"),
+        (STATUS_PAYMENT_PENDING, "Payment Pending"),
         (STATUS_APPROVED, "Approved"),
         (STATUS_REJECTED, "Rejected"),
         (STATUS_ACCOUNT_ACTIVATED, "Account Activated"),
+    ]
+
+    PAY_NOT_REQUIRED = "not_required"
+    PAY_PENDING = "pending"
+    PAY_PAID = "paid"
+    PAY_FAILED = "failed"
+    PAYMENT_STATUS_CHOICES = [
+        (PAY_NOT_REQUIRED, "Free Admission"),
+        (PAY_PENDING, "Payment Pending"),
+        (PAY_PAID, "Paid"),
+        (PAY_FAILED, "Payment Failed"),
     ]
 
     library = models.ForeignKey("accounts.Library", on_delete=models.CASCADE, related_name="member_applications")
@@ -1064,6 +1077,24 @@ class MemberApplication(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     approved_at = models.DateTimeField(null=True, blank=True)
     activated_at = models.DateTimeField(null=True, blank=True)
+
+    # One-time admission fee & Razorpay payment tracking
+    admission_fee_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PAYMENT_STATUS_CHOICES,
+        default=PAY_NOT_REQUIRED,
+        db_index=True,
+    )
+    payment_method = models.CharField(max_length=20, blank=True)
+    payment_channel = models.CharField(max_length=24, blank=True)
+    member_payment_enabled = models.BooleanField(default=False)
+    gateway_order_id = models.CharField(max_length=120, blank=True, db_index=True)
+    gateway_payment_id = models.CharField(max_length=120, blank=True, db_index=True)
+    transaction_id = models.CharField(max_length=120, blank=True, db_index=True)
+    receipt_number = models.CharField(max_length=60, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    payment_failure_reason = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["-submitted_at"]

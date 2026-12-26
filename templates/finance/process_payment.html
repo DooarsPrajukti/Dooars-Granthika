@@ -5,7 +5,7 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/process_payment.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/process_payment.css' %}?v=20261226h" />
 {% endblock %}
 
 {% block content %}
@@ -20,14 +20,21 @@
 
   <!-- Page Header -->
   <div class="pp-page-header">
-    <div class="pp-page-header__icon">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
-      </svg>
+    <div class="pp-page-header__left">
+      <div class="pp-page-header__icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
+        </svg>
+      </div>
+      <div>
+        <div class="pp-page-title">Process Payment</div>
+        <div class="pp-page-sub">Collect fine payments from library members</div>
+      </div>
     </div>
     <div>
-      <div class="pp-page-title">Process Payment</div>
-      <div class="pp-page-sub">Collect fine payments from library members</div>
+      <a href="{% url 'finance:income_list' %}" class="pp-btn pp-btn--ghost">
+        Income Ledger
+      </a>
     </div>
   </div>
 
@@ -47,18 +54,18 @@
     </div>
     <div class="pp-card__body">
       <form method="get" action="">
-        <div class="pp-form-row" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;">
+        <div class="pp-form-row">
           <div>
             <label class="pp-label" for="member_select">Member with unpaid fines</label>
-            <select id="member_select" name="member_id" class="pp-input" style="width:100%;margin-top:6px;"
-                    onchange="this.form.submit()">
+            <select id="member_select" name="member_id" class="pp-input" required
+                    onchange="if(this.value)this.form.submit()">
               <option value="">— Select a member —</option>
               {% for m in members_with_fines %}
               <option value="{{ m.pk }}">{{ m.first_name }} {{ m.last_name }} ({{ m.member_id }})</option>
               {% endfor %}
             </select>
           </div>
-          <button type="submit" class="pp-submit-btn" style="width:auto;padding:10px 22px;">
+          <button type="submit" id="pp-member-search-btn" class="pp-btn pp-btn--primary">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             Search
           </button>
@@ -66,7 +73,7 @@
       </form>
 
       {% if members_with_fines %}
-      <p style="margin-top:14px;font-size:12.5px;color:var(--grey-400);">
+      <p style="margin-top:14px;font-size:12.5px;color:var(--pp-muted);">
         <i class="fas fa-circle-info" style="margin-right:4px;"></i>
         {{ members_with_fines|length }} member(s) have outstanding fines.
       </p>
@@ -188,7 +195,7 @@
           </div>
           <div>
             <div class="pp-card__title">Collect Payment</div>
-            <div class="pp-card__subtitle">Choose method and confirm</div>
+            <div class="pp-card__subtitle">Choose Cash or Online (Razorpay / UPI)</div>
           </div>
         </div>
         <div class="pp-card__body">
@@ -198,7 +205,7 @@
             <input type="hidden" name="pay_all"  value="0"     id="pay_all_hidden">
             <input type="hidden" name="method"   value="cash"  id="method_hidden">
 
-            {# Payment method selector #}
+            {# Payment method selector: Cash or Razorpay (UPI / Cards / NetBanking) #}
             <div class="pp-method-selector">
               {% for val, label in payment_method_choices %}
               <label class="pp-method-option {% if val == 'cash' %}pp-method-option--selected{% endif %}"
@@ -206,43 +213,63 @@
                      onclick="selectMethod('{{ val }}')">
                 <input type="radio" class="pp-method-radio" name="method_display" value="{{ val }}"
                        {% if val == 'cash' %}checked{% endif %}>
-                <div class="pp-method-icon {% if val == 'upi' or val == 'card' %}pp-method-icon--online{% endif %}">
-                  {% if val == 'cash' %}
+                <div class="pp-method-icon">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
-                  {% elif val == 'upi' %}
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-                  {% elif val == 'card' %}
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>
-                  {% else %}
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-                  {% endif %}
                 </div>
                 <div class="pp-method-text">
                   <span class="pp-method-name">{{ label }}</span>
-                  <span class="pp-method-desc">
-                    {% if val == 'cash' %}Physical currency{% elif val == 'upi' %}UPI / QR transfer{% elif val == 'card' %}Debit or credit card{% else %}Other method{% endif %}
-                  </span>
+                  <span class="pp-method-desc">Cash collected at library desk</span>
                 </div>
                 <div class="pp-method-check">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 </div>
               </label>
               {% endfor %}
+
+              {% if fine and fine.status == 'unpaid' %}
+              <label class="pp-method-option {% if not razorpay_ready %}pp-method-option--disabled{% endif %}"
+                     data-method="razorpay"
+                     {% if razorpay_ready %}onclick="selectMethod('razorpay')"{% endif %}
+                     style="{% if not razorpay_ready %}opacity:.55;cursor:not-allowed;{% endif %}">
+                <input type="radio" class="pp-method-radio" name="method_display" value="razorpay"
+                       {% if not razorpay_ready %}disabled{% endif %}>
+                <div class="pp-method-icon pp-method-icon--online">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>
+                </div>
+                <div class="pp-method-text">
+                  <span class="pp-method-name">Razorpay (UPI / Card / NetBanking)</span>
+                  <span class="pp-method-desc">
+                    {% if razorpay_ready %}Online checkout in Test Mode (UPI, Cards, Wallets){% else %}Configure Razorpay keys in .env{% endif %}
+                  </span>
+                </div>
+                <div class="pp-method-check">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </div>
+              </label>
+              {% endif %}
             </div>
 
-            {# Optional reference #}
-            <div style="margin-bottom:20px;">
+            {# Optional reference (Cash only) #}
+            <div id="cash-ref-box" style="margin-bottom:20px;">
               <label class="pp-label" for="transaction_ref">
-                Transaction Reference
+                Cash Receipt / Voucher Reference
                 <span class="pp-optional">Optional</span>
               </label>
               <input type="text" id="transaction_ref" name="transaction_ref"
                      class="pp-input" style="width:100%;margin-top:6px;"
-                     placeholder="UPI ref / receipt no / cheque no">
-              <div class="pp-hint">Leave blank for cash payments. Enter reference ID for digital payments.</div>
+                     placeholder="Receipt / voucher number (optional)">
+              <div class="pp-hint">Leave blank for standard cash collection. Select Razorpay above for UPI, Cards, or NetBanking.</div>
             </div>
 
-            {# Confirm checkbox #}
+            {# Razorpay Test Mode info banner (Razorpay selected) #}
+            <div id="razorpay-test-banner" style="display:none;margin-bottom:18px;font-size:0.84rem;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:10px;padding:10px 14px;line-height:1.5;">
+              <strong>Test Mode — No Real Money Will Be Charged.</strong>
+              Your bank account will not be debited. Inside Razorpay Checkout, test UPI with <code>success@razorpay</code> (or NetBanking/Card test simulator).
+            </div>
+
+            <div id="adminRazorpayNotice" role="alert" style="margin-bottom:14px;font-size:0.85rem;color:#b91c1c;font-weight:600;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:9px 12px;" hidden></div>
+
+            {# Confirm checkbox (Cash only) #}
             <div class="pp-confirm-box" id="pp-confirm-box">
               <input type="checkbox" class="pp-confirm-chk" id="confirm_chk"
                      onchange="toggleSubmit()">
@@ -253,29 +280,20 @@
               </label>
             </div>
 
-            <button type="submit" class="pp-submit-btn" id="pp-submit-btn" disabled>
+            <button type="submit" class="pp-submit-btn" id="pp-submit-btn" disabled data-fine-id="{{ fine.fine_id }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              Confirm &amp; Collect Payment
+              <span id="pp-submit-label">Confirm &amp; Collect Cash</span>
             </button>
           </form>
 
           {% if razorpay_ready and fine and fine.status == 'unpaid' %}
-          <div style="margin-top:16px;padding-top:16px;border-top:1px solid #e2e8f0;">
-            <div style="font-size:0.82rem;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-weight:600;">
-              Test Mode — No Real Money Will Be Charged.
-            </div>
-            <button type="button" id="adminRazorpayPayBtn" class="pp-submit-btn" style="background:#06b6d4;color:#ffffff;" data-fine-id="{{ fine.fine_id }}">
-              Pay Online with Razorpay (Test Mode) — ₹{{ fine.amount }}
-            </button>
-            <div id="adminRazorpayNotice" role="alert" style="margin-top:8px;font-size:0.85rem;color:#b91c1c;font-weight:600;" hidden></div>
-            <form id="adminRazorpayCallbackForm" method="post" action="{% url 'finance:payment_success' %}" style="display:none;">
-              {% csrf_token %}
-              <input type="hidden" name="fine_id" id="adminCbFineId" value="{{ fine.fine_id }}">
-              <input type="hidden" name="razorpay_order_id" id="adminCbOrderId">
-              <input type="hidden" name="razorpay_payment_id" id="adminCbPaymentId">
-              <input type="hidden" name="razorpay_signature" id="adminCbSignature">
-            </form>
-          </div>
+          <form id="adminRazorpayCallbackForm" method="post" action="{% url 'finance:payment_success' %}" style="display:none;">
+            {% csrf_token %}
+            <input type="hidden" name="fine_id" id="adminCbFineId" value="{{ fine.fine_id }}">
+            <input type="hidden" name="razorpay_order_id" id="adminCbOrderId">
+            <input type="hidden" name="razorpay_payment_id" id="adminCbPaymentId">
+            <input type="hidden" name="razorpay_signature" id="adminCbSignature">
+          </form>
           {% endif %}
         </div>
       </div>
@@ -359,16 +377,55 @@
 (function () {
   const singleAmount = "{{ fine.amount|default:'0' }}";
   const totalAmount  = "{{ total_fine }}";
+  const form         = document.getElementById('payment-form');
+  const submitBtn    = document.getElementById('pp-submit-btn');
+  const submitLabel  = document.getElementById('pp-submit-label');
+  const cashRefBox   = document.getElementById('cash-ref-box');
+  const confirmBox   = document.getElementById('pp-confirm-box');
+  const rzpBanner    = document.getElementById('razorpay-test-banner');
+  const notice       = document.getElementById('adminRazorpayNotice');
 
-  /* Method selection */
+  function showNotice(msg) {
+    if (notice) { notice.textContent = msg; notice.hidden = false; }
+  }
+  function clearNotice() {
+    if (notice) { notice.textContent = ''; notice.hidden = true; }
+  }
+
+  /* Submit toggle */
+  window.toggleSubmit = function () {
+    const chk = document.getElementById('confirm_chk');
+    const method = (document.getElementById('method_hidden') || {}).value || 'cash';
+    if (!submitBtn) return;
+    if (method === 'razorpay') {
+      submitBtn.disabled = false;
+    } else {
+      submitBtn.disabled = !(chk && chk.checked);
+    }
+  };
+
+  /* Method selection: Cash vs Razorpay */
   window.selectMethod = function (val) {
-    document.getElementById('method_hidden').value = val;
+    clearNotice();
+    const hidden = document.getElementById('method_hidden');
+    if (hidden) hidden.value = val;
     document.querySelectorAll('.pp-method-option').forEach(el => {
       el.classList.toggle('pp-method-option--selected', el.dataset.method === val);
+      const rad = el.querySelector('input[type="radio"]');
+      if (rad && el.dataset.method === val) rad.checked = true;
     });
-    const names = { cash:'Cash', online:'Online', upi:'UPI', card:'Card', other:'Other' };
+    const isRzp = val === 'razorpay';
+    if (cashRefBox) cashRefBox.style.display = isRzp ? 'none' : '';
+    if (confirmBox) confirmBox.style.display = isRzp ? 'none' : '';
+    if (rzpBanner)  rzpBanner.style.display  = isRzp ? 'block' : 'none';
+    if (submitLabel) {
+      submitLabel.textContent = isRzp
+        ? 'Pay Online via Razorpay (Test Mode)'
+        : 'Confirm & Collect Cash';
+    }
     const el = document.getElementById('confirm-method');
-    if (el) el.textContent = names[val] || val;
+    if (el) el.textContent = isRzp ? 'Razorpay' : 'Cash';
+    window.toggleSubmit();
   };
 
   /* Pay-all toggle */
@@ -386,89 +443,85 @@
       if (sidebarTotal)   sidebarTotal.textContent  = '₹' + amt;
       if (amountDisplay)  amountDisplay.textContent = '₹' + amt;
       if (confirmAmount)  confirmAmount.textContent  = amt;
-      // Reset confirm checkbox
       const chk = document.getElementById('confirm_chk');
-      if (chk) { chk.checked = false; toggleSubmit(); }
+      if (chk) { chk.checked = false; window.toggleSubmit(); }
     });
   }
 
-  /* Submit toggle */
-  window.toggleSubmit = function () {
-    const chk = document.getElementById('confirm_chk');
-    const btn = document.getElementById('pp-submit-btn');
-    if (btn) btn.disabled = !(chk && chk.checked);
-  };
+  /* Unified single-button submit: Cash submits form; Razorpay launches Test Checkout */
+  if (form && submitBtn) {
+    form.addEventListener('submit', async function (e) {
+      const method = (document.getElementById('method_hidden') || {}).value || 'cash';
+      if (method !== 'razorpay') return;
+      e.preventDefault();
+      clearNotice();
+
+      if (typeof window.startFineRazorpayCheckout === 'function') {
+        await window.startFineRazorpayCheckout(submitBtn, submitLabel, showNotice);
+      } else {
+        showNotice('Razorpay Test Mode is not available right now.');
+      }
+    });
+  }
 })();
 </script>
 {% if razorpay_ready and fine and fine.status == 'unpaid' %}
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-(function () {
-  const payBtn = document.getElementById('adminRazorpayPayBtn');
-  const notice = document.getElementById('adminRazorpayNotice');
-  if (!payBtn) return;
+window.startFineRazorpayCheckout = async function (btn, labelEl, showNotice) {
+  const orig = labelEl ? labelEl.textContent : btn.textContent;
+  btn.disabled = true;
+  if (labelEl) labelEl.textContent = 'Starting Razorpay Test Checkout…';
 
-  function showNotice(msg) {
-    if (notice) { notice.textContent = msg; notice.hidden = false; }
-  }
+  const fd = new FormData();
+  fd.append('fine_id', btn.dataset.fineId);
+  fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
 
-  payBtn.addEventListener('click', async function () {
-    if (payBtn.disabled) return;
-    if (notice) { notice.hidden = true; notice.textContent = ''; }
-    const orig = payBtn.textContent;
-    payBtn.disabled = true;
-    payBtn.textContent = 'Starting Razorpay Test Checkout…';
+  try {
+    const res = await fetch("{% url 'finance:create_online_order' %}", {
+      method: 'POST',
+      body: fd,
+      credentials: 'same-origin',
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Could not start online test order.');
+    if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
 
-    const fd = new FormData();
-    fd.append('fine_id', payBtn.dataset.fineId);
-    fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
-
-    try {
-      const res = await fetch("{% url 'finance:create_online_order' %}", {
-        method: 'POST',
-        body: fd,
-        credentials: 'same-origin',
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || 'Could not start online test order.');
-      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
-
-      const rzp = new Razorpay({
-        key: data.key_id,
-        amount: data.amount,
-        currency: 'INR',
-        name: data.member || 'Dooars Granthika',
-        description: 'Library Fine ' + data.fine_id + ' (Test Mode)',
-        order_id: data.order_id,
-        theme: { color: '#06b6d4' },
-        handler: function (resp) {
-          document.getElementById('adminCbFineId').value = data.fine_id;
-          document.getElementById('adminCbOrderId').value = resp.razorpay_order_id;
-          document.getElementById('adminCbPaymentId').value = resp.razorpay_payment_id;
-          document.getElementById('adminCbSignature').value = resp.razorpay_signature;
-          document.getElementById('adminRazorpayCallbackForm').submit();
-        },
-        modal: {
-          ondismiss: function () {
-            showNotice('Payment cancelled. Fine remains unpaid.');
-            payBtn.disabled = false;
-            payBtn.textContent = orig;
-          }
+    const rzp = new Razorpay({
+      key: data.key_id,
+      amount: data.amount,
+      currency: 'INR',
+      name: data.member || 'Dooars Granthika',
+      description: 'Library Fine ' + data.fine_id + ' (Test Mode)',
+      order_id: data.order_id,
+      theme: { color: '#06b6d4' },
+      handler: function (resp) {
+        document.getElementById('adminCbFineId').value = data.fine_id;
+        document.getElementById('adminCbOrderId').value = resp.razorpay_order_id;
+        document.getElementById('adminCbPaymentId').value = resp.razorpay_payment_id;
+        document.getElementById('adminCbSignature').value = resp.razorpay_signature;
+        document.getElementById('adminRazorpayCallbackForm').submit();
+      },
+      modal: {
+        ondismiss: function () {
+          showNotice('Payment cancelled. Fine remains unpaid.');
+          btn.disabled = false;
+          if (labelEl) labelEl.textContent = orig;
         }
-      });
-      rzp.on('payment.failed', function (resp) {
-        showNotice((resp && resp.error && resp.error.description) || 'Test payment failed. No receipt issued.');
-        payBtn.disabled = false;
-        payBtn.textContent = orig;
-      });
-      rzp.open();
-    } catch (err) {
-      showNotice(err.message || 'Unable to start Razorpay test checkout.');
-      payBtn.disabled = false;
-      payBtn.textContent = orig;
-    }
-  });
-})();
+      }
+    });
+    rzp.on('payment.failed', function (resp) {
+      showNotice((resp && resp.error && resp.error.description) || 'Test payment failed. No receipt issued.');
+      btn.disabled = false;
+      if (labelEl) labelEl.textContent = orig;
+    });
+    rzp.open();
+  } catch (err) {
+    showNotice(err.message || 'Unable to start Razorpay test checkout.');
+    btn.disabled = false;
+    if (labelEl) labelEl.textContent = orig;
+  }
+};
 </script>
 {% endif %}
 {% endblock %}

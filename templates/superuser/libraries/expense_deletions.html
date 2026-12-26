@@ -1,0 +1,153 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Expense Deletion Requests{% endblock %}
+{% block breadcrumb %}Expense Deletions{% endblock %}
+{% block nav_expense_deletions %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Expense Deletion Requests</h1>
+    <p class="page-subtitle">Review written reasons submitted by libraries before approving permanent expense deletion.</p>
+  </div>
+</div>
+
+<div class="stats-grid" style="margin-bottom:20px;">
+  <div class="stat-card accent-blue"><div class="stat-label">Total Requests</div><div class="stat-value">{{ counts.total }}</div></div>
+  <div class="stat-card accent-warning"><div class="stat-label">Pending Approval</div><div class="stat-value">{{ counts.pending }}</div></div>
+  <div class="stat-card accent-success"><div class="stat-label">Approved &amp; Deleted</div><div class="stat-value">{{ counts.approved }}</div></div>
+  <div class="stat-card accent-danger"><div class="stat-label">Rejected</div><div class="stat-value">{{ counts.rejected }}</div></div>
+</div>
+
+<div class="card">
+  <form method="get" class="filters-bar">
+    <div class="filter-group">
+      <label class="filter-label" for="del-status-filter">Status</label>
+      <select id="del-status-filter" name="status" onchange="this.form.submit()">
+        <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
+        <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Approved &amp; Deleted</option>
+        <option value="rejected" {% if status_filter == 'rejected' %}selected{% endif %}>Rejected</option>
+        <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
+      </select>
+    </div>
+    <div class="filter-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="search" name="q" value="{{ search }}" placeholder="Search library name, code, expense description, written reason...">
+    </div>
+    <button class="btn btn-secondary" type="submit">Search</button>
+    <div class="ml-auto" style="font-size:12px;color:var(--text-muted);">{{ requests_page.paginator.count }} shown</div>
+  </form>
+
+  <div class="table-wrapper" style="border:none;border-radius:0;">
+    <table>
+      <thead>
+        <tr>
+          <th>Library</th>
+          <th>Expense Details</th>
+          <th>Written Reason</th>
+          <th>Requested</th>
+          <th>Status</th>
+          <th>Company Decision</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for req in requests_page %}
+        <tr>
+          <td>
+            <div class="td-name">{{ req.library.library_name }}</div>
+            <div class="text-muted" style="font-size:12px;">{{ req.library.library_code }}</div>
+            {% if req.library.institute_email %}
+            <div class="text-muted" style="font-size:11.5px;">{{ req.library.institute_email }}</div>
+            {% endif %}
+          </td>
+          <td style="min-width:190px;white-space:normal;">
+            <div style="font-weight:700;">{{ req.expense_description }}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+              {{ req.expense_date|date:"M d, Y" }} &bull;
+              {% if req.expense_category %}{{ req.expense_category }} &bull; {% endif %}
+              <strong style="color:#DC2626;">&#8377;{{ req.expense_amount|floatformat:2 }}</strong>
+            </div>
+          </td>
+          <td style="min-width:240px;max-width:360px;white-space:normal;line-height:1.5;">
+            {{ req.reason }}
+            <div class="text-muted" style="font-size:11.5px;margin-top:4px;">
+              By: {{ req.requested_by|default:"Library Admin" }}
+            </div>
+          </td>
+          <td class="td-mono">{{ req.created_at|date:"M d, Y" }}<br>{{ req.created_at|date:"g:i A" }}</td>
+          <td>
+            {% if req.status == 'pending' %}
+              <span class="badge badge-warning">Pending</span>
+            {% elif req.status == 'approved' %}
+              <span class="badge badge-success">Approved &amp; Deleted</span>
+            {% else %}
+              <span class="badge badge-danger">Rejected</span>
+            {% endif %}
+          </td>
+          <td style="min-width:260px;white-space:normal;">
+            {% if req.status == 'pending' %}
+              {% if request.user.is_superuser or staff_perms.can_manage_libraries %}
+              <form method="post" action="{% url 'superuser:expense_deletion_action' req.pk %}" style="display:flex;flex-direction:column;gap:8px;">
+                {% csrf_token %}
+                <input type="text"
+                       name="company_remarks"
+                       placeholder="Optional review note / company remarks..."
+                       style="height:34px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;" />
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="submit"
+                          name="action"
+                          value="approve"
+                          class="btn btn-sm"
+                          style="background:#DC2626;color:#fff;border:none;"
+                          onclick="return confirm('Approve written request and permanently delete this expense?');">
+                    Approve &amp; Delete
+                  </button>
+                  <button type="submit"
+                          name="action"
+                          value="reject"
+                          class="btn btn-ghost btn-sm">
+                    Reject
+                  </button>
+                </div>
+              </form>
+              {% else %}
+                <span class="text-muted" style="font-size:12px;">Awaiting manager review</span>
+              {% endif %}
+            {% else %}
+              <div style="font-size:12.5px;">{{ req.company_remarks|default:"—" }}</div>
+              {% if req.reviewed_by %}
+              <div class="text-muted" style="font-size:11.5px;margin-top:3px;">
+                By {{ req.reviewed_by }} &bull; {{ req.reviewed_at|date:"M d, Y" }}
+              </div>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="6">
+            <div class="empty-state">
+              <div class="empty-title">No expense deletion requests</div>
+              <div class="empty-text">Written expense deletion requests submitted by libraries will appear here.</div>
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if requests_page.has_other_pages %}
+  <div style="display:flex;justify-content:center;gap:8px;padding:16px;">
+    {% if requests_page.has_previous %}
+      <a class="btn btn-ghost btn-sm" href="?status={{ status_filter }}&q={{ search|urlencode }}&page={{ requests_page.previous_page_number }}">Previous</a>
+    {% endif %}
+    <span style="font-size:13px;align-self:center;color:var(--text-muted);">
+      Page {{ requests_page.number }} of {{ requests_page.paginator.num_pages }}
+    </span>
+    {% if requests_page.has_next %}
+      <a class="btn btn-ghost btn-sm" href="?status={{ status_filter }}&q={{ search|urlencode }}&page={{ requests_page.next_page_number }}">Next</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

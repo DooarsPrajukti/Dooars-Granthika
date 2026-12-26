@@ -1,4 +1,5 @@
-from django.http import HttpResponseForbidden, JsonResponse
+from django.http import JsonResponse
+from django.shortcuts import render
 from django.utils.deprecation import MiddlewareMixin
 
 
@@ -110,10 +111,12 @@ ROUTE_ENTITLEMENTS = {
     "members:semester_list": "academic_records", "members:semester_delete": "academic_records",
     "members:verify_card": "member_profiles", "members:download_member_import_template": "member_registration",
     "accounts:regen_code": "account_profile",
+    "gdrive_connect": "backup_download", "gdrive_callback": "backup_download",
+    "gdrive_sync_now": "backup_download", "gdrive_toggle_auto": "backup_download",
+    "gdrive_disconnect": "backup_download", "gdrive_download_zip": "backup_download",
     "core:gdrive_connect": "backup_download", "core:gdrive_callback": "backup_download",
     "core:gdrive_sync_now": "backup_download", "core:gdrive_toggle_auto": "backup_download",
     "core:gdrive_disconnect": "backup_download", "core:gdrive_download_zip": "backup_download",
-    "accounts:admin_dashboard": "library_dashboard",
 }
 
 
@@ -174,6 +177,93 @@ def route_entitlement(route_name, request=None):
     return None
 
 
+_API_FEATURE_EXEMPT_ROUTES = {
+    "api:token_obtain_pair", "api:token_refresh", "api:otp_request", "api:otp_verify",
+    "api:me", "api:subscriptions", "api:schema", "api:swagger_ui", "api:redoc",
+}
+
+_API_PREFIX_FEATURES = {
+    "category": "book_categories", "book": "book_list", "book-copy": "book_list",
+    "stock-audit": "stock_audit", "acquisition-request": "request_review",
+    "department": "academic_records", "course": "academic_records",
+    "academic-year": "academic_records", "semester": "academic_records",
+    "member": "member_profiles", "clearance-request": "clearance_certificates",
+    "transaction": "circulation_history", "missing-book": "book_list",
+    "fine": "fine_management", "payment": "payment_management", "expense": "expense_management",
+    "vendor": "procurement_management", "book-purchase": "procurement_management",
+    "library-notification": "in_app_notifications",
+    "portal-book": "student_book_catalog", "portal-loan": "student_borrowed_books",
+    "portal-prebooking": "advance_booking", "portal-clearance": "clearance_certificates",
+    "portal-book-request": "student_book_requests", "portal-classroom": "student_dashboard",
+    "portal-notification": "in_app_notifications", "dashboard_summary": "library_dashboard",
+    "google_drive": "backup_download", "portal_fines": "student_fines",
+}
+
+
+def get_required_features_for_route(route_name: str, request=None) -> list[str]:
+    """Resolve all required catalog features for any tenant web or API route."""
+    if not route_name:
+        return []
+    if route_name in ("portal:book_requests", "portal:book_request_cancel") and request is not None:
+        member = getattr(getattr(request, "user", None), "member_profile", None)
+        return ["student_book_requests" if member and member.role == "student" else "member_book_requests"]
+
+    feature = route_entitlement(route_name, request)
+    required_features = list(feature) if isinstance(feature, (tuple, list)) else ([feature] if feature else [])
+
+    if route_name.startswith("api:") and route_name not in _API_FEATURE_EXEMPT_ROUTES:
+        required_features.append("api_access")
+        api_name = route_name.partition(":")[2]
+        api_prefix = api_name.rsplit("-", 1)[0] if "-" in api_name else api_name
+        endpoint_feature = _API_PREFIX_FEATURES.get(api_prefix)
+        member = (
+            getattr(request.user, "member_profile", None)
+            if request is not None and getattr(request, "user", None) and request.user.is_authenticated
+            else None
+        )
+        if member and api_prefix == "portal_fines":
+            endpoint_feature = "member_fines" if member.role == "general" else "student_fines"
+        if member and api_prefix.startswith("portal-"):
+            role_features = {
+                "student": {
+                    "portal-book": "student_book_catalog", "portal-loan": "student_borrowed_books",
+                    "portal-prebooking": "student_prebooking", "portal-book-request": "student_book_requests",
+                    "portal-classroom": "student_dashboard",
+                },
+                "teacher": {
+                    "portal-book": "teacher_book_catalog", "portal-loan": "teacher_borrowing",
+                    "portal-prebooking": "advance_booking", "portal-book-request": "student_book_requests",
+                    "portal-classroom": "teacher_classrooms",
+                },
+                "general": {
+                    "portal-book": "member_book_catalog", "portal-loan": "member_borrowing_history",
+                    "portal-prebooking": "member_prebooking", "portal-book-request": "member_book_requests",
+                    "portal-classroom": "member_portal",
+                },
+            }
+            endpoint_feature = role_features.get(member.role, {}).get(api_prefix, endpoint_feature)
+        if endpoint_feature and endpoint_feature not in required_features:
+            required_features.append(endpoint_feature)
+
+    if not required_features and route_name.startswith("books:"):
+        required_features = ["book_list"]
+    elif not required_features and route_name.startswith("transactions:"):
+        required_features = ["circulation_history"]
+    elif not required_features and route_name.startswith("reports:"):
+        required_features = ["reports"]
+    elif not required_features and route_name.startswith("members:"):
+        required_features = ["member_applications" if "application" in route_name else "member_profiles"]
+    elif not required_features and route_name.startswith("portal:") and request is not None:
+        member = (
+            getattr(request.user, "member_profile", None)
+            if getattr(request, "user", None) and request.user.is_authenticated
+            else None
+        )
+        if member is not None:
+            required_features = [{"student": "student_portal", "teacher": "teacher_portal"}.get(member.role, "member_portal")]
+    return required_features
+
+
 class SubscriptionEntitlementMiddleware(MiddlewareMixin):
     """Backend enforcement for catalog-controlled tenant routes."""
 
@@ -204,74 +294,53 @@ class SubscriptionEntitlementMiddleware(MiddlewareMixin):
     def process_view(self, request, view_func, view_args, view_kwargs):
         match = getattr(request, "resolver_match", None)
         route_name = getattr(match, "view_name", "") if match else ""
-        feature = route_entitlement(route_name, request)
-        required_features = list(feature) if isinstance(feature, (tuple, list)) else ([feature] if feature else [])
-        if route_name.startswith("api:") and route_name not in {
-            "api:token_obtain_pair", "api:token_refresh", "api:otp_request", "api:otp_verify",
-            "api:me", "api:subscriptions", "api:schema", "api:swagger_ui", "api:redoc",
-        }:
-            required_features.append('api_access')
-            api_name = route_name.partition(':')[2]
-            api_prefix = api_name.rsplit('-', 1)[0] if '-' in api_name else api_name
-            api_entitlements = {
-                'category': 'book_categories', 'book': 'book_list', 'book-copy': 'book_list',
-                'stock-audit': 'book_list', 'acquisition-request': 'request_review',
-                'department': 'teacher_classrooms', 'course': 'teacher_classrooms',
-                'academic-year': 'teacher_classrooms', 'semester': 'teacher_classrooms',
-                'member': 'member_profiles', 'clearance-request': 'clearance_certificates',
-                'transaction': 'circulation_history', 'missing-book': 'book_list',
-                'fine': 'fine_management', 'payment': 'payment_management', 'expense': 'payment_management',
-                'vendor': 'book_add', 'book-purchase': 'book_add', 'library-notification': 'in_app_notifications',
-                'portal-book': 'student_book_catalog', 'portal-loan': 'student_borrowed_books',
-                'portal-prebooking': 'advance_booking', 'portal-clearance': 'clearance_certificates',
-                'portal-book-request': 'student_book_requests', 'portal-classroom': 'student_dashboard',
-                'portal-notification': 'in_app_notifications', 'dashboard_summary': 'library_dashboard',
-                'google_drive': 'backup_download', 'portal_fines': 'student_fines',
-            }
-            endpoint_feature = api_entitlements.get(api_prefix)
-            member = getattr(request.user, 'member_profile', None) if getattr(request, 'user', None) and request.user.is_authenticated else None
-            if member and api_prefix == 'portal_fines':
-                endpoint_feature = 'member_fines' if member.role == 'general' else 'student_fines'
-            if member and api_prefix.startswith('portal-'):
-                role_features = {
-                    'student': {'portal-book': 'student_book_catalog', 'portal-loan': 'student_borrowed_books', 'portal-prebooking': 'student_prebooking', 'portal-book-request': 'student_book_requests', 'portal-classroom': 'student_dashboard'},
-                    'teacher': {'portal-book': 'teacher_book_catalog', 'portal-loan': 'teacher_borrowing', 'portal-prebooking': 'advance_booking', 'portal-book-request': 'student_book_requests', 'portal-classroom': 'teacher_classrooms'},
-                    'general': {'portal-book': 'member_book_catalog', 'portal-loan': 'member_borrowing_history', 'portal-prebooking': 'member_prebooking', 'portal-book-request': 'member_book_requests', 'portal-classroom': 'member_portal'},
-                }
-                endpoint_feature = role_features.get(member.role, {}).get(api_prefix, endpoint_feature)
-            if endpoint_feature:
-                required_features.append(endpoint_feature)
-        if not required_features and route_name.startswith('books:'):
-            required_features = ['book_list']
-        if not required_features and route_name.startswith('transactions:'):
-            required_features = ['circulation_history']
-        if not required_features and route_name.startswith('reports:'):
-            required_features = ['reports']
-        if not required_features and route_name.startswith('members:'):
-            required_features = ['member_applications' if 'application' in route_name else 'member_profiles']
-        if not required_features and route_name.startswith('portal:'):
-            member = getattr(request.user, 'member_profile', None) if getattr(request, 'user', None) and request.user.is_authenticated else None
-            if member is not None:
-                required_features = [{'student': 'student_portal', 'teacher': 'teacher_portal'}.get(member.role, 'member_portal')]
+        required_features = get_required_features_for_route(route_name, request)
         if not required_features:
             return None
         library = self._library_for_request(request, view_kwargs)
         if library is None:
             return None
-        # Keep legacy libraries and expired subscriptions in sync with the
-        # free-plan bootstrap used by the Plans page. Otherwise a missing
-        # Subscription row blocks gated routes before users can visit plans.
         from subscriptions.views import _resolve_subscription
         _resolve_subscription(library)
-        if route_name == "portal:book_requests" or route_name == "portal:book_request_cancel":
-            member = getattr(request.user, "member_profile", None)
-            required_features = ["student_book_requests" if member and member.role == "student" else "member_book_requests"]
-        from subscriptions.features import library_has_feature
+        from subscriptions.features import evaluate_library_feature, library_has_feature
         if all(library_has_feature(library, required) for required in required_features):
             return None
-        denied_feature = next((required for required in required_features if not library_has_feature(library, required)), required_features[0])
-        detail = "This capability is not included in the libraryâ€™s active subscription plan."
+        denied_feature = next(
+            (required for required in required_features if not library_has_feature(library, required)),
+            required_features[0],
+        )
+        denied_eval = evaluate_library_feature(library, denied_feature)
+        if denied_eval["status_code"] == "disabled_by_company":
+            detail = "This capability has been disabled by the company platform administrator."
+        elif denied_eval["locked_by_company"]:
+            detail = "This capability is locked for this library by the company platform administrator."
+        else:
+            detail = "This capability is not included in the library's active subscription plan."
         if request.path.startswith("/api/") or "application/json" in request.headers.get("Accept", ""):
-            return JsonResponse({"detail": detail, "feature": denied_feature}, status=403)
-        return HttpResponseForbidden(detail)
+            return JsonResponse(
+                {
+                    "detail": detail,
+                    "feature": denied_feature,
+                    "status_code": denied_eval["status_code"],
+                    "status_label": denied_eval["status_label"],
+                },
+                status=403,
+            )
+        is_library_admin = bool(
+            getattr(getattr(request, "user", None), "is_authenticated", False)
+            and getattr(request.user, "library", None) is not None
+        )
+        return render(
+            request,
+            "subscriptions/feature_locked.html",
+            {
+                "detail": detail,
+                "feature": denied_feature,
+                "status_code": denied_eval["status_code"],
+                "status_label": denied_eval["status_label"],
+                "locked_by_company": denied_eval["locked_by_company"],
+                "is_library_admin": is_library_admin,
+            },
+            status=403,
+        )
 

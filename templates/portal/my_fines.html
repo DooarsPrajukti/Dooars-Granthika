@@ -122,6 +122,7 @@ document.querySelectorAll('.pay-online-btn').forEach(btn => {
       const res = await fetch("{% url 'portal:create_fine_order' %}", { method: 'POST', body: fd, credentials: 'same-origin' });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Could not start online payment.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load. Check your connection and retry.');
       const rzp = new Razorpay({
         key: data.key_id,
         amount: data.amount,
@@ -129,6 +130,7 @@ document.querySelectorAll('.pay-online-btn').forEach(btn => {
         name: "{{ library.library_name|escapejs }}",
         description: `Library Fine ${data.fine_id}`,
         order_id: data.order_id,
+        theme: { color: '#06b6d4' },
         handler: function (resp) {
           document.getElementById('cbFineId').value = data.fine_id;
           document.getElementById('cbOrderId').value = resp.razorpay_order_id;

@@ -71,4 +71,56 @@ def process_razorpay_event(library, event, payload):
                 payment.gateway_payment_id = payment_id
                 payment.save(update_fields=["gateway_payment_id", "updated_at"])
                 payment.mark_success()
+
+    # Handle MemberApplication One-Time Admission Fee payments via Webhook
+    from members.models import MemberApplication
+    from members.application_service import (
+        complete_admission_payment_and_activate,
+        mark_admission_payment_failed,
+        send_application_activation_notifications,
+    )
+
+    admission_app = MemberApplication.objects.select_for_update().filter(
+        library=library, gateway_order_id=order_id,
+    ).first()
+    if (
+        admission_app is not None
+        and currency == "INR"
+        and admission_app.admission_fee_amount > Decimal("0.00")
+        and _amount_matches(admission_app.admission_fee_amount, amount_paise)
+    ):
+        matched = True
+        if event == "payment.authorized":
+            if admission_app.payment_status in (
+                MemberApplication.PAY_PENDING, MemberApplication.PAY_FAILED
+            ) and not admission_app.gateway_payment_id:
+                admission_app.gateway_payment_id = payment_id
+                admission_app.save(update_fields=["gateway_payment_id", "updated_at"])
+        elif event == "payment.failed":
+            err_msg = (payment_entity.get("error_description") or payment_entity.get("error_reason") or "Razorpay payment failed.")
+            mark_admission_payment_failed(
+                admission_app.pk,
+                gateway_payment_id=payment_id,
+                reason=err_msg,
+            )
+        elif payment_entity.get("status") == "captured":
+            member, created = complete_admission_payment_and_activate(
+                admission_app.pk,
+                gateway_order_id=order_id,
+                gateway_payment_id=payment_id,
+                channel=admission_app.payment_channel or "member_portal",
+                amount_paise=amount_paise,
+            )
+            if created:
+                app_pk = admission_app.pk
+                mem_pk = member.pk
+
+                def _notify():
+                    app_obj = MemberApplication.objects.select_related("library").filter(pk=app_pk).first()
+                    mem_obj = app_obj.member if app_obj else None
+                    if app_obj and mem_obj and mem_obj.pk == mem_pk:
+                        send_application_activation_notifications(app_obj, mem_obj)
+
+                transaction.on_commit(_notify)
+
     return matched

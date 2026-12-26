@@ -60,8 +60,8 @@
       <span class="tab-label">Members</span>
     </button>
     <button type="button" class="settings-tab" data-tab="features">
-      <span class="tab-icon"><i class="fas fa-sliders-h"></i></span>
-      <span class="tab-label">Feature Controls</span>
+      <span class="tab-icon"><i class="fas fa-layer-group"></i></span>
+      <span class="tab-label">Plan Features</span>
     </button>
     <button type="button" class="settings-tab" data-tab="subscription">
       <span class="tab-icon"><i class="fas fa-credit-card"></i></span>
@@ -94,11 +94,7 @@
       <div class="panel-section">
         <h2 class="section-heading">
           Organisation Logo
-          {% if not can_custom_branding %}
-            <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
-              <i class="fas fa-lock"></i> Upgrade to unlock
-            </a>
-          {% endif %}
+          {% include "components/_feature_status_badge.html" with state=feature_states.custom_branding %}
         </h2>
         <p class="section-desc">This logo appears across the platform. JPG, PNG or GIF · Max 2 MB.</p>
 
@@ -200,52 +196,60 @@
       </div>
 
       <!-- SecuritySettings toggles -->
+      {% with sec_state=feature_states.security_controls %}
       <div class="panel-section">
-        <h2 class="section-heading">Security Controls</h2>
+        <h2 class="section-heading">
+          Security Controls
+          {% include "components/_feature_status_badge.html" with state=sec_state %}
+        </h2>
         <p class="section-desc">Configure login protection and account security behaviour.</p>
 
         <div class="toggle-list">
-          <div class="toggle-item">
+          <div class="toggle-item{% if not sec_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Two-Factor Authentication</div>
               <div class="toggle-desc">Require a second verification step on every login.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not sec_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="two_factor_auth"
-                     {% if security.two_factor_auth %}checked{% endif %} />
+                     {% if security.two_factor_auth %}checked{% endif %}
+                     {% if not sec_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not sec_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Lock After Failed Attempts</div>
               <div class="toggle-desc">Temporarily lock the account after repeated failed OTP attempts.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not sec_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="lock_after_failed_attempts"
-                     {% if security.lock_after_failed_attempts %}checked{% endif %} />
+                     {% if security.lock_after_failed_attempts %}checked{% endif %}
+                     {% if not sec_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not sec_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Login Email Notification</div>
               <div class="toggle-desc">Send an email alert whenever a new login occurs.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not sec_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="login_email_notification"
-                     {% if security.login_email_notification %}checked{% endif %} />
+                     {% if security.login_email_notification %}checked{% endif %}
+                     {% if not sec_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not sec_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Allow Multiple Device Login</div>
               <div class="toggle-desc">Permit simultaneous sessions from different devices.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not sec_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_multiple_device_login"
-                     {% if security.allow_multiple_device_login %}checked{% endif %} />
+                     {% if security.allow_multiple_device_login %}checked{% endif %}
+                     {% if not sec_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -256,11 +260,13 @@
             <label class="field-label" for="failed_login_attempts_limit">Failed Login Attempts Limit</label>
             <input class="field-input" type="number" id="failed_login_attempts_limit"
                    name="failed_login_attempts_limit" min="1" max="20"
-                   value="{{ security.failed_login_attempts_limit }}" />
+                   value="{{ security.failed_login_attempts_limit }}"
+                   {% if not sec_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %} />
             <span class="field-hint">Account locks after this many failed attempts (1–20).</span>
           </div>
         </div>
       </div>
+      {% endwith %}
 
       <!-- Active sessions -->
       <div class="panel-section">
@@ -351,14 +357,11 @@
       </div>
 
       <!-- AppearanceSettings -->
+      {% with ui_state=feature_states.ui_customization brand_state=feature_states.custom_branding %}
       <div class="panel-section">
         <h2 class="section-heading">
           Appearance
-          {% if not can_custom_branding %}
-            <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="font-size:12px;font-weight:600">
-              <i class="fas fa-lock"></i> Upgrade to unlock
-            </a>
-          {% endif %}
+          {% include "components/_feature_status_badge.html" with state=brand_state %}
         </h2>
         <p class="section-desc">Customise the look and feel of your dashboard.</p>
 
@@ -367,65 +370,70 @@
             <label class="field-label" for="primary_color">Primary Colour</label>
             <input class="field-input" type="color" id="primary_color" name="primary_color"
                    value="{{ system_settings.primary_color }}"
-                   {% if not can_custom_branding %}disabled style="opacity:.45;cursor:not-allowed"{% endif %} />
+                   {% if not brand_state.allowed %}disabled style="opacity:.45;cursor:not-allowed"{% endif %} />
             <span class="field-hint">
               Accent colour used in buttons, links, and highlights.
-              {% if not can_custom_branding %}
-                <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge" style="margin-left:6px">
-                  <i class="fas fa-lock"></i> Upgrade
-                </a>
-              {% endif %}
+              {% include "components/_feature_status_badge.html" with state=brand_state %}
             </span>
           </div>
         </div>
 
-        <div class="toggle-list" style="margin-top:20px">
-          <div class="toggle-item">
+        <h3 class="section-heading" style="margin-top:22px;font-size:15px;">
+          Dashboard UI &amp; Theme Preferences
+          {% include "components/_feature_status_badge.html" with state=ui_state %}
+        </h3>
+        <div class="toggle-list" style="margin-top:12px">
+          <div class="toggle-item{% if not ui_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Dark Mode</div>
               <div class="toggle-desc">Use a dark colour scheme across the dashboard.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not ui_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="dark_mode"
-                     {% if appearance.dark_mode %}checked{% endif %} />
+                     {% if appearance.dark_mode %}checked{% endif %}
+                     {% if not ui_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not ui_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Compact View</div>
               <div class="toggle-desc">Reduce spacing for a denser information layout.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not ui_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="compact_view"
-                     {% if appearance.compact_view %}checked{% endif %} />
+                     {% if appearance.compact_view %}checked{% endif %}
+                     {% if not ui_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not ui_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Dashboard Animations</div>
               <div class="toggle-desc">Enable animated transitions and effects on the dashboard.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not ui_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="dashboard_animation"
-                     {% if appearance.dashboard_animation %}checked{% endif %} />
+                     {% if appearance.dashboard_animation %}checked{% endif %}
+                     {% if not ui_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not ui_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">Show Welcome Message</div>
               <div class="toggle-desc">Display a greeting banner when you log in.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not ui_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="show_welcome_message"
-                     {% if appearance.show_welcome_message %}checked{% endif %} />
+                     {% if appearance.show_welcome_message %}checked{% endif %}
+                     {% if not ui_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
       </div>
+      {% endwith %}
 
       <div class="panel-footer">
         <button type="submit" class="btn btn-primary" data-form="system">
@@ -447,28 +455,18 @@
 
         <div class="toggle-list">
           {% for notif in notification_settings %}
-          <div class="toggle-item{% if notif.key == 'email_overdue_reminder' and not can_email_reminders %} toggle-item--locked{% endif %}{% if notif.key == 'sms_reminder' and not can_sms %} toggle-item--locked{% endif %}">
+          <div class="toggle-item{% if not notif.state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">
                 {{ notif.label }}
-                {% if notif.key == 'email_overdue_reminder' and not can_email_reminders %}
-                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
-                    <i class="fas fa-lock"></i> Upgrade to unlock
-                  </a>
-                {% endif %}
-                {% if notif.key == 'sms_reminder' and not can_sms %}
-                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
-                    <i class="fas fa-lock"></i> Upgrade to unlock
-                  </a>
-                {% endif %}
+                {% include "components/_feature_status_badge.html" with state=notif.state %}
               </div>
               <div class="toggle-desc">{{ notif.description }}</div>
             </div>
-            <label class="toggle-switch{% if notif.key == 'email_overdue_reminder' and not can_email_reminders %} toggle-switch--locked{% endif %}{% if notif.key == 'sms_reminder' and not can_sms %} toggle-switch--locked{% endif %}">
+            <label class="toggle-switch{% if not notif.state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="{{ notif.key }}"
                      {% if notif.enabled %}checked{% endif %}
-                     {% if notif.key == 'email_overdue_reminder' and not can_email_reminders %}disabled{% endif %}
-                     {% if notif.key == 'sms_reminder' and not can_sms %}disabled{% endif %} />
+                     {% if not notif.state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -529,8 +527,12 @@
       </div>
 
       <!-- Fine numbers -->
+      {% with fine_state=feature_states.fine_management %}
       <div class="panel-section">
-        <h2 class="section-heading">Fine Configuration</h2>
+        <h2 class="section-heading">
+          Fine Configuration
+          {% include "components/_feature_status_badge.html" with state=fine_state %}
+        </h2>
         <p class="section-desc">Late return fines and lost book charges.</p>
 
         <div class="form-grid">
@@ -538,7 +540,8 @@
             <label class="field-label" for="fine_per_day">Fine per Day (₹)</label>
             <input class="field-input" type="number" id="fine_per_day"
                    name="fine_per_day" min="0" step="0.50"
-                   value="{{ loan_settings.fine_per_day }}" />
+                   value="{{ loan_settings.fine_per_day }}"
+                   {% if not fine_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %} />
             <span class="field-hint">Set to 0 to disable daily fines.</span>
           </div>
           <div class="field-group">
@@ -546,83 +549,99 @@
             <input class="field-input" type="text" id="lost_book_charge_formula"
                    name="lost_book_charge_formula"
                    value="{{ rules.lost_book_charge_formula }}"
-                   placeholder="e.g. book_price * 1.5" />
+                   placeholder="e.g. book_price * 1.5"
+                   {% if not fine_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %} />
             <span class="field-hint">Optional expression to calculate a lost-book charge.</span>
           </div>
         </div>
       </div>
+      {% endwith %}
 
       <!-- Toggles -->
+      {% with fine_state=feature_states.fine_management renewal_state=feature_states.loan_renewal pay_state=feature_states.payment_management adv_state=feature_states.advance_booking %}
       <div class="panel-section">
         <h2 class="section-heading">Rule Toggles</h2>
         <p class="section-desc">Enable or disable specific loan behaviours.</p>
 
         <div class="toggle-list">
-          <div class="toggle-item">
+          <div class="toggle-item{% if not fine_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Auto Fine</div>
+              <div class="toggle-label">
+                Auto Fine
+                {% include "components/_feature_status_badge.html" with state=fine_state %}
+              </div>
               <div class="toggle-desc">Automatically apply fines when a book is overdue.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not fine_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="auto_fine"
-                     {% if loan_settings.auto_fine %}checked{% endif %} />
+                     {% if loan_settings.auto_fine %}checked{% endif %}
+                     {% if not fine_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not renewal_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Allow Renewal</div>
+              <div class="toggle-label">
+                Allow Renewal
+                {% include "components/_feature_status_badge.html" with state=renewal_state %}
+              </div>
               <div class="toggle-desc">Let members renew borrowed books before the due date.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not renewal_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_renewal"
-                     {% if loan_settings.allow_renewal %}checked{% endif %} />
+                     {% if loan_settings.allow_renewal %}checked{% endif %}
+                     {% if not renewal_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not pay_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Allow Partial Payment</div>
+              <div class="toggle-label">
+                Allow Partial Payment
+                {% include "components/_feature_status_badge.html" with state=pay_state %}
+              </div>
               <div class="toggle-desc">Accept partial fine payments from members.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not pay_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_partial_payment"
-                     {% if loan_settings.allow_partial_payment %}checked{% endif %} />
+                     {% if loan_settings.allow_partial_payment %}checked{% endif %}
+                     {% if not pay_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not fine_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Auto Mark Lost</div>
+              <div class="toggle-label">
+                Auto Mark Lost
+                {% include "components/_feature_status_badge.html" with state=fine_state %}
+              </div>
               <div class="toggle-desc">Automatically flag severely overdue books as lost.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not fine_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="auto_mark_lost"
-                     {% if loan_settings.auto_mark_lost %}checked{% endif %} />
+                     {% if loan_settings.auto_mark_lost %}checked{% endif %}
+                     {% if not fine_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item{% if not can_advance_booking %} toggle-item--locked{% endif %}">
+          <div class="toggle-item{% if not adv_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
               <div class="toggle-label">
                 Allow Advance Booking
-                {% if not can_advance_booking %}
-                  <a href="{% url 'subscriptions:plans' %}" class="plan-gate-badge">
-                    <i class="fas fa-lock"></i> Upgrade to unlock
-                  </a>
-                {% endif %}
+                {% include "components/_feature_status_badge.html" with state=adv_state %}
               </div>
               <div class="toggle-desc">Let members reserve books before they are available.</div>
             </div>
-            <label class="toggle-switch{% if not can_advance_booking %} toggle-switch--locked{% endif %}">
+            <label class="toggle-switch{% if not adv_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_advance_booking"
                      {% if loan_settings.allow_advance_booking %}checked{% endif %}
-                     {% if not can_advance_booking %}disabled{% endif %} />
+                     {% if not adv_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
       </div>
+      {% endwith %}
 
       <div class="panel-footer">
         <button type="submit" class="btn btn-primary" data-form="fine">
@@ -704,26 +723,31 @@
       </div>
 
       <!-- Permissions -->
+      {% with app_state=feature_states.member_applications idcard_state=feature_states.barcode_generation prof_state=feature_states.member_profiles %}
       <div class="panel-section">
         <h2 class="section-heading">Member Permissions</h2>
         <p class="section-desc">Control what members can do on their own.</p>
 
         <div class="toggle-list">
           {% if not library.is_academic_institution %}
-          <div class="toggle-item">
+          <div class="toggle-item{% if not app_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Allow Self Registration</div>
+              <div class="toggle-label">
+                Allow Self Registration
+                {% include "components/_feature_status_badge.html" with state=app_state %}
+              </div>
               <div class="toggle-desc">
                 Let public/community members register themselves online, pay the fee, and await your approval.
-                {% if member_cfg.allow_self_registration %}
+                {% if member_cfg.allow_self_registration and app_state.allowed %}
                   <br><strong>Public Link:</strong>
                   <code>/portal/self-register/{{ library.library_code }}/</code>
                 {% endif %}
               </div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not app_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_self_registration"
-                     {% if member_cfg.allow_self_registration %}checked{% endif %} />
+                     {% if member_cfg.allow_self_registration %}checked{% endif %}
+                     {% if not app_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -739,30 +763,39 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not idcard_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Enable Member ID Card Download</div>
+              <div class="toggle-label">
+                Enable Member ID Card Download
+                {% include "components/_feature_status_badge.html" with state=idcard_state %}
+              </div>
               <div class="toggle-desc">Allow members to download their library ID card as a PDF.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not idcard_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="enable_member_id_download"
-                     {% if member_cfg.enable_member_id_download %}checked{% endif %} />
+                     {% if member_cfg.enable_member_id_download %}checked{% endif %}
+                     {% if not idcard_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-item">
+          <div class="toggle-item{% if not prof_state.allowed %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">Allow Profile Edit</div>
+              <div class="toggle-label">
+                Allow Profile Edit
+                {% include "components/_feature_status_badge.html" with state=prof_state %}
+              </div>
               <div class="toggle-desc">Let members update their own profile details.</div>
             </div>
-            <label class="toggle-switch">
+            <label class="toggle-switch{% if not prof_state.allowed %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="allow_profile_edit"
-                     {% if member_cfg.allow_profile_edit %}checked{% endif %} />
+                     {% if member_cfg.allow_profile_edit %}checked{% endif %}
+                     {% if not prof_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
       </div>
+      {% endwith %}
 
       <div class="panel-footer">
         <button type="submit" class="btn btn-primary" data-form="members">
@@ -775,9 +808,12 @@
     <div class="settings-panel" id="tab-features">
       <div class="panel-header">
         <div>
-          <h2>Application Feature Controls</h2>
-          <p>Turn plan-eligible features on or off for this library. Locked features follow the active subscription and cannot be enabled here.</p>
+          <h2>Plan Features &amp; Access Controls</h2>
+          <p>View platform and plan availability for every module. You can toggle features that are approved by the company and included in your plan; locked or disabled capabilities cannot be unlocked here.</p>
         </div>
+        <a href="{% url 'subscriptions:plans' %}" class="btn btn-primary">
+          <i class="fas fa-crown"></i> Upgrade / View Plans
+        </a>
       </div>
       {% for bucket in feature_control_groups %}
       <div class="panel-section">
@@ -787,16 +823,19 @@
           {% for item in bucket.features %}
           <div class="toggle-item{% if item.locked %} toggle-item--locked{% endif %}">
             <div class="toggle-info">
-              <div class="toggle-label">{{ item.feature.name }}</div>
-              <div class="toggle-desc">{{ item.feature.description }}</div>
-              <div class="toggle-desc" style="font-weight:600;">
-                {% if item.locked %}LOCKED · Not eligible on active plan{% elif item.feature.feature_type != 'boolean' %}Plan eligible · limit is plan-managed{% elif item.effective_enabled %}Plan eligible · ON{% elif item.enabled %}Plan eligible · blocked by a disabled dependency{% else %}Plan eligible · OFF{% endif %}
+              <div class="toggle-label">
+                {{ item.feature.name }}
+                {% include "components/_feature_status_badge.html" with state=item %}
               </div>
+              <div class="toggle-desc">{{ item.feature.description }}</div>
+              {% if item.reason %}
+                <div class="toggle-desc" style="color:#64748B;font-size:12px;">Note: {{ item.reason }}</div>
+              {% endif %}
             </div>
-            <label class="toggle-switch{% if item.locked or item.feature.feature_type != 'boolean' or item.feature.implementation_status == 'planned' or item.feature.implementation_status == 'unimplemented' or item.feature.implementation_status == 'deprecated' %} toggle-switch--locked{% endif %}">
+            <label class="toggle-switch{% if item.locked or not item.can_admin_toggle %} toggle-switch--locked{% endif %}">
               <input type="checkbox" name="enabled_feature" value="{{ item.feature.key }}"
-                     {% if item.enabled %}checked{% endif %}
-                     {% if item.locked or item.feature.feature_type != 'boolean' or item.feature.implementation_status == 'planned' or item.feature.implementation_status == 'unimplemented' or item.feature.implementation_status == 'deprecated' %}disabled{% endif %} />
+                     {% if item.enabled and not item.locked %}checked{% endif %}
+                     {% if item.locked or not item.can_admin_toggle %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -806,14 +845,17 @@
       {% endfor %}
       <div class="panel-footer">
         <button type="submit" class="btn btn-primary" data-form="features">
-          <i class="fas fa-save"></i> Save Feature Controls
+          <i class="fas fa-save"></i> Save Feature Preferences
         </button>
+        <a href="{% url 'subscriptions:plans' %}" class="btn btn-secondary">
+          <i class="fas fa-crown"></i> Browse / Upgrade Plan
+        </a>
       </div>
     </div><!-- /tab-features -->
 
 
     <!-- ══════════════════════════════════
-         SUBSCRIPTION TAB  (read-only — librarian may only toggle active)
+         SUBSCRIPTION TAB  (read-only status + Buy / Upgrade links)
     ══════════════════════════════════ -->
     <div class="settings-panel" id="tab-subscription">
 
@@ -845,22 +887,22 @@
                 ⚠ EXPIRED
               </span>
             {% elif sub.status == 'cancelled' %}
-              <span style="display:inline-block;padding:5px 14px;background:rgba(107,114,128,.25);color:#d1d5db;border-radius:20px;font-size:12px;font-weight:700">
+              <span style="display:inline-block;padding:5px 14px;background:#F1F5F9;color:#475569;border-radius:20px;font-size:12px;font-weight:700">
                 ✕ CANCELLED
               </span>
             {% else %}
-              <span style="display:inline-block;padding:5px 14px;background:rgba(245,158,11,.2);color:#fcd34d;border-radius:20px;font-size:12px;font-weight:700">
+              <span style="display:inline-block;padding:5px 14px;background:#FEF3C7;color:#92400E;border-radius:20px;font-size:12px;font-weight:700">
                 ● {{ sub.get_status_display }}
               </span>
             {% endif %}
-            <p style="font-size:13px;color:rgba(255,255,255,.75);margin-top:8px">
+            <p style="font-size:13px;color:#475569;margin-top:8px">
               {% if sub.is_expiring_soon %}
-                <span style="color:#fcd34d;font-weight:600">⚠ Expires in {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }}</span>
+                <span style="color:#D97706;font-weight:600">⚠ Expires in {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }}</span>
               {% else %}
-                {% if sub.is_non_expiring %}No expiry{% else %}Valid until <strong style="color:#fff">{{ sub.expiry_date|date:"d M Y" }}</strong>{% endif %}
+                {% if sub.is_non_expiring %}No expiry{% else %}Valid until <strong style="color:#0F172A">{{ sub.expiry_date|date:"d M Y" }}</strong>{% endif %}
               {% endif %}
             </p>
-            <p style="font-size:12px;color:rgba(255,255,255,.5);margin-top:4px">
+            <p style="font-size:12px;color:#64748B;margin-top:4px">
               {% if sub.is_non_expiring %}No expiry ·{% else %}{{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }} remaining ·{% endif %}
               Renewed {{ sub.renewal_count }} time{{ sub.renewal_count|pluralize }}
             </p>
@@ -872,88 +914,53 @@
       <div class="panel-section">
         <h2 class="section-heading">Plan Details</h2>
         <p class="section-desc">
-          Your current subscription information.
-          To change your plan or renew, visit the
+          Subscription details are managed by your plan purchase.
+          To upgrade or buy a new plan, visit the
           <a href="{% url 'subscriptions:plans' %}" style="color:var(--ink-accent,#2563eb);font-weight:600">Subscription Plans</a> page.
         </p>
 
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label">Plan</label>
-            <input class="field-input" type="text"
-                   value="{{ plan.name }}" readonly
-                   style="font-weight:700;color:var(--ink-accent);cursor:default" />
+            <div class="field-input" style="font-weight:700;color:var(--ink-accent,#0891B2);background:#F8FAFC;display:flex;align-items:center;">{{ plan.name }}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Status</label>
-            <input class="field-input" type="text"
-                   value="{{ sub.get_status_display }}"
-                   readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;">{{ sub.get_status_display }}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Start Date</label>
-            <input class="field-input" type="text"
-                   value="{{ sub.start_date|date:'d M Y' }}"
-                   readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;">{{ sub.start_date|date:'d M Y' }}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Expiry Date</label>
-            <input class="field-input" type="text"
-                   value="{% if sub.is_non_expiring %}No expiry{% else %}{{ sub.expiry_date|date:'d M Y' }}{% endif %}"
-                   readonly
-                   style="cursor:default;{% if sub.expiry_date < today_date %}color:#ef4444;font-weight:600{% endif %}" />
-            {% if sub.expiry_date < today_date %}
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;{% if not sub.is_non_expiring and sub.expiry_date < today_date %}color:#ef4444;font-weight:600{% endif %}">
+              {% if sub.is_non_expiring %}No expiry{% else %}{{ sub.expiry_date|date:'d M Y' }}{% endif %}
+            </div>
+            {% if not sub.is_non_expiring and sub.expiry_date < today_date %}
               <span class="field-hint" style="color:#ef4444">⚠ This subscription has expired.</span>
             {% endif %}
           </div>
           <div class="field-group">
             <label class="field-label">Last Renewed</label>
-            <input class="field-input" type="text"
-                   value="{% if sub.last_renewed_at %}{{ sub.last_renewed_at|date:'d M Y' }}{% else %}Never{% endif %}"
-                   readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;">{% if sub.last_renewed_at %}{{ sub.last_renewed_at|date:'d M Y' }}{% else %}Never{% endif %}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Price</label>
-            <input class="field-input" type="text"
-                   value="{{ plan.price_display }} / {{ plan.get_billing_cycle_display }}"
-                   readonly style="cursor:default" />
-          </div>
-        </div>
-      </div>
-
-      <!-- ── Active toggle (the ONE thing librarians can control) ── -->
-      <div class="panel-section">
-        <h2 class="section-heading">Activation</h2>
-        <p class="section-desc">
-          You can pause or resume your library's access here.
-          All other subscription settings are managed by the platform administrator.
-        </p>
-
-        <div class="toggle-list">
-          <div class="toggle-item">
-            <div class="toggle-info">
-              <div class="toggle-label">Library Active</div>
-              <div class="toggle-desc">
-                When off, all member logins and book transactions are suspended until you re-enable this.
-                Your plan and expiry date are not affected.
-              </div>
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;">
+              {% if plan.is_free %}Free{% else %}{{ plan.price_display }}{% if plan.billing_cycle %} / {{ plan.get_billing_cycle_display }}{% endif %}{% endif %}
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" name="sub_active" id="sub-active-toggle"
-                     {% if sub.is_active %}checked{% endif %} />
-              <span class="toggle-slider"></span>
-            </label>
           </div>
         </div>
       </div>
 
-      <!-- ── Plan feature summary (informational) ───────────────── -->
+      <!-- ── Plan feature summary (read-only) ──────────────────── -->
       <div class="panel-section">
         <h2 class="section-heading">What's Included</h2>
         {% if unrestricted_mode %}
           <p class="section-desc">No company subscription plans are published yet. Subscription features will become available after a plan is published and assigned to this library.</p>
         {% elif plan %}
-          <p class="section-desc">Features available on your current <strong>{{ plan.name }}</strong> plan.</p>
+          <p class="section-desc">Limits and key capabilities included in your current <strong>{{ plan.name }}</strong> plan.</p>
         {% else %}
           <p class="section-desc">No active subscription plan assigned yet. <a href="{% url 'subscriptions:plans' %}" style="color:var(--ink-accent);font-weight:600">Choose a plan</a> to unlock plan features.</p>
         {% endif %}
@@ -962,75 +969,77 @@
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label">Members</label>
-            <input class="field-input" type="text" value="{% if plan_limits.members is None %}Unlimited{% else %}Up to {{ plan_limits.members }}{% endif %}" readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;font-weight:600;">{% if plan_limits.members is None %}Unlimited{% else %}Up to {{ plan_limits.members }}{% endif %}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Book Titles</label>
-            <input class="field-input" type="text" value="{% if plan_limits.books is None %}Unlimited{% else %}Up to {{ plan_limits.books }}{% endif %}" readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;font-weight:600;">{% if plan_limits.books is None %}Unlimited{% else %}Up to {{ plan_limits.books }}{% endif %}</div>
           </div>
           <div class="field-group">
             <label class="field-label">Physical Copies</label>
-            <input class="field-input" type="text" value="{% if plan_limits.book_copies is None %}Unlimited{% else %}Up to {{ plan_limits.book_copies }}{% endif %}" readonly style="cursor:default" />
+            <div class="field-input" style="background:#F8FAFC;display:flex;align-items:center;font-weight:600;">{% if plan_limits.book_copies is None %}Unlimited{% else %}Up to {{ plan_limits.book_copies }}{% endif %}</div>
           </div>
         </div>
 
-        <div class="toggle-list" style="margin-top:16px;pointer-events:none">
+        <div class="toggle-list" style="margin-top:16px;">
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Reports &amp; Analytics</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" {% if plan_feature_flags.reports %}checked{% endif %} disabled />
-              <span class="toggle-slider"></span>
-            </label>
+            {% if plan_feature_flags.reports %}
+              <span style="padding:4px 12px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;">Included</span>
+            {% else %}
+              <span style="padding:4px 12px;border-radius:999px;background:#F1F5F9;color:#64748B;font-size:12px;font-weight:700;">Not in Plan</span>
+            {% endif %}
           </div>
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">CSV / PDF Export</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" {% if plan_feature_flags.data_export %}checked{% endif %} disabled />
-              <span class="toggle-slider"></span>
-            </label>
+            {% if plan_feature_flags.data_export %}
+              <span style="padding:4px 12px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;">Included</span>
+            {% else %}
+              <span style="padding:4px 12px;border-radius:999px;background:#F1F5F9;color:#64748B;font-size:12px;font-weight:700;">Not in Plan</span>
+            {% endif %}
           </div>
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">SMS Reminders</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" {% if plan_feature_flags.sms %}checked{% endif %} disabled />
-              <span class="toggle-slider"></span>
-            </label>
+            {% if plan_feature_flags.sms %}
+              <span style="padding:4px 12px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;">Included</span>
+            {% else %}
+              <span style="padding:4px 12px;border-radius:999px;background:#F1F5F9;color:#64748B;font-size:12px;font-weight:700;">Not in Plan</span>
+            {% endif %}
           </div>
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Email Reminders</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" {% if plan_feature_flags.email_reminders %}checked{% endif %} disabled />
-              <span class="toggle-slider"></span>
-            </label>
+            {% if plan_feature_flags.email_reminders %}
+              <span style="padding:4px 12px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;">Included</span>
+            {% else %}
+              <span style="padding:4px 12px;border-radius:999px;background:#F1F5F9;color:#64748B;font-size:12px;font-weight:700;">Not in Plan</span>
+            {% endif %}
           </div>
           <div class="toggle-item">
             <div class="toggle-info">
               <div class="toggle-label">Priority Support</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" {% if plan_feature_flags.priority_support %}checked{% endif %} disabled />
-              <span class="toggle-slider"></span>
-            </label>
+            {% if plan_feature_flags.priority_support %}
+              <span style="padding:4px 12px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:12px;font-weight:700;">Included</span>
+            {% else %}
+              <span style="padding:4px 12px;border-radius:999px;background:#F1F5F9;color:#64748B;font-size:12px;font-weight:700;">Not in Plan</span>
+            {% endif %}
           </div>
         </div>
         {% endif %}
       </div>
 
-      <!-- ── Footer ─────────────────────────────────────────────── -->
+      <!-- ── Footer (Browse/Buy Plans + Payment History only) ───── -->
       <div class="panel-footer">
-        <button type="submit" class="btn btn-primary" data-form="subscription">
-          <i class="fas fa-save"></i> Save
-        </button>
-        <a href="{% url 'subscriptions:plans' %}" class="btn btn-secondary">
-          <i class="fas fa-arrow-up-right-from-square"></i> View Plans
+        <a href="{% url 'subscriptions:plans' %}" class="btn btn-primary">
+          <i class="fas fa-crown"></i> {% if plan.is_free %}Buy / Upgrade Plan{% else %}View Plans{% endif %}
         </a>
         <a href="{% url 'subscriptions:my_subscription' %}" class="btn btn-secondary">
           <i class="fas fa-receipt"></i> Payment History
@@ -1048,7 +1057,7 @@
           This library doesn't have an active subscription yet.
         </p>
         <a href="{% url 'subscriptions:plans' %}" class="btn btn-primary">
-          <i class="fas fa-sparkles"></i> Browse Plans
+          <i class="fas fa-crown"></i> Browse Plans
         </a>
       </div>
       {% endif %}
@@ -1058,15 +1067,19 @@
     <!-- ══════════════════════════════════
          TAB: GOOGLE DRIVE BACKUP
          ══════════════════════════════════ -->
+    {% with backup_state=feature_states.backup_download %}
     <div class="settings-panel" id="tab-gdrive">
       <div class="panel-header">
         <div>
-          <h2>Google Drive Backup</h2>
+          <h2>
+            Google Drive Backup
+            {% include "components/_feature_status_badge.html" with state=backup_state %}
+          </h2>
           <p>Automatically back up your library books, members, transactions, and finance ledger to your Google Drive.</p>
         </div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section{% if not backup_state.allowed %} plan-gate-overlay{% endif %}">
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div>
@@ -1089,12 +1102,21 @@
               {% endif %}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              {% if backup_state.allowed %}
               <a href="{% url 'gdrive_connect' %}" class="btn btn-primary">
                 <i class="fab fa-google-drive"></i> {% if gdrive_conn and gdrive_conn.is_connected %}Reconnect Drive{% else %}Connect Google Drive{% endif %}
               </a>
               <a href="{% url 'gdrive_download_zip' %}" class="btn btn-secondary">
                 <i class="fas fa-file-archive"></i> Download Backup ZIP
               </a>
+              {% else %}
+              <span class="btn btn-primary" style="opacity:.5;cursor:not-allowed;">
+                <i class="fab fa-google-drive"></i> Connect Google Drive
+              </span>
+              <span class="btn btn-secondary" style="opacity:.5;cursor:not-allowed;">
+                <i class="fas fa-file-archive"></i> Download Backup ZIP
+              </span>
+              {% endif %}
             </div>
           </div>
         </div>
@@ -1102,11 +1124,11 @@
         {% if not gdrive_oauth_ready %}
           <div style="background:#fef3c7;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;color:#92400e;font-size:.86rem;margin-bottom:16px;">
             <i class="fas fa-info-circle"></i>
-            <strong>OAuth Setup Required:</strong> Set <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> in your <code>.env</code> file to enable direct Google Drive upload. Meanwhile, <strong>Download Backup ZIP</strong> works offline immediately.
+            <strong>OAuth Setup Required:</strong> Set <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> in your <code>.env</code> file to enable direct Google Drive upload. Authorized Redirect URI: <code>{{ gdrive_redirect_uri }}</code>. Meanwhile, <strong>Download Backup ZIP</strong> works offline immediately.
           </div>
         {% endif %}
 
-        {% if gdrive_conn and gdrive_conn.is_connected %}
+        {% if gdrive_conn and gdrive_conn.is_connected and backup_state.allowed %}
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
             <button type="submit" formaction="{% url 'gdrive_sync_now' %}" formmethod="post" class="btn btn-primary"
                     onclick="sessionStorage.setItem('settings_active_tab','gdrive');">
@@ -1131,6 +1153,7 @@
         </div>
       </div>
     </div><!-- /tab-gdrive -->
+    {% endwith %}
 
     <style>
     /* ── Plan gate: locked toggles ──────────────────────────── */
@@ -1174,6 +1197,48 @@
     .plan-gate-badge:hover {
       background: #fde68a;
       color: #92400e;
+    }
+    .dg-feat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: 8px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      vertical-align: middle;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .dg-feat-badge--available {
+      background: #DCFCE7;
+      color: #166534;
+      border: 1px solid #BBF7D0;
+    }
+    .dg-feat-badge--company {
+      background: #E0F2FE;
+      color: #0369A1;
+      border: 1px solid #BAE6FD;
+    }
+    .dg-feat-badge--locked {
+      background: #F1F5F9;
+      color: #334155;
+      border: 1px solid #CBD5E1;
+    }
+    .dg-feat-badge--disabled {
+      background: #FEE2E2;
+      color: #991B1B;
+      border: 1px solid #FECACA;
+    }
+    .dg-feat-badge--upgrade {
+      background: #FEF3C7;
+      color: #92400E;
+      border: 1px solid #FDE68A;
+    }
+    .dg-feat-badge--upgrade:hover {
+      background: #FDE68A;
+      color: #78350F;
     }
     /* ── Plan matrix ─────────────────────────────────────────── */
     .sub-plan-matrix {

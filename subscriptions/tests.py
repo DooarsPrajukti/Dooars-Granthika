@@ -505,3 +505,228 @@ class CompanyPlanGatingTests(TestCase):
         self.assertEqual(self.inst_lib.subscription_detail.plan_id, pro.pk)
         self.assertTrue(check_library_quota(self.inst_lib, "members", 1)[0])
         self.assertEqual(self.client.get(reverse("reports:export_books")).status_code, 200)
+
+    def test_admin_dashboard_remains_accessible_without_active_subscription_and_clean_403_ui(self):
+        from accounts.models import LibraryRuleSettings
+
+        LibraryRuleSettings.objects.update_or_create(
+            library=self.inst_lib,
+            defaults={"is_setup_complete": True},
+        )
+        Plan.objects.create(
+            name="Enterprise",
+            slug="enterprise-only",
+            tier=Plan.TIER_ENTERPRISE,
+            price=Decimal("2999.00"),
+            is_free=False,
+            is_active=True,
+            is_draft=False,
+        )
+        self.client.force_login(self.inst_user)
+
+        # Admin dashboard must remain accessible so library can navigate to Subscription Plans
+        dash_resp = self.client.get(reverse("accounts:admin_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        dash_html = dash_resp.content.decode("utf-8")
+        self.assertIn("No Active Subscription Plan", dash_html)
+        self.assertIn("Choose Subscription Plan", dash_html)
+        self.assertIn("Subscription Plans", dash_html)
+        self.assertNotIn("Issue Book", dash_html)
+
+        # Grant granular entitlements -> ONLY granted buttons show in sidebar/dashboard
+        from subscriptions.models import Feature, PlanEntitlement
+        free_plan = Plan.objects.create(
+            name="Starter Free",
+            slug="free",
+            tier=Plan.TIER_FREE,
+            price=Decimal("0.00"),
+            is_free=True,
+            is_active=True,
+            is_draft=False,
+            feature_catalog_managed=True,
+        )
+        for fkey in ("library_dashboard", "book_list", "book_add", "circulation_history", "book_issue"):
+            feat = Feature.objects.filter(key=fkey).first()
+            if feat:
+                PlanEntitlement.objects.update_or_create(plan=free_plan, feature=feat, defaults={"is_enabled": True})
+        from subscriptions.models import ensure_library_free_subscription
+        ensure_library_free_subscription(self.inst_lib)
+
+        dash_free = self.client.get(reverse("accounts:admin_dashboard"))
+        self.assertEqual(dash_free.status_code, 200)
+        free_html = dash_free.content.decode("utf-8")
+        self.assertIn("All Books", free_html)
+        self.assertIn("Add New Book", free_html)
+        self.assertIn("Issue Book", free_html)
+        self.assertNotIn(reverse("transactions:overdue_list"), free_html)
+        self.assertNotIn(reverse("members:members_active"), free_html)
+        self.assertNotIn("Profit &amp; Loss", free_html)
+
+
+class CentralizedFeatureControlSecurityTests(TestCase):
+    def setUp(self):
+        self.su = User.objects.create_superuser(
+            username="company_su", email="su@dooars.test", password="!"
+        )
+        self.lib_a_user = User.objects.create_user(
+            username="lib_alpha", email="alpha@dooars.test", password="!"
+        )
+        self.lib_a = Library.objects.create(
+            user=self.lib_a_user,
+            library_name="Alpha Inst",
+            institute_type="Institution",
+            institute_email="alpha@dooars.test",
+            address="Main Road",
+        )
+        self.lib_b_user = User.objects.create_user(
+            username="lib_beta", email="beta@dooars.test", password="!"
+        )
+        self.lib_b = Library.objects.create(
+            user=self.lib_b_user,
+            library_name="Beta Inst",
+            institute_type="Institution",
+            institute_email="beta@dooars.test",
+            address="Station Road",
+        )
+        self.plan = Plan.objects.create(
+            name="Starter Tier",
+            slug="basic",
+            tier=Plan.TIER_BASIC,
+            price=Decimal("199.00"),
+            billing_cycle="monthly",
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
+            feature_catalog_managed=True,
+        )
+        for key in ("library_dashboard", "reports", "api_access", "security_controls", "backup_download"):
+            feat = Feature.objects.get(key=key)
+            PlanEntitlement.objects.create(plan=self.plan, feature=feat, is_enabled=True)
+        for lib in (self.lib_a, self.lib_b):
+            Subscription.objects.create(
+                library=lib,
+                plan=self.plan,
+                status=Subscription.STATUS_ACTIVE,
+                start_date=date.today(),
+                expiry_date=date.today() + timedelta(days=30),
+            )
+
+    def test_four_level_priority_and_tenant_isolation(self):
+        from subscriptions.features import evaluate_library_feature
+        from subscriptions.models import FeatureAccessAuditLog, LibraryFeatureOverride
+
+        reports_feat = Feature.objects.get(key="reports")
+        export_feat = Feature.objects.get(key="data_export")
+
+        # Baseline from Plan: reports included, data_export not included
+        self.assertEqual(evaluate_library_feature(self.lib_a, "reports")["status_code"], "available")
+        self.assertEqual(evaluate_library_feature(self.lib_a, "data_export")["status_code"], "not_in_plan")
+
+        # Priority 2: Company grants data_export ONLY to Alpha -> Beta stays blocked
+        self.client.force_login(self.su)
+        ov_resp = self.client.post(
+            reverse("superuser:library_feature_controls", args=[self.lib_a.pk]),
+            {
+                f"override_{export_feat.pk}": LibraryFeatureOverride.MODE_GRANT,
+                f"override_{reports_feat.pk}": LibraryFeatureOverride.MODE_LOCK,
+                "reason": "Enterprise exception & compliance lock",
+            },
+        )
+        self.assertEqual(ov_resp.status_code, 302)
+        ev_export_a = evaluate_library_feature(self.lib_a, "data_export")
+        self.assertTrue(ev_export_a["allowed"])
+        self.assertEqual(ev_export_a["status_code"], "enabled_by_company")
+        self.assertFalse(evaluate_library_feature(self.lib_b, "data_export")["allowed"])
+
+        ev_rep_a = evaluate_library_feature(self.lib_a, "reports")
+        self.assertFalse(ev_rep_a["allowed"])
+        self.assertEqual(ev_rep_a["status_code"], "locked_by_company")
+        self.assertTrue(evaluate_library_feature(self.lib_b, "reports")["allowed"])
+
+        # Priority 1: Global lock/disable overrides even Alpha's Custom Grant!
+        gl_resp = self.client.post(
+            reverse("superuser:feature_global_action", args=[export_feat.pk]),
+            {"action": "lock", "reason": "Global maintenance"},
+        )
+        self.assertEqual(gl_resp.status_code, 302)
+        ev_export_global = evaluate_library_feature(self.lib_a, "data_export")
+        self.assertFalse(ev_export_global["allowed"])
+        self.assertEqual(ev_export_global["status_code"], "locked_by_company")
+
+        # Audit logs recorded
+        self.assertTrue(FeatureAccessAuditLog.objects.filter(scope="override", library=self.lib_a, feature=export_feat).exists())
+        self.assertTrue(FeatureAccessAuditLog.objects.filter(scope="global", feature=export_feat, action="global_locked").exists())
+
+    def test_admin_cannot_bypass_company_lock_or_plan_via_settings_routes_or_api(self):
+        from subscriptions.models import LibraryFeatureOverride
+
+        # Lock reports for Alpha, leave fine_management & sms_notifications out of plan, lock backup_download globally
+        reports_feat = Feature.objects.get(key="reports")
+        backup_feat = Feature.objects.get(key="backup_download")
+        LibraryFeatureOverride.objects.create(
+            library=self.lib_a, feature=reports_feat, mode=LibraryFeatureOverride.MODE_LOCK, reason="Locked by company"
+        )
+        backup_feat.is_active = False
+        backup_feat.save(update_fields=["is_active"])
+
+        self.client.force_login(self.lib_a_user)
+
+        # 1. Settings page exposes accurate status badges
+        settings_resp = self.client.get(reverse("accounts:settings"))
+        self.assertEqual(settings_resp.status_code, 200)
+        settings_html = settings_resp.content.decode("utf-8")
+        self.assertIn("Locked by Company", settings_html)
+        self.assertIn("Disabled by Company", settings_html)
+        self.assertIn("Not Included in Current Plan", settings_html)
+
+        # 2. Crafted POST to Settings cannot enable fine_management, loan_renewal, or backup_download
+        self.client.post(
+            reverse("accounts:settings"),
+            {"form_type": "fine", "auto_fine": "on", "allow_renewal": "on", "allow_advance_booking": "on"},
+        )
+        self.lib_a.rules.refresh_from_db()
+        self.assertFalse(self.lib_a.rules.allow_advance_booking)
+
+        self.client.post(
+            reverse("accounts:settings"),
+            {"form_type": "notifications", "weekly_database_backup": "on", "monthly_usage_report": "on"},
+        )
+        self.lib_a.notifications.refresh_from_db()
+        self.assertFalse(self.lib_a.notifications.weekly_database_backup)
+        self.assertFalse(self.lib_a.notifications.monthly_usage_report)
+
+        # 3. Direct POST to tab-features cannot unlock company-locked reports
+        self.client.post(
+            reverse("accounts:settings"),
+            {"form_type": "features", "enabled_feature": ["reports", "fine_management", "security_controls"]},
+        )
+        from subscriptions.features import library_has_feature
+        self.assertFalse(library_has_feature(self.lib_a, "reports"))
+        self.assertFalse(library_has_feature(self.lib_a, "fine_management"))
+        self.assertTrue(library_has_feature(self.lib_a, "security_controls"))
+
+        # 4. Direct route and REST API access are blocked with 403 (even Google Drive root route)
+        self.assertEqual(self.client.get(reverse("reports:overview")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("gdrive_download_zip")).status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/books/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/google-drive/").status_code, 403)
+
+    def test_superuser_feature_access_hub_and_override_pages_render(self):
+        self.client.force_login(self.su)
+        hub_resp = self.client.get(reverse("superuser:feature_access_hub"))
+        self.assertEqual(hub_resp.status_code, 200)
+        self.assertIn("Centralized Feature Access Control", hub_resp.content.decode("utf-8"))
+        ov_page = self.client.get(reverse("superuser:library_feature_controls", args=[self.lib_a.pk]))
+        self.assertEqual(ov_page.status_code, 200)
+        self.assertIn(self.lib_a.library_name, ov_page.content.decode("utf-8"))
+
+        plans_resp = self.client.get(reverse("subscriptions:plans"))
+        self.assertEqual(plans_resp.status_code, 200)
+
+        # Gated feature still returns 403 with clean ASCII apostrophe & upgrade CTA
+        gated_resp = self.client.get(reverse("reports:export_books"))
+        self.assertEqual(gated_resp.status_code, 403)
+        html = gated_resp.content.decode("utf-8")
+        self.assertIn("This capability is not included in the library&#x27;s active subscription plan.", html)
+        self.assertNotIn("â€™", html)
+        self.assertIn(reverse("subscriptions:plans"), html)

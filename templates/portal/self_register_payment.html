@@ -33,7 +33,7 @@
     {% if gateway_ready %}
     <div style="margin-bottom:1.5rem;">
       <button type="button" id="rzpPayBtn" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px;">
-        Pay ₹{{ reg_req.fee_amount }} Online via Razorpay
+        Pay ₹{{ reg_req.fee_amount }} Online via Razorpay (UPI, Cards, NetBanking)
       </button>
     </div>
     <form id="rzpVerifyForm" method="post" action="{% url 'portal:member_self_register_razorpay_verify' reg_req.request_code %}" style="display:none;">
@@ -50,21 +50,17 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="submit_reference" />
       <input type="hidden" name="token" value="{{ reg_req.access_token }}" />
-      <div style="margin-bottom:12px;">
-        <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Payment Method</label>
-        <select name="payment_method" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;">
-          <option value="upi">UPI / QR Transfer</option>
-          <option value="online">NetBanking / Card</option>
-          <option value="cash">Cash at Library Desk</option>
-        </select>
+      <input type="hidden" name="payment_method" value="cash" />
+      <div style="margin-bottom:12px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;font-size:13px;color:#334155;">
+        <strong>Offline Method:</strong> Cash at Library Desk <span style="color:#64748b;">(All online UPI, Card &amp; NetBanking payments use Razorpay above)</span>
       </div>
       <div style="margin-bottom:14px;">
-        <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Transaction / UTR / Receipt Reference *</label>
-        <input type="text" name="payment_reference" required placeholder="e.g. UTR1234567890"
+        <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Cash Receipt Reference *</label>
+        <input type="text" name="payment_reference" required placeholder="e.g. CASH-RCP-101"
                style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
       </div>
       <button type="submit" class="btn btn-outline-blue" style="width:100%;padding:11px;">
-        Submit Payment Reference &amp; Request Approval
+        Submit Cash Receipt &amp; Request Approval
       </button>
     </form>
   </div>
@@ -73,31 +69,56 @@
 {% if gateway_ready %}
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
-document.getElementById('rzpPayBtn')?.addEventListener('click', async () => {
-  const csrf = document.querySelector('[name="csrfmiddlewaretoken"]').value;
-  const body = new URLSearchParams({ action: 'create_razorpay_order', token: '{{ reg_req.access_token }}' });
-  const res = await fetch(window.location.href, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRFToken': csrf },
-    body,
-  });
-  const data = await res.json();
-  if (!res.ok) { alert(data.error || 'Could not start payment.'); return; }
-  const rzp = new Razorpay({
-    key: data.key_id,
-    amount: data.amount,
-    currency: 'INR',
-    name: '{{ library.library_name|escapejs }}',
-    description: 'Membership Registration ({{ reg_req.request_code }})',
-    order_id: data.order_id,
-    handler: function (resp) {
-      document.getElementById('rzp_order_id').value = resp.razorpay_order_id;
-      document.getElementById('rzp_payment_id').value = resp.razorpay_payment_id;
-      document.getElementById('rzp_signature').value = resp.razorpay_signature;
-      document.getElementById('rzpVerifyForm').submit();
-    },
-  });
-  rzp.open();
+document.getElementById('rzpPayBtn')?.addEventListener('click', async function () {
+  const payBtn = this;
+  if (payBtn.disabled) return;
+  const origText = payBtn.textContent;
+  payBtn.disabled = true;
+  payBtn.textContent = 'Starting Razorpay Test Checkout…';
+  try {
+    const csrf = document.querySelector('[name="csrfmiddlewaretoken"]').value;
+    const body = new URLSearchParams({ action: 'create_razorpay_order', token: '{{ reg_req.access_token }}' });
+    const res = await fetch(window.location.href, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRFToken': csrf },
+      body,
+      credentials: 'same-origin',
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Could not start payment.');
+    if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+    const rzp = new Razorpay({
+      key: data.key_id,
+      amount: data.amount,
+      currency: 'INR',
+      name: '{{ library.library_name|escapejs }}',
+      description: 'Membership Registration ({{ reg_req.request_code }})',
+      order_id: data.order_id,
+      theme: { color: '#06b6d4' },
+      handler: function (resp) {
+        document.getElementById('rzp_order_id').value = resp.razorpay_order_id;
+        document.getElementById('rzp_payment_id').value = resp.razorpay_payment_id;
+        document.getElementById('rzp_signature').value = resp.razorpay_signature;
+        document.getElementById('rzpVerifyForm').submit();
+      },
+      modal: {
+        ondismiss: function () {
+          payBtn.disabled = false;
+          payBtn.textContent = origText;
+        }
+      }
+    });
+    rzp.on('payment.failed', function (resp) {
+      alert((resp && resp.error && resp.error.description) || 'Test payment failed. Please try again.');
+      payBtn.disabled = false;
+      payBtn.textContent = origText;
+    });
+    rzp.open();
+  } catch (err) {
+    alert(err.message || 'Unable to start Razorpay payment.');
+    payBtn.disabled = false;
+    payBtn.textContent = origText;
+  }
 });
 </script>
 {% endif %}

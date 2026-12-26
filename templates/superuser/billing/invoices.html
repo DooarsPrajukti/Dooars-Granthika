@@ -61,6 +61,18 @@
           <td>
             <div class="td-actions">
               {% if invoice.status == 'unpaid' or invoice.status == 'overdue' %}
+              {% if razorpay_ready %}
+              <button type="button"
+                      class="btn btn-primary btn-sm js-invoice-rzp"
+                      data-order-url="{% url 'superuser:invoice_razorpay_order' invoice.pk %}"
+                      data-verify-url="{% url 'superuser:invoice_razorpay_verify' invoice.pk %}">
+                Pay Razorpay
+              </button>
+              {% endif %}
+              <form method="post" action="{% url 'superuser:invoice_mark_cash_paid' invoice.pk %}" style="display:inline;" onsubmit="return confirm('Record Cash payment for {{ invoice.number }}?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary btn-sm">Cash Paid</button>
+              </form>
               <form method="post" action="{% url 'superuser:invoice_remind' invoice.pk %}" style="display:inline;">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-secondary btn-sm">Send Reminder</button>
@@ -102,7 +114,65 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if razorpay_ready %}
+<form id="suInvoiceRzpVerifyForm" method="post" style="display:none;">
+  {% csrf_token %}
+  <input type="hidden" name="razorpay_order_id" id="suInvRzpOrderId" />
+  <input type="hidden" name="razorpay_payment_id" id="suInvRzpPaymentId" />
+  <input type="hidden" name="razorpay_signature" id="suInvRzpSignature" />
+</form>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+{% endif %}
 <script>
+{% if razorpay_ready %}
+document.querySelectorAll('.js-invoice-rzp').forEach(function (btn) {
+  btn.addEventListener('click', async function () {
+    if (btn.disabled) return;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    const csrf = document.querySelector('#suInvoiceRzpVerifyForm [name=csrfmiddlewaretoken]').value;
+    try {
+      const res = await fetch(btn.dataset.orderUrl, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrf },
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start Razorpay payment.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: 'INR',
+        name: data.library_name || 'Dooars Granthika',
+        description: 'Invoice ' + (data.invoice_number || '') + ' (Test Mode)',
+        order_id: data.order_id,
+        theme: { color: '#06b6d4' },
+        handler: function (resp) {
+          const form = document.getElementById('suInvoiceRzpVerifyForm');
+          form.action = btn.dataset.verifyUrl;
+          document.getElementById('suInvRzpOrderId').value = resp.razorpay_order_id;
+          document.getElementById('suInvRzpPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('suInvRzpSignature').value = resp.razorpay_signature;
+          form.submit();
+        },
+        modal: { ondismiss: function () { btn.disabled = false; btn.textContent = orig; } }
+      });
+      rzp.on('payment.failed', function (resp) {
+        alert((resp && resp.error && resp.error.description) || 'Razorpay test payment failed.');
+        btn.disabled = false;
+        btn.textContent = orig;
+      });
+      rzp.open();
+    } catch (err) {
+      alert(err.message || 'Unable to start Razorpay payment.');
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+});
+{% endif %}
 document.querySelectorAll('#filter-form select, #filter-form input').forEach(el => {
   el.addEventListener('change', () => el.closest('form').submit());
   el.addEventListener('keyup', e => { if (e.key === 'Enter') el.closest('form').submit(); });

@@ -1294,20 +1294,28 @@ def settings_view(request):
 
         # ── Security ──────────────────────────────────────────────
         elif section == "security":
-            security.two_factor_auth             = request.POST.get("two_factor_auth")             == "on"
-            security.lock_after_failed_attempts  = request.POST.get("lock_after_failed_attempts")  == "on"
-            security.force_password_reset        = request.POST.get("force_password_reset")        == "on"
-            security.login_email_notification    = request.POST.get("login_email_notification")    == "on"
-            security.allow_multiple_device_login = request.POST.get("allow_multiple_device_login") == "on"
-            security.failed_login_attempts_limit = max(
-                1,
-                min(
-                    20,
-                    _int(request.POST.get("failed_login_attempts_limit"), security.failed_login_attempts_limit),
-                ),
-            )
-            security.save()
-            messages.success(request, "Security settings saved.")
+            from subscriptions.features import evaluate_library_feature
+            sec_eval = evaluate_library_feature(library, "security_controls")
+            if not sec_eval["allowed"]:
+                messages.warning(
+                    request,
+                    f"Advanced Security Controls cannot be modified ({sec_eval['status_label']}).",
+                )
+            else:
+                security.two_factor_auth             = request.POST.get("two_factor_auth")             == "on"
+                security.lock_after_failed_attempts  = request.POST.get("lock_after_failed_attempts")  == "on"
+                security.force_password_reset        = request.POST.get("force_password_reset")        == "on"
+                security.login_email_notification    = request.POST.get("login_email_notification")    == "on"
+                security.allow_multiple_device_login = request.POST.get("allow_multiple_device_login") == "on"
+                security.failed_login_attempts_limit = max(
+                    1,
+                    min(
+                        20,
+                        _int(request.POST.get("failed_login_attempts_limit"), security.failed_login_attempts_limit),
+                    ),
+                )
+                security.save()
+                messages.success(request, "Security settings saved.")
 
         # ── System ────────────────────────────────────────────────
         elif section == "system":
@@ -1336,39 +1344,52 @@ def settings_view(request):
             library.state           = request.POST.get("state",           library.state).strip()
             library.country         = request.POST.get("country",         library.country).strip()
             library.save()
-            from subscriptions.features import library_has_feature
-            if library_has_feature(library, "custom_branding"):
+            from subscriptions.features import evaluate_library_feature
+            brand_eval = evaluate_library_feature(library, "custom_branding")
+            ui_eval = evaluate_library_feature(library, "ui_customization")
+            if brand_eval["allowed"]:
                 raw_color = request.POST.get("primary_color", appearance.primary_color).strip()
                 if re.match(r"^#[0-9a-fA-F]{6}$", raw_color):
                     appearance.primary_color = raw_color
-            appearance.dark_mode            = request.POST.get("dark_mode")            == "on"
-            appearance.compact_view         = request.POST.get("compact_view")         == "on"
-            appearance.dashboard_animation  = request.POST.get("dashboard_animation")  == "on"
-            appearance.show_welcome_message = request.POST.get("show_welcome_message") == "on"
+            elif "primary_color" in request.POST and request.POST.get("primary_color", "").strip() != appearance.primary_color:
+                messages.warning(request, f"Custom Branding colour skipped ({brand_eval['status_label']}).")
+            if ui_eval["allowed"]:
+                appearance.dark_mode            = request.POST.get("dark_mode")            == "on"
+                appearance.compact_view         = request.POST.get("compact_view")         == "on"
+                appearance.dashboard_animation  = request.POST.get("dashboard_animation")  == "on"
+                appearance.show_welcome_message = request.POST.get("show_welcome_message") == "on"
+            elif any(request.POST.get(k) == "on" for k in ("dark_mode", "compact_view", "dashboard_animation", "show_welcome_message")):
+                messages.warning(request, f"Dashboard UI customization skipped ({ui_eval['status_label']}).")
             appearance.save()
             messages.success(request, "System settings updated successfully.")
 
         # ── Notifications ─────────────────────────────────────────
         elif section == "notifications":
-            from subscriptions.features import library_has_feature
-            # Only save email_overdue_reminder if allowed
-            if library_has_feature(library, "email_reminders"):
-                notifications.email_overdue_reminder = request.POST.get("email_overdue_reminder") == "on"
-            elif request.POST.get("email_overdue_reminder") == "on":
-                messages.warning(request, "Email reminders are not included in your current plan. Upgrade to enable this feature.")
-            # Only save sms_reminder if allowed
-            if library_has_feature(library, "sms"):
-                notifications.sms_reminder = request.POST.get("sms_reminder") == "on"
-            elif request.POST.get("sms_reminder") == "on":
-                messages.warning(request, "SMS reminders are not included in your current plan. Upgrade to enable this feature.")
-            notifications.monthly_usage_report   = request.POST.get("monthly_usage_report")   == "on"
-            notifications.weekly_database_backup = request.POST.get("weekly_database_backup") == "on"
-            notifications.daily_activity_summary = request.POST.get("daily_activity_summary") == "on"
+            from subscriptions.features import evaluate_library_feature
+            notif_gates = [
+                ("email_overdue_reminder", "email_reminders", "Email Overdue Reminder"),
+                ("sms_reminder", "sms_notifications", "SMS Reminders"),
+                ("monthly_usage_report", "scheduled_reports", "Monthly Usage Report"),
+                ("weekly_database_backup", "backup_download", "Weekly Database Backup"),
+                ("daily_activity_summary", "scheduled_reports", "Daily Activity Summary"),
+            ]
+            blocked_msgs = []
+            for field_name, fkey, label in notif_gates:
+                wants = request.POST.get(field_name) == "on"
+                ev = evaluate_library_feature(library, fkey)
+                if ev["allowed"]:
+                    setattr(notifications, field_name, wants)
+                elif wants and not getattr(notifications, field_name):
+                    blocked_msgs.append(f"{label} ({ev['status_label']})")
             notifications.save()
-            messages.success(request, "Notification preferences saved.")
+            if blocked_msgs:
+                messages.warning(request, "Restricted notification features were not enabled: " + ", ".join(blocked_msgs) + ".")
+            else:
+                messages.success(request, "Notification preferences saved.")
 
         # ── Fine & Loans ──────────────────────────────────────────
         elif section == "fine":
+            from subscriptions.features import evaluate_library_feature
             rules.max_books_per_member     = max(1, _int(request.POST.get("max_books_per_member"),  rules.max_books_per_member))
             raw_loan_days = (request.POST.get("loan_period_days") or "").strip()
             try:
@@ -1381,23 +1402,36 @@ def settings_view(request):
                 pass
             rules.max_renewal_count        = max(0, _int(request.POST.get("renewal_limit"),         rules.max_renewal_count))
             rules.grace_period             = max(0, _int(request.POST.get("grace_period_days"),     rules.grace_period))
-            rules.late_fine                = max(0, _dec(request.POST.get("fine_per_day"),          rules.late_fine))
-            rules.lost_book_charge_formula = request.POST.get("lost_book_charge_formula", rules.lost_book_charge_formula or "").strip()[:255]
-            rules.auto_fine                = request.POST.get("auto_fine")             == "on"
-            rules.allow_renewal         = request.POST.get("allow_renewal")         == "on"
-            rules.allow_partial_payment = request.POST.get("allow_partial_payment") == "on"
-            rules.auto_mark_lost        = request.POST.get("auto_mark_lost")        == "on"
-            # Gate advance booking on company plan / unrestricted mode
-            from subscriptions.features import library_has_feature
-            if library_has_feature(library, "advance_booking"):
-                rules.allow_advance_booking = request.POST.get("allow_advance_booking") == "on"
-            elif request.POST.get("allow_advance_booking") == "on":
-                messages.warning(request, "Advance booking is not included in your current plan. Upgrade to enable this feature.")
+
+            fine_eval = evaluate_library_feature(library, "fine_management")
+            if fine_eval["allowed"]:
+                rules.late_fine = max(0, _dec(request.POST.get("fine_per_day"), rules.late_fine))
+                rules.lost_book_charge_formula = request.POST.get("lost_book_charge_formula", rules.lost_book_charge_formula or "").strip()[:255]
+
+            fine_toggles = [
+                ("auto_fine", "fine_management", "Auto Fine"),
+                ("allow_renewal", "loan_renewal", "Allow Renewal"),
+                ("allow_partial_payment", "payment_management", "Allow Partial Payment"),
+                ("auto_mark_lost", "fine_management", "Auto Mark Lost"),
+                ("allow_advance_booking", "advance_booking", "Allow Advance Booking"),
+            ]
+            blocked_rules = []
+            for field_name, fkey, label in fine_toggles:
+                wants = request.POST.get(field_name) == "on"
+                ev = evaluate_library_feature(library, fkey)
+                if ev["allowed"]:
+                    setattr(rules, field_name, wants)
+                elif wants and not getattr(rules, field_name):
+                    blocked_rules.append(f"{label} ({ev['status_label']})")
             rules.save()
-            messages.success(request, "Loan & fine settings saved.")
+            if blocked_rules:
+                messages.warning(request, "Restricted loan/fine features were not enabled: " + ", ".join(blocked_rules) + ".")
+            else:
+                messages.success(request, "Loan & fine settings saved.")
 
         # ── Members ───────────────────────────────────────────────
         elif section == "members":
+            from subscriptions.features import evaluate_library_feature
             if library.is_academic_institution:
                 member_cfg.student_borrow_limit      = _int(request.POST.get("student_borrow_limit"),     member_cfg.student_borrow_limit)
                 member_cfg.teacher_borrow_limit      = _int(request.POST.get("teacher_borrow_limit"),     member_cfg.teacher_borrow_limit)
@@ -1426,78 +1460,96 @@ def settings_view(request):
                     )
                 except (InvalidOperation, ValueError):
                     pass
-            member_cfg.allow_self_registration   = (not library.is_academic_institution) and (request.POST.get("allow_self_registration") == "on")
-            member_cfg.require_admin_approval    = request.POST.get("require_admin_approval")    == "on"
-            member_cfg.enable_member_id_download = request.POST.get("enable_member_id_download") == "on"
-            member_cfg.allow_profile_edit        = request.POST.get("allow_profile_edit")        == "on"
+
+            blocked_mem = []
+            if not library.is_academic_institution:
+                wants_self_reg = request.POST.get("allow_self_registration") == "on"
+                app_eval = evaluate_library_feature(library, "member_applications")
+                if app_eval["allowed"]:
+                    member_cfg.allow_self_registration = wants_self_reg
+                elif wants_self_reg and not member_cfg.allow_self_registration:
+                    blocked_mem.append(f"Allow Self Registration ({app_eval['status_label']})")
+            else:
+                member_cfg.allow_self_registration = False
+
+            member_cfg.require_admin_approval = request.POST.get("require_admin_approval") == "on"
+
+            for field_name, fkey, label in (
+                ("enable_member_id_download", "barcode_generation", "Member ID Card Download"),
+                ("allow_profile_edit", "member_profiles", "Allow Profile Edit"),
+            ):
+                wants = request.POST.get(field_name) == "on"
+                ev = evaluate_library_feature(library, fkey)
+                if ev["allowed"]:
+                    setattr(member_cfg, field_name, wants)
+                elif wants and not getattr(member_cfg, field_name):
+                    blocked_mem.append(f"{label} ({ev['status_label']})")
+
             member_cfg.save()
             # Keep LibraryRuleSettings in sync
             rules.student_borrow_limit = member_cfg.student_borrow_limit
             rules.teacher_borrow_limit = member_cfg.teacher_borrow_limit
             rules.save()
-            messages.success(request, "Member settings saved.")
+            if blocked_mem:
+                messages.warning(request, "Restricted member settings were not enabled: " + ", ".join(blocked_mem) + ".")
+            else:
+                messages.success(request, "Member settings saved.")
+
+        elif section == "subscription":
+            messages.info(
+                request,
+                "Subscription plan details are view-only here. Visit Subscription Plans to buy or upgrade a plan.",
+            )
 
         elif section == "features":
             from subscriptions.features import sync_library_feature_settings
-            from subscriptions.models import LibraryFeatureSetting
+            from subscriptions.models import FeatureAccessAuditLog, LibraryFeatureSetting
 
             controls = sync_library_feature_settings(library)
             submitted = set(request.POST.getlist("enabled_feature"))
             eligible_keys = {
                 item["feature"].key
                 for item in controls
-                if item["eligible"]
-                and item["feature"].feature_type == "boolean"
-                and item["feature"].implementation_status in ("implemented", "partial")
+                if item["eligible"] and item["can_admin_toggle"]
             }
+            changed = 0
             for item in controls:
                 feature = item["feature"]
-                if feature.key in eligible_keys:
-                    LibraryFeatureSetting.objects.update_or_create(
-                        library=library,
+                if feature.key not in eligible_keys:
+                    continue
+                new_enabled = feature.key in submitted
+                prev_enabled = item["enabled"]
+                LibraryFeatureSetting.objects.update_or_create(
+                    library=library,
+                    feature=feature,
+                    defaults={
+                        "is_enabled": new_enabled,
+                        "effective_enabled": new_enabled,
+                        "plan_eligible": True,
+                        "is_locked": False,
+                    },
+                )
+                if new_enabled != prev_enabled:
+                    changed += 1
+                    FeatureAccessAuditLog.objects.create(
+                        scope=FeatureAccessAuditLog.SCOPE_ADMIN_TOGGLE,
                         feature=feature,
-                        defaults={
-                            "is_enabled": feature.key in submitted,
-                            "effective_enabled": feature.key in submitted,
-                            "plan_eligible": True,
-                            "is_locked": False,
-                        },
+                        library=library,
+                        actor=request.user,
+                        action="admin_enabled" if new_enabled else "admin_disabled",
+                        previous_state="Enabled" if prev_enabled else "Disabled",
+                        new_state="Enabled" if new_enabled else "Disabled",
+                        reason="Updated by institution admin from Settings.",
                     )
             if submitted - eligible_keys:
-                messages.warning(request, "Some selected features are locked by your plan and were not changed.")
+                messages.warning(
+                    request,
+                    "Locked, disabled, or plan-excluded features cannot be enabled from Library Settings.",
+                )
+            elif changed:
+                messages.success(request, "Feature toggles saved for your institution-approved capabilities.")
             else:
-                messages.success(request, "Feature controls saved. Plan-locked features remain unavailable.")
-
-        # ── Subscription ──────────────────────────────────────────
-        # Librarians may only toggle active/inactive.
-        # Plan, expiry, and status are superuser-only fields.
-        elif section == "subscription":
-            Subscription, Plan = _get_subscription_models()
-
-            if subscription is None:
-                messages.error(request, "No subscription record found for this library.")
-                return redirect("/authentication/settings/")
-
-            wants_active = request.POST.get("sub_active") == "on"
-
-            if wants_active and not subscription.is_active:
-                # Block reactivation if the plan has expired — admin must renew first
-                if subscription.expiry_date < timezone.now().date():
-                    messages.error(
-                        request,
-                        "Your subscription has expired and cannot be reactivated here. "
-                        "Please renew your plan first."
-                    )
-                    return redirect("/authentication/settings/")
-                subscription.status = Subscription.STATUS_ACTIVE
-                subscription.save(update_fields=["status", "updated_at"])
-                messages.success(request, "Subscription activated.")
-            elif not wants_active and subscription.is_active:
-                subscription.status = Subscription.STATUS_CANCELLED
-                subscription.save(update_fields=["status", "updated_at"])
-                messages.success(request, "Subscription deactivated. Library access is now suspended.")
-            else:
-                messages.info(request, "No changes made to subscription.")
+                messages.info(request, "No feature toggle changes were needed.")
 
         else:
             messages.warning(request, f"Unknown settings section: '{section}'.")
@@ -1505,12 +1557,40 @@ def settings_view(request):
         return redirect("/authentication/settings/")
 
     # ── GET: build context ────────────────────────────────────────
+    from subscriptions.features import (
+        company_plans_configured,
+        evaluate_library_feature,
+        get_plan_limit,
+        get_active_plan,
+        library_has_feature,
+        sync_library_feature_settings,
+    )
+    feature_states = {
+        key: evaluate_library_feature(library, key)
+        for key in (
+            "security_controls",
+            "custom_branding",
+            "ui_customization",
+            "email_reminders",
+            "sms_notifications",
+            "scheduled_reports",
+            "backup_download",
+            "fine_management",
+            "loan_renewal",
+            "payment_management",
+            "advance_booking",
+            "member_applications",
+            "barcode_generation",
+            "member_profiles",
+        )
+    }
+
     notification_list = [
-        {"key": "email_overdue_reminder", "label": "Email Overdue Reminder",  "description": "Send email reminders when a loan becomes overdue.", "enabled": notifications.email_overdue_reminder},
-        {"key": "sms_reminder",           "label": "SMS Reminders",            "description": "Send SMS reminders for due and overdue books.",    "enabled": notifications.sms_reminder},
-        {"key": "monthly_usage_report",   "label": "Monthly Usage Report",     "description": "Receive a monthly summary report via email.",       "enabled": notifications.monthly_usage_report},
-        {"key": "weekly_database_backup", "label": "Weekly Database Backup",   "description": "Get notified when weekly backup completes.",        "enabled": notifications.weekly_database_backup},
-        {"key": "daily_activity_summary", "label": "Daily Activity Summary",   "description": "Receive a daily digest of library activity.",       "enabled": notifications.daily_activity_summary},
+        {"key": "email_overdue_reminder", "label": "Email Overdue Reminder",  "description": "Send email reminders when a loan becomes overdue.", "enabled": notifications.email_overdue_reminder, "state": feature_states["email_reminders"]},
+        {"key": "sms_reminder",           "label": "SMS Reminders",            "description": "Send SMS reminders for due and overdue books.",    "enabled": notifications.sms_reminder,           "state": feature_states["sms_notifications"]},
+        {"key": "monthly_usage_report",   "label": "Monthly Usage Report",     "description": "Receive a monthly summary report via email.",       "enabled": notifications.monthly_usage_report,   "state": feature_states["scheduled_reports"]},
+        {"key": "weekly_database_backup", "label": "Weekly Database Backup",   "description": "Get notified when weekly backup completes.",        "enabled": notifications.weekly_database_backup, "state": feature_states["backup_download"]},
+        {"key": "daily_activity_summary", "label": "Daily Activity Summary",   "description": "Receive a daily digest of library activity.",       "enabled": notifications.daily_activity_summary, "state": feature_states["scheduled_reports"]},
     ]
 
     system_settings = _Proxy({
@@ -1546,14 +1626,6 @@ def settings_view(request):
         encoded = base64.b64encode(bytes(library.library_logo)).decode("utf-8")
         library_logo_b64 = f"data:{mime};base64,{encoded}"
 
-    # ── Plan feature flags for template gating ───────────────────────────
-    from subscriptions.features import (
-        company_plans_configured,
-        get_plan_limit,
-        get_active_plan,
-        library_has_feature,
-        sync_library_feature_settings,
-    )
     unrestricted_mode = not company_plans_configured()
     plan = get_active_plan(library)
     feature_groups = []
@@ -1565,7 +1637,7 @@ def settings_view(request):
             feature_groups.append(grouped_controls[group.pk])
         grouped_controls[group.pk]["features"].append(item)
 
-    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured
+    from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured, resolve_redirect_uri
     from core.models import GoogleDriveBackupConnection
     gdrive_conn = GoogleDriveBackupConnection.objects.filter(user=request.user).first()
 
@@ -1579,6 +1651,7 @@ def settings_view(request):
         "subscription":          subscription,
         "plan":                  plan,
         "feature_control_groups": feature_groups,
+        "feature_states":        feature_states,
         "unrestricted_mode":     unrestricted_mode,
         "plan_limits": {
             "members": get_plan_limit(plan, "members") if plan else None,
@@ -1588,14 +1661,15 @@ def settings_view(request):
         "plan_feature_flags": {
             "reports": library_has_feature(library, "reports"),
             "data_export": library_has_feature(library, "data_export"),
-            "sms": library_has_feature(library, "sms"),
+            "sms": library_has_feature(library, "sms_notifications"),
             "email_reminders": library_has_feature(library, "email_reminders"),
             "priority_support": library_has_feature(library, "priority_support"),
         },
-        "can_custom_branding":   library_has_feature(library, "custom_branding"),
-        "can_email_reminders":   library_has_feature(library, "email_reminders"),
-        "can_sms":               library_has_feature(library, "sms"),
-        "can_advance_booking":   library_has_feature(library, "advance_booking"),
+        "can_custom_branding":   feature_states["custom_branding"]["allowed"],
+        "can_email_reminders":   feature_states["email_reminders"]["allowed"],
+        "can_sms":               feature_states["sms_notifications"]["allowed"],
+        "can_advance_booking":   feature_states["advance_booking"]["allowed"],
+        "can_backup_download":   feature_states["backup_download"]["allowed"],
         "today_date":            timezone.now().date(),
         "system_settings":       system_settings,
         "loan_settings":         loan_settings,
@@ -1605,6 +1679,7 @@ def settings_view(request):
         "gdrive_conn":           gdrive_conn,
         "gdrive_folder_name":    get_target_drive_folder_name(request.user),
         "gdrive_oauth_ready":    oauth_is_configured(),
+        "gdrive_redirect_uri":   resolve_redirect_uri(request),
     })
 
 

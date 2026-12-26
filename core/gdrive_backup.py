@@ -127,7 +127,12 @@ def build_admin_backup_files(library) -> list[tuple[str, str, bytes]]:
     """Build complete institutional backup files (CSV, JSON, and full ZIP) for Library Admin."""
     from books.models import Book, StockAudit
     from finance.models import BookPurchase, Expense, Fine, Payment, Vendor
-    from members.models import Member
+    from members.models import (
+        Member,
+        MemberApplication,
+        MemberRegistrationRequest,
+        MemberRenewalRequest,
+    )
     from transactions.models import Transaction
 
     owner = library.user
@@ -325,6 +330,45 @@ def build_admin_backup_files(library) -> list[tuple[str, str, bytes]]:
         )),
         ("finance_ledger.json", "application/json", _json_bytes(fin_json)),
         ("stock_audits_and_clearances.json", "application/json", _json_bytes(audit_json)),
+        ("registrations_and_applications.json", "application/json", _json_bytes({
+            "self_registrations": [
+                {
+                    "request_code": r.request_code,
+                    "full_name": r.full_name,
+                    "email": r.email,
+                    "phone": r.phone,
+                    "status": r.status,
+                    "payment_status": r.payment_status,
+                    "fee_amount": r.fee_amount,
+                    "created_at": r.created_at,
+                }
+                for r in MemberRegistrationRequest.objects.filter(library=library).order_by("-created_at")
+            ],
+            "member_applications": [
+                {
+                    "application_number": a.application_number,
+                    "category": a.category,
+                    "full_name": a.full_name,
+                    "email": a.email,
+                    "phone": a.phone,
+                    "status": a.status,
+                    "submitted_at": a.submitted_at,
+                }
+                for a in MemberApplication.objects.filter(library=library).order_by("-submitted_at")
+            ],
+            "renewal_requests": [
+                {
+                    "request_code": rn.request_code,
+                    "member_id": rn.member.member_id if rn.member_id else "",
+                    "billing_months": rn.billing_months,
+                    "fee_amount": rn.fee_amount,
+                    "payment_status": rn.payment_status,
+                    "status": rn.status,
+                    "created_at": rn.created_at,
+                }
+                for rn in MemberRenewalRequest.objects.filter(library=library).select_related("member").order_by("-created_at")
+            ],
+        })),
     ]
 
     zip_name = sanitize_filename(

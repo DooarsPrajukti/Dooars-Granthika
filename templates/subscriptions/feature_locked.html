@@ -1,0 +1,117 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Subscription Upgrade Required — {{ site_cfg.site_name|default:"Dooars Granthika" }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #F8FAFC;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      color: #0F172A;
+    }
+    .lock-card {
+      width: 100%;
+      max-width: 520px;
+      background: #FFFFFF;
+      border: 1.5px solid #E2E8F0;
+      border-radius: 18px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, .08);
+      padding: 32px;
+      text-align: center;
+    }
+    .lock-icon {
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 16px;
+      border-radius: 16px;
+      background: #ECFEFF;
+      border: 1.5px solid #A5F3FC;
+      color: #0891B2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 21px;
+      font-weight: 800;
+      color: #0F172A;
+    }
+    p {
+      margin: 0 0 16px;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: #475569;
+    }
+    .feature-pill {
+      display: inline-block;
+      margin-bottom: 22px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: #F1F5F9;
+      border: 1px solid #CBD5E1;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 0 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: transform .15s, background .15s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0891B2, #0E7490);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-ghost {
+      background: #FFFFFF;
+      color: #334155;
+      border: 1.5px solid #CBD5E1;
+    }
+  </style>
+</head>
+<body>
+  <div class="lock-card">
+    <div class="lock-icon">&#128274;</div>
+    <h1>{% if locked_by_company %}{{ status_label|default:"Restricted by Company" }}{% else %}Subscription Plan Required{% endif %}</h1>
+    <p>{{ detail }}</p>
+    {% if feature %}
+    <div class="feature-pill">Capability: {{ feature }}</div>
+    {% endif %}
+    <div class="actions">
+      {% if is_library_admin %}
+        {% if not locked_by_company %}<a href="{% url 'subscriptions:plans' %}" class="btn btn-primary">View Subscription Plans &amp; Upgrade</a>{% endif %}
+        <a href="{% url 'accounts:admin_dashboard' %}" class="btn {% if locked_by_company %}btn-primary{% else %}btn-ghost{% endif %}">Back to Dashboard</a>
+      {% else %}
+        <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">Back to Portal</a>
+      {% endif %}
+    </div>
+  </div>
+</body>
+</html>

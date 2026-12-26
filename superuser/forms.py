@@ -9,7 +9,7 @@ from django import forms
 from django.db import transaction
 from django.utils.text import slugify
 from .models import Invoice, BillingTransaction
-from subscriptions.models import CommonFeature, Feature, Plan, PlanEntitlement
+from subscriptions.models import CommonFeature, Feature, FeatureAccessAuditLog, Plan, PlanEntitlement
 
 # ─────────────────────────────────────────────
 #  Plan Forms
@@ -18,9 +18,13 @@ from subscriptions.models import CommonFeature, Feature, Plan, PlanEntitlement
 PLAN_SLUG_CHOICES = [
     ('free',       'Free'),
     ('basic',      'Basic'),
+    ('e',          'E'),
     ('silver',     'Silver'),
     ('gold',       'Gold'),
     ('pro',        'Pro'),
+    ('plus',       'Plus'),
+    ('proplus',    'ProPlus'),
+    ('max',        'Max'),
     ('enterprise', 'Enterprise'),
 ]
 # → [('free','free'), ('basic','basic'), ('silver','silver'),
@@ -143,7 +147,10 @@ class PlanForm(forms.ModelForm):
         if cleaned.get('price') is None:
             self.add_error('price', 'Enter a price before saving changes or publishing.')
         if not cleaned.get('billing_cycle'):
-            self.add_error('billing_cycle', 'Select a billing cycle before saving changes or publishing.')
+            if price is not None and price == 0:
+                cleaned['billing_cycle'] = Plan.BILLING_MONTHLY
+            else:
+                self.add_error('billing_cycle', 'Select a billing cycle before saving changes or publishing.')
         if cleaned.get('duration_days') is None:
             self.add_error('duration_days', 'Enter a duration before saving changes or publishing.')
         elif cleaned.get('duration_days') <= 0:
@@ -234,12 +241,28 @@ class PlanForm(forms.ModelForm):
                 ))
             plan.feature_catalog_managed = True
             plan.save()
+            previous_states = {
+                ent.feature_id: ent.is_enabled
+                for ent in PlanEntitlement.objects.filter(plan=plan, feature__in=selectable)
+            }
             for feature in selectable:
+                new_state = feature.pk in selected_ids
                 PlanEntitlement.objects.update_or_create(
                     plan=plan,
                     feature=feature,
-                    defaults={'is_enabled': feature.pk in selected_ids, 'value': {}},
+                    defaults={'is_enabled': new_state, 'value': {}},
                 )
+                old_state = previous_states.get(feature.pk)
+                if old_state != new_state and (old_state is not None or new_state):
+                    FeatureAccessAuditLog.objects.create(
+                        scope=FeatureAccessAuditLog.SCOPE_PLAN,
+                        feature=feature,
+                        plan=plan,
+                        action='plan_granted' if new_state else 'plan_revoked',
+                        previous_state='Included' if old_state else 'Excluded',
+                        new_state='Included' if new_state else 'Excluded',
+                        reason=f'Plan "{plan.name or plan.slug or plan.pk}" updated.',
+                    )
             for key, field_name in (
                 ('member_limit', 'max_members'),
                 ('book_limit', 'max_books'),

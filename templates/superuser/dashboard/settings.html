@@ -169,9 +169,8 @@
               <div class="form-group">
                 <label class="form-label">Payment Gateway</label>
                 <select name="payment_gateway" class="form-control">
-                  <option value="razorpay" {% if settings.payment_gateway == 'razorpay' or not settings.payment_gateway %}selected{% endif %}>Razorpay</option>
-                  <option value="stripe" {% if settings.payment_gateway == 'stripe' %}selected{% endif %}>Stripe</option>
-                  <option value="manual" {% if settings.payment_gateway == 'manual' %}selected{% endif %}>Manual</option>
+                  <option value="razorpay" {% if settings.payment_gateway == 'razorpay' or not settings.payment_gateway %}selected{% endif %}>Razorpay (Online — UPI, Cards, NetBanking)</option>
+                  <option value="cash" {% if settings.payment_gateway == 'cash' %}selected{% endif %}>Cash (Offline Desk)</option>
                 </select>
               </div>
             </div>

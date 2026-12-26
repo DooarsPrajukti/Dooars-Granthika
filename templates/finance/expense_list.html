@@ -5,16 +5,22 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226h" />
 {% endblock %}
 
 {% block content %}
 <div class="fin-wrapper">
 
+  <div class="fin-breadcrumb">
+    <a href="{% url 'finance:overview' %}">Finance Overview</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">Expenses</span>
+  </div>
+
   <!-- Page Header -->
   <div class="fin-page-header">
     <div class="fin-page-header__left">
-      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#ef4444,#dc2626);">
+      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;border-color:transparent;">
         <i class="fas fa-file-invoice"></i>
       </div>
       <div>
@@ -39,14 +45,49 @@
   </div>
 
   <!-- Total Banner -->
-  <div class="fin-kpi-card fin-kpi-card--expense" style="margin-bottom:20px;max-width:320px;">
-    <div class="fin-kpi-header">
-      <div class="fin-kpi-icon fin-kpi-icon--expense"><i class="fas fa-arrow-trend-down"></i></div>
-      <span class="fin-kpi-trend fin-kpi-trend--down">Total</span>
+  <div class="fin-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,340px));margin-bottom:20px;">
+    <div class="fin-kpi-card fin-kpi-card--expense">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--expense"><i class="fas fa-arrow-trend-down"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--down">Total</span>
+      </div>
+      <div class="fin-kpi-label">All-time Expenses</div>
+      <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ total_expense|floatformat:2 }}</div>
+      <div class="fin-kpi-sub">{{ expenses|length }} record(s)</div>
     </div>
-    <div class="fin-kpi-label">All-time Expenses</div>
-    <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ total_expense|floatformat:2 }}</div>
-    <div class="fin-kpi-sub">{{ expenses|length }} record(s)</div>
+
+    <div class="fin-kpi-card fin-kpi-card--fines">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--fines"><i class="fas fa-building-shield"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Governance</span>
+      </div>
+      <div class="fin-kpi-label">Pending Deletion Requests</div>
+      <div class="fin-kpi-value">{{ pending_deletion_count|default:0 }}</div>
+      <div class="fin-kpi-sub">Requires Company approval</div>
+    </div>
+  </div>
+
+  <!-- Company Deletion Policy Notice -->
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:14px;padding:14px 18px;margin-bottom:22px;color:#92400E;">
+    <div style="display:flex;align-items:flex-start;gap:12px;flex:1;min-width:240px;">
+      <i class="fas fa-shield-halved" style="margin-top:3px;color:#D97706;font-size:16px;"></i>
+      <div style="font-size:13px;line-height:1.55;">
+        <strong>Expense Deletion Policy:</strong> Once an expense is recorded, it cannot be deleted directly.
+        You must submit a <strong>written reason</strong> and contact <strong>{{ company_support.company_name|default:"Dooars Prajukti" }}</strong> for approval before the record is removed.
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12.5px;font-weight:600;">
+      {% if company_support.support_email %}
+      <a href="mailto:{{ company_support.support_email }}" style="color:#0E7490;text-decoration:none;">
+        <i class="fas fa-envelope"></i> {{ company_support.support_email }}
+      </a>
+      {% endif %}
+      {% if company_support.support_phone %}
+      <a href="tel:{{ company_support.support_phone }}" style="color:#0E7490;text-decoration:none;">
+        <i class="fas fa-phone"></i> {{ company_support.support_phone }}
+      </a>
+      {% endif %}
+    </div>
   </div>
 
   <!-- Table -->
@@ -82,6 +123,17 @@
               {% if e.notes %}
               <div style="font-size:11.5px;color:var(--fin-faint);margin-top:2px;">{{ e.notes|truncatechars:60 }}</div>
               {% endif %}
+              {% if e.latest_deletion_request %}
+                {% if e.latest_deletion_request.status == 'pending' %}
+                <div style="margin-top:4px;">
+                  <span class="fin-badge fin-badge--pending"><i class="fas fa-hourglass-half"></i> Deletion Pending Company Approval</span>
+                </div>
+                {% elif e.latest_deletion_request.status == 'rejected' %}
+                <div style="margin-top:4px;">
+                  <span class="fin-badge fin-badge--danger"><i class="fas fa-circle-xmark"></i> Deletion Rejected</span>
+                </div>
+                {% endif %}
+              {% endif %}
             </td>
             <td>
               {% if e.category %}
@@ -101,14 +153,18 @@
                 <a href="{% url 'finance:edit_expense' e.pk %}" class="fin-action-btn" title="Edit">
                   <i class="fas fa-pen"></i>
                 </a>
-                <form method="post" action="{% url 'finance:delete_expense' e.pk %}"
-                      onsubmit="return confirm('Delete this expense record?');" style="display:inline;">
-                  {% csrf_token %}
-                  <button type="submit" class="fin-action-btn" title="Delete"
-                          style="cursor:pointer;background:none;border:1.5px solid var(--fin-rule);">
-                    <i class="fas fa-trash" style="color:var(--fin-red-mid);"></i>
-                  </button>
-                </form>
+                <button type="button"
+                        class="fin-action-btn open-delete-expense-modal-btn"
+                        title="Request Deletion (Written Reason + Company Approval)"
+                        style="color:#DC2626;border-color:#FECACA;"
+                        data-delete-url="{% url 'finance:delete_expense' e.pk %}"
+                        data-description="{{ e.description|escape }}"
+                        data-date="{{ e.date|date:'d M Y' }}"
+                        data-amount="{{ e.amount|floatformat:2 }}"
+                        data-category="{{ e.get_category_display|default:'Uncategorized'|escape }}"
+                        data-pending-reason="{% if e.latest_deletion_request and e.latest_deletion_request.status == 'pending' %}{{ e.latest_deletion_request.reason|escape }}{% endif %}">
+                  <i class="fas fa-trash"></i>
+                </button>
               </div>
             </td>
           </tr>
@@ -130,5 +186,176 @@
     </div>
   </div>
 
+  {% if deletion_requests %}
+  <div class="fin-panel" style="margin-top:24px;">
+    <div class="fin-panel__head">
+      <div class="fin-panel__title">
+        <i class="fas fa-file-signature"></i> Expense Deletion Requests
+        <span class="fin-count">{{ deletion_requests|length }}</span>
+      </div>
+    </div>
+    <div class="fin-table-wrap">
+      <table class="fin-table">
+        <thead>
+          <tr>
+            <th>Requested On</th>
+            <th>Expense</th>
+            <th>Written Reason</th>
+            <th>Status</th>
+            <th>Company Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in deletion_requests %}
+          <tr>
+            <td>{{ req.created_at|date:"d M Y, H:i" }}</td>
+            <td>
+              <div style="font-weight:600;color:var(--fin-ink);">{{ req.expense_description }}</div>
+              <div style="font-size:11.5px;color:var(--fin-muted);">
+                {{ req.expense_date|date:"d M Y" }} &bull; &#8377;{{ req.expense_amount|floatformat:2 }}
+              </div>
+            </td>
+            <td style="max-width:300px;white-space:normal;line-height:1.45;">{{ req.reason }}</td>
+            <td>
+              {% if req.status == 'pending' %}
+                <span class="fin-badge fin-badge--pending"><i class="fas fa-clock"></i> Pending Company Approval</span>
+              {% elif req.status == 'approved' %}
+                <span class="fin-badge fin-badge--success"><i class="fas fa-check"></i> Approved &amp; Deleted</span>
+              {% else %}
+                <span class="fin-badge fin-badge--danger"><i class="fas fa-xmark"></i> Rejected</span>
+              {% endif %}
+            </td>
+            <td style="max-width:240px;white-space:normal;color:var(--fin-muted);">
+              {{ req.company_remarks|default:"—" }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
 </div>
+
+<!-- Written Reason + Company Contact Expense Deletion Request Modal -->
+<div class="fin-modal-backdrop"
+     id="expenseDeleteModal"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="expenseDeleteModalTitle">
+  <div class="fin-modal">
+    <div class="fin-modal__header" style="background:linear-gradient(135deg,#FEF2F2,#FFF1F2);border-bottom-color:#FECACA;">
+      <div class="fin-modal__title-wrap">
+        <div class="fin-modal__icon" style="background:linear-gradient(135deg,#DC2626,#B91C1C);">
+          <i class="fas fa-file-signature"></i>
+        </div>
+        <div>
+          <h3 class="fin-modal__title" id="expenseDeleteModalTitle">Request Expense Deletion</h3>
+          <p class="fin-modal__sub">Written reason &amp; Company approval required before removal</p>
+        </div>
+      </div>
+      <button type="button" class="fin-modal__close" id="closeExpenseDeleteModalBtn" aria-label="Close popup">&times;</button>
+    </div>
+
+    <form method="post" id="expenseDeleteModalForm" action="">
+      {% csrf_token %}
+      <div class="fin-modal__body">
+        <div style="background:#F8FAFC;border:1.5px solid #E2E8F0;border-radius:10px;padding:12px 14px;margin-bottom:16px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748B;margin-bottom:4px;">Selected Expense</div>
+          <div id="delExpDesc" style="font-size:14px;font-weight:700;color:#0F172A;"></div>
+          <div style="font-size:12.5px;color:#475569;margin-top:4px;">
+            <span id="delExpDate"></span> &bull; <span id="delExpCat"></span> &bull;
+            <strong style="color:#DC2626;">&#8377;<span id="delExpAmt"></span></strong>
+          </div>
+        </div>
+
+        <div style="background:#ECFEFF;border:1.5px solid #A5F3FC;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:12.5px;color:#155E75;line-height:1.55;">
+          <div style="font-weight:700;margin-bottom:4px;">
+            <i class="fas fa-headset"></i> Contact {{ company_support.company_name|default:"Dooars Prajukti" }} for Deletion Approval
+          </div>
+          <div>
+            Submitting this form does <strong>not</strong> immediately delete the expense. After submitting your written reason, please contact the Company:
+          </div>
+          <div style="margin-top:6px;display:flex;gap:14px;flex-wrap:wrap;font-weight:700;">
+            {% if company_support.support_email %}<span><i class="fas fa-envelope"></i> {{ company_support.support_email }}</span>{% endif %}
+            {% if company_support.support_phone %}<span><i class="fas fa-phone"></i> {{ company_support.support_phone }}</span>{% endif %}
+          </div>
+        </div>
+
+        <div class="fin-form-group">
+          <label for="expenseDeleteReason" class="fin-form-label fin-form-label--required">
+            Written Reason for Deleting This Expense
+          </label>
+          <textarea id="expenseDeleteReason"
+                    name="reason"
+                    required
+                    rows="4"
+                    class="fin-form-input fin-form-textarea"
+                    placeholder="Write clearly why this expense entry needs to be deleted (e.g. duplicate invoice entry, wrong bill amount entered on date...)"></textarea>
+          <span class="fin-form-hint">This written reason is logged permanently and reviewed by the Company before approving deletion.</span>
+        </div>
+      </div>
+
+      <div class="fin-modal__footer">
+        <button type="button" id="cancelExpenseDeleteModalBtn" class="fin-btn fin-btn--ghost">
+          <i class="fas fa-xmark"></i> Cancel
+        </button>
+        <button type="submit" id="submitExpenseDeleteReqBtn" class="fin-btn fin-btn--danger">
+          <i class="fas fa-paper-plane"></i> Submit Written Request
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var modal = document.getElementById('expenseDeleteModal');
+  var form = document.getElementById('expenseDeleteModalForm');
+  var descEl = document.getElementById('delExpDesc');
+  var dateEl = document.getElementById('delExpDate');
+  var catEl = document.getElementById('delExpCat');
+  var amtEl = document.getElementById('delExpAmt');
+  var reasonInput = document.getElementById('expenseDeleteReason');
+
+  function openDeleteModal(btn) {
+    form.action = btn.dataset.deleteUrl;
+    descEl.textContent = btn.dataset.description || 'Expense';
+    dateEl.textContent = btn.dataset.date || '';
+    catEl.textContent = btn.dataset.category || 'Uncategorized';
+    amtEl.textContent = btn.dataset.amount || '0.00';
+    reasonInput.value = btn.dataset.pendingReason || '';
+    modal.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    setTimeout(function () { if (reasonInput) reasonInput.focus(); }, 50);
+  }
+
+  function closeDeleteModal() {
+    modal.classList.remove('is-open');
+    document.body.style.overflow = '';
+  }
+
+  document.querySelectorAll('.open-delete-expense-modal-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { openDeleteModal(btn); });
+  });
+
+  var closeBtn = document.getElementById('closeExpenseDeleteModalBtn');
+  var cancelBtn = document.getElementById('cancelExpenseDeleteModalBtn');
+  if (closeBtn) closeBtn.addEventListener('click', closeDeleteModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeDeleteModal);
+
+  if (modal) {
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeDeleteModal();
+    });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+      closeDeleteModal();
+    }
+  });
+});
+</script>
 {% endblock %}

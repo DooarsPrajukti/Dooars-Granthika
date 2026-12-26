@@ -5,15 +5,21 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226g" />
 {% endblock %}
 
 {% block content %}
-<div class="fin-wrapper" style="max-width:860px;">
+<div class="fin-wrapper">
+
+  <div class="fin-breadcrumb">
+    <a href="{% url 'members:member_list' %}"><i class="fas fa-arrow-left"></i> Back</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">My Outstanding Fines</span>
+  </div>
 
   <div class="fin-page-header">
     <div class="fin-page-header__left">
-      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
+      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;border-color:transparent;">
         <i class="fas fa-clock"></i>
       </div>
       <div>
@@ -25,14 +31,16 @@
 
   <!-- Total Banner -->
   {% if fines %}
-  <div class="fin-kpi-card fin-kpi-card--fines" style="margin-bottom:20px;max-width:340px;">
-    <div class="fin-kpi-header">
-      <div class="fin-kpi-icon fin-kpi-icon--fines"><i class="fas fa-hourglass-half"></i></div>
-      <span class="fin-kpi-trend fin-kpi-trend--flat">Unpaid</span>
+  <div class="fin-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,340px));margin-bottom:22px;">
+    <div class="fin-kpi-card fin-kpi-card--fines">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--fines"><i class="fas fa-hourglass-half"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Unpaid</span>
+      </div>
+      <div class="fin-kpi-label">Total Outstanding</div>
+      <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ total|floatformat:2 }}</div>
+      <div class="fin-kpi-sub">{{ fines|length }} fine(s) pending</div>
     </div>
-    <div class="fin-kpi-label">Total Outstanding</div>
-    <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ total|floatformat:2 }}</div>
-    <div class="fin-kpi-sub">{{ fines|length }} fine(s) pending</div>
   </div>
   {% endif %}
 

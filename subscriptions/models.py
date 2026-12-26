@@ -44,30 +44,42 @@ class Plan(models.Model):
     # Slugs used in code — change with caution.
     TIER_FREE       = "free"
     TIER_BASIC      = "basic"
+    TIER_E          = "e"
     TIER_SILVER     = "silver"
     TIER_GOLD       = "gold"
     TIER_PRO        = "pro"
+    TIER_PLUS       = "plus"
+    TIER_PROPLUS    = "proplus"
+    TIER_MAX        = "max"
     TIER_ENTERPRISE = "enterprise"
 
     TIER_CHOICES = [
         ("",              "Custom / Unranked"),
         (TIER_FREE,       "Free"),
         (TIER_BASIC,      "Basic"),
+        (TIER_E,          "E"),
         (TIER_SILVER,     "Silver"),
         (TIER_GOLD,       "Gold"),
         (TIER_PRO,        "Pro"),
+        (TIER_PLUS,       "Plus"),
+        (TIER_PROPLUS,    "ProPlus"),
+        (TIER_MAX,        "Max"),
         (TIER_ENTERPRISE, "Enterprise"),
     ]
 
-    # Numeric rank — higher = higher tier.  Never reorder or reuse values.
+    # Numeric rank — higher = higher tier. Never reorder or drop existing values.
     # Free = 0 (lowest); used for post-expiry fallback only.
     TIER_RANK: dict = {
         "free":       0,
         "basic":      1,
-        "silver":     2,
-        "gold":       3,
-        "pro":        4,
-        "enterprise": 5,
+        "e":          2,
+        "silver":     3,
+        "gold":       4,
+        "pro":        5,
+        "plus":       6,
+        "proplus":    7,
+        "max":        8,
+        "enterprise": 9,
     }
 
     # ── Identity ──────────────────────────────────────────────────────────
@@ -247,9 +259,10 @@ class Plan(models.Model):
         count = self.active_subscription_count
         if not count:
             return Decimal('0')
+        price = self.price or Decimal('0')
         if self.billing_cycle == self.BILLING_YEARLY:
-            return (self.price / 12) * count
-        return self.price * count
+            return (price / 12) * count
+        return price * count
 
 
 class FeatureGroup(models.Model):
@@ -295,6 +308,8 @@ class Feature(models.Model):
     configuration_options = models.JSONField(default=dict, blank=True)
     default_enabled = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    is_globally_locked = models.BooleanField(default=False)
+    global_lock_reason = models.CharField(max_length=255, blank=True, default="")
     legacy_plan_field = models.CharField(max_length=80, blank=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -356,6 +371,83 @@ class LibraryFeatureSetting(models.Model):
 
     def __str__(self):
         return f"{self.library} — {self.feature.key}: {'on' if self.is_enabled else 'off'}"
+
+
+class LibraryFeatureOverride(models.Model):
+    """
+    Company Super Admin institution-specific feature override (Priority 2).
+    Overrides subscription plan entitlements while still bowing to global
+    company restrictions (Priority 1).
+    """
+
+    MODE_INHERIT = "inherit"
+    MODE_GRANT = "grant"
+    MODE_LOCK = "lock"
+    MODE_DISABLE = "disable"
+    MODE_CHOICES = [
+        (MODE_INHERIT, "Inherit from Plan"),
+        (MODE_GRANT, "Enabled by Company (Custom Grant)"),
+        (MODE_LOCK, "Locked by Company"),
+        (MODE_DISABLE, "Disabled by Company"),
+    ]
+
+    library = models.ForeignKey(Library, on_delete=models.CASCADE, related_name="feature_overrides")
+    feature = models.ForeignKey(Feature, on_delete=models.CASCADE, related_name="library_overrides")
+    mode = models.CharField(max_length=20, choices=MODE_CHOICES, default=MODE_INHERIT, db_index=True)
+    reason = models.CharField(max_length=255, blank=True, default="")
+    updated_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="feature_overrides_updated"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["feature__group__sort_order", "feature__sort_order", "feature__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["library", "feature"], name="unique_library_feature_override")
+        ]
+
+    def __str__(self):
+        return f"{self.library} — {self.feature.key}: {self.mode}"
+
+
+class FeatureAccessAuditLog(models.Model):
+    """Immutable audit log for every feature permission, override, and toggle change."""
+
+    SCOPE_GLOBAL = "global"
+    SCOPE_PLAN = "plan"
+    SCOPE_OVERRIDE = "override"
+    SCOPE_ADMIN_TOGGLE = "library_toggle"
+    SCOPE_CHOICES = [
+        (SCOPE_GLOBAL, "Global Company Control"),
+        (SCOPE_PLAN, "Subscription Plan Mapping"),
+        (SCOPE_OVERRIDE, "Institution Company Override"),
+        (SCOPE_ADMIN_TOGGLE, "Institution Admin Toggle"),
+    ]
+
+    scope = models.CharField(max_length=24, choices=SCOPE_CHOICES, db_index=True)
+    feature = models.ForeignKey(Feature, on_delete=models.CASCADE, related_name="audit_logs")
+    library = models.ForeignKey(
+        Library, on_delete=models.SET_NULL, null=True, blank=True, related_name="feature_audit_logs"
+    )
+    plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="feature_audit_logs"
+    )
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="feature_audit_logs"
+    )
+    action = models.CharField(max_length=64, db_index=True)
+    previous_state = models.CharField(max_length=80, blank=True, default="")
+    new_state = models.CharField(max_length=80, blank=True, default="")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        target = self.library or self.plan or "Platform"
+        return f"[{self.scope}] {target} / {self.feature.key}: {self.action}"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Subscription  (one per Library)

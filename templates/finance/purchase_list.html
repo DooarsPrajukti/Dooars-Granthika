@@ -5,14 +5,22 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226g" />
 {% endblock %}
 
 {% block content %}
 <div class="fin-wrapper">
+  <div class="fin-breadcrumb">
+    <a href="{% url 'finance:overview' %}">Finance Overview</a>
+    <i class="fas fa-chevron-right"></i>
+    <a href="{% url 'finance:vendor_list' %}">Vendors</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">Book Purchases</span>
+  </div>
+
   <div class="fin-page-header">
     <div class="fin-page-header__left">
-      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#059669,#047857);">
+      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#059669,#047857);color:#fff;border-color:transparent;">
         <i class="fas fa-shopping-bag"></i>
       </div>
       <div>
@@ -30,68 +38,92 @@
     </div>
   </div>
 
-  <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:20px;">
-    <div class="fin-kpi-card fin-kpi-card--expense" style="min-width:240px;">
+  <div class="fin-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-bottom:24px;">
+    <div class="fin-kpi-card fin-kpi-card--expense">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--expense"><i class="fas fa-cart-shopping"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Acquisitions</span>
+      </div>
       <div class="fin-kpi-label">Total Book Purchases</div>
       <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ total_spent|floatformat:2 }}</div>
+      <div class="fin-kpi-sub">Total recorded vendor bills</div>
     </div>
-    <div class="fin-kpi-card" style="min-width:240px;">
+    <div class="fin-kpi-card fin-kpi-card--fines">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--fines"><i class="fas fa-hourglass-half"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Due</span>
+      </div>
       <div class="fin-kpi-label">Pending Vendor Bills</div>
       <div class="fin-kpi-value"><span class="fin-rupee">&#8377;</span>{{ pending_amount|floatformat:2 }}</div>
+      <div class="fin-kpi-sub">Awaiting cash or Razorpay settlement</div>
     </div>
   </div>
 
-  <div class="fin-panel" style="margin-bottom:20px;padding:18px;">
-    <h3 style="margin:0 0 12px;font-size:1rem;">Record New Book Purchase</h3>
-    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;align-items:end;">
+  <div class="fin-form-card">
+    <form method="post">
       {% csrf_token %}
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Catalog Book (Optional)</label>
-        <select name="book_id" class="form-control">
-          <option value="">— Custom / New Title —</option>
-          {% for b in books %}<option value="{{ b.pk }}">{{ b.title }}</option>{% endfor %}
-        </select>
+      <div class="fin-form-section">
+        <div class="fin-form-section__head">
+          <span class="fin-form-section__badge">01</span>
+          <div>
+            <h3 class="fin-form-section__title">Record New Book Purchase</h3>
+            <div class="fin-form-section__sub">Link a book lot, supplier invoice, quantity, and payment status</div>
+          </div>
+        </div>
+
+        <div class="fin-form-grid fin-form-grid--3">
+          <div class="fin-form-group">
+            <label for="purBookId" class="fin-form-label">Catalog Book <span class="fin-form-optional">(optional)</span></label>
+            <select id="purBookId" name="book_id" class="fin-form-input">
+              <option value="">— Custom / New Title —</option>
+              {% for b in books %}<option value="{{ b.pk }}">{{ b.title }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="fin-form-group">
+            <label for="purTitleSnapshot" class="fin-form-label fin-form-label--required">Title / Description</label>
+            <input type="text" id="purTitleSnapshot" name="title_snapshot" class="fin-form-input" placeholder="e.g. Data Structures (5 copies)" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purVendorId" class="fin-form-label">Vendor</label>
+            <select id="purVendorId" name="vendor_id" class="fin-form-input">
+              <option value="">— Select Vendor —</option>
+              {% for v in vendors %}
+              <option value="{{ v.pk }}" {% if request.GET.vendor|stringformat:"s" == v.pk|stringformat:"s" %}selected{% endif %}>{{ v.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fin-form-group">
+            <label for="purInvoiceNo" class="fin-form-label">Invoice #</label>
+            <input type="text" id="purInvoiceNo" name="invoice_number" class="fin-form-input" placeholder="INV-001" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purDate" class="fin-form-label">Purchase Date</label>
+            <input type="date" id="purDate" name="purchase_date" value="{{ today }}" class="fin-form-input" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purQty" class="fin-form-label">Quantity</label>
+            <input type="number" id="purQty" name="quantity" value="1" min="1" class="fin-form-input" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purUnitCost" class="fin-form-label">Unit Cost (&#8377;)</label>
+            <input type="number" id="purUnitCost" step="0.01" min="0" name="unit_cost" value="0.00" class="fin-form-input" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purTotalAmount" class="fin-form-label">Total Amount (&#8377;)</label>
+            <input type="number" id="purTotalAmount" step="0.01" min="0.01" name="total_amount" class="fin-form-input" placeholder="Auto-calculated if blank" />
+          </div>
+          <div class="fin-form-group">
+            <label for="purStatus" class="fin-form-label">Payment Status</label>
+            <select id="purStatus" name="payment_status" class="fin-form-input">
+              <option value="paid">Paid (Sync to Expenses)</option>
+              <option value="pending">Pending Payment</option>
+            </select>
+          </div>
+        </div>
       </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Title / Description *</label>
-        <input type="text" name="title_snapshot" class="form-control" placeholder="e.g. Data Structures (5 copies)" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vendor</label>
-        <select name="vendor_id" class="form-control">
-          <option value="">— Select Vendor —</option>
-          {% for v in vendors %}<option value="{{ v.pk }}">{{ v.name }}</option>{% endfor %}
-        </select>
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Invoice #</label>
-        <input type="text" name="invoice_number" class="form-control" placeholder="INV-001" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Date</label>
-        <input type="date" name="purchase_date" value="{{ today }}" class="form-control" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity</label>
-        <input type="number" name="quantity" value="1" min="1" class="form-control" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit Cost (₹)</label>
-        <input type="number" step="0.01" min="0" name="unit_cost" value="0.00" class="form-control" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Total Amount (₹)</label>
-        <input type="number" step="0.01" min="0.01" name="total_amount" class="form-control" placeholder="Auto if blank" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Payment Status</label>
-        <select name="payment_status" class="form-control">
-          <option value="paid">Paid (Sync to Expenses)</option>
-          <option value="pending">Pending Payment</option>
-        </select>
-      </div>
-      <div>
-        <button type="submit" class="fin-btn fin-btn--primary" style="width:100%;">
+
+      <div class="fin-form-actions">
+        <button type="submit" class="fin-btn fin-btn--primary">
           <i class="fas fa-save"></i> Save Purchase
         </button>
       </div>
@@ -126,12 +158,22 @@
             <td><strong>₹{{ p.total_amount|floatformat:2 }}</strong></td>
             <td>
               {% if p.payment_status == 'paid' %}
-                <span style="color:#059669;font-weight:700;">Paid</span>
+                <span class="fin-badge fin-badge--success"><i class="fas fa-check"></i> Paid</span>
               {% else %}
-                <form method="post" action="{% url 'finance:mark_purchase_paid' p.pk %}" style="display:inline;">
-                  {% csrf_token %}
-                  <button type="submit" class="fin-btn fin-btn--primary" style="padding:3px 10px;font-size:.78rem;">Mark Paid</button>
-                </form>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  {% if razorpay_ready %}
+                  <button type="button"
+                          class="fin-btn fin-btn--primary fin-btn--sm js-purchase-rzp"
+                          data-order-url="{% url 'finance:create_purchase_order' p.pk %}"
+                          data-verify-url="{% url 'finance:purchase_payment_success' p.pk %}">
+                    Pay Razorpay
+                  </button>
+                  {% endif %}
+                  <form method="post" action="{% url 'finance:mark_purchase_paid' p.pk %}" style="display:inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="fin-btn fin-btn--primary" style="padding:3px 10px;font-size:.78rem;">Mark Cash Paid</button>
+                  </form>
+                </div>
               {% endif %}
             </td>
           </tr>
@@ -143,4 +185,62 @@
     </div>
   </div>
 </div>
+{% if razorpay_ready %}
+<form id="purchaseRzpVerifyForm" method="post" style="display:none;">
+  {% csrf_token %}
+  <input type="hidden" name="razorpay_order_id" id="purRzpOrderId" />
+  <input type="hidden" name="razorpay_payment_id" id="purRzpPaymentId" />
+  <input type="hidden" name="razorpay_signature" id="purRzpSignature" />
+</form>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.querySelectorAll('.js-purchase-rzp').forEach(function (btn) {
+  btn.addEventListener('click', async function () {
+    if (btn.disabled) return;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    const csrf = document.querySelector('#purchaseRzpVerifyForm [name=csrfmiddlewaretoken]').value;
+    try {
+      const res = await fetch(btn.dataset.orderUrl, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrf },
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start Razorpay payment.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: 'INR',
+        name: data.library_name || 'Dooars Granthika',
+        description: 'Book Purchase: ' + (data.title || ''),
+        order_id: data.order_id,
+        theme: { color: '#06b6d4' },
+        handler: function (resp) {
+          const form = document.getElementById('purchaseRzpVerifyForm');
+          form.action = btn.dataset.verifyUrl;
+          document.getElementById('purRzpOrderId').value = resp.razorpay_order_id;
+          document.getElementById('purRzpPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('purRzpSignature').value = resp.razorpay_signature;
+          form.submit();
+        },
+        modal: { ondismiss: function () { btn.disabled = false; btn.textContent = orig; } }
+      });
+      rzp.on('payment.failed', function (resp) {
+        alert((resp && resp.error && resp.error.description) || 'Razorpay test payment failed.');
+        btn.disabled = false;
+        btn.textContent = orig;
+      });
+      rzp.open();
+    } catch (err) {
+      alert(err.message || 'Unable to start Razorpay payment.');
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+});
+</script>
+{% endif %}
 {% endblock %}

@@ -32,6 +32,12 @@ urlpatterns = [
          views.library_activate, name='library_activate'),
     path('libraries/<int:pk>/suspend/',
          views.library_suspend,  name='library_suspend'),
+    path('libraries/<int:pk>/features/',
+         views.library_feature_controls, name='library_feature_controls'),
+    path('expense-deletions/',
+         views.expense_deletion_requests, name='expense_deletion_requests'),
+    path('expense-deletions/<int:pk>/action/',
+         views.expense_deletion_action,   name='expense_deletion_action'),
 
     # ── Subscriptions  (accounts.Subscription) ───────────────
     path('subscriptions/',
@@ -59,6 +65,8 @@ urlpatterns = [
     path('plans/common-features/', views.common_features, name='common_features'),
     path('plans/<int:pk>/duplicate/', views.plan_duplicate, name='plan_duplicate'),
     path('plans/comparison/', views.plan_comparison, name='plan_comparison'),
+    path('feature-controls/', views.feature_access_hub, name='feature_access_hub'),
+    path('feature-controls/global/<int:pk>/action/', views.feature_global_action, name='feature_global_action'),
 
     # ── Billing Transactions  (superuser.BillingTransaction) ─
     path('transactions/',
@@ -70,9 +78,15 @@ urlpatterns = [
 
     # ── Invoices  (superuser.Invoice) ────────────────────────
     path('invoices/',
-         views.invoices,        name='invoices'),
+         views.invoices,                  name='invoices'),
     path('invoices/<int:pk>/remind/',
-         views.invoice_remind,  name='invoice_remind'),
+         views.invoice_remind,            name='invoice_remind'),
+    path('invoices/<int:pk>/cash-paid/',
+         views.invoice_mark_cash_paid,    name='invoice_mark_cash_paid'),
+    path('invoices/<int:pk>/razorpay-order/',
+         views.invoice_razorpay_order,    name='invoice_razorpay_order'),
+    path('invoices/<int:pk>/razorpay-verify/',
+         views.invoice_razorpay_verify,   name='invoice_razorpay_verify'),
 
     # ── Reports ──────────────────────────────────────────────
     path('reports/revenue/',

@@ -54,8 +54,10 @@ urlpatterns = [
     # ── Vendors & Book Purchases ──────────────────────────────────────────────
     path('vendors/',                     views.vendor_list,        name='vendor_list'),
     path('vendors/<int:pk>/delete/',     views.vendor_delete,      name='vendor_delete'),
-    path('purchases/',                   views.purchase_list,      name='purchase_list'),
-    path('purchases/<int:pk>/mark-paid/', views.mark_purchase_paid, name='mark_purchase_paid'),
+    path('purchases/',                   views.purchase_list,            name='purchase_list'),
+    path('purchases/<int:pk>/mark-paid/', views.mark_purchase_paid,      name='mark_purchase_paid'),
+    path('purchases/<int:pk>/razorpay-order/', views.create_purchase_order,   name='create_purchase_order'),
+    path('purchases/<int:pk>/razorpay-success/', views.purchase_payment_success, name='purchase_payment_success'),
 
     # ── Audit log ─────────────────────────────────────────────────────────────
     path('audit/',               views.audit_log,           name='audit_log'),

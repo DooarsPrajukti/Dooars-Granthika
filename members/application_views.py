@@ -1,12 +1,13 @@
 import re
 from datetime import date
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q, Count
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +17,14 @@ from django.views.decorators.http import require_POST
 
 from accounts.models import Library
 from core.security import check_rate_limit, get_client_ip, validate_uploaded_image, validate_uploaded_pdf
-from .application_service import approve_member_application, change_application_status
+from .application_service import (
+    approve_member_application,
+    change_application_status,
+    complete_admission_payment_and_activate,
+    get_application_admission_fee,
+    mark_admission_payment_failed,
+    send_application_activation_notifications,
+)
 from .models import Course, Department, Member, MemberApplication, MemberApplicationDocumentAccessLog, MemberApplicationResponse, MemberApplicationStatusHistory, MemberRegistrationRequest, encrypt_application_identity_document, decrypt_application_identity_document
 from subscriptions.features import check_library_quota, company_plans_configured, get_active_plan
 
@@ -280,12 +288,29 @@ def application_tracking_dashboard(request):
     application_id = request.session.get("member_application_tracking_id")
     if not application_id:
         return redirect("members:application_tracking")
-    application = get_object_or_404(MemberApplication.objects.select_related("library", "department", "class_course"), pk=application_id)
+    application = get_object_or_404(MemberApplication.objects.select_related("library", "department", "class_course", "member"), pk=application_id)
     history = application.status_history.all()
+    admission_fee = get_application_admission_fee(application.library, application=application)
+    is_paid_admission = admission_fee > Decimal("0.00")
+    can_member_pay = (
+        is_paid_admission
+        and application.status == MemberApplication.STATUS_PAYMENT_PENDING
+        and application.payment_status in (MemberApplication.PAY_PENDING, MemberApplication.PAY_FAILED)
+    )
+    razorpay_ready = False
+    try:
+        from finance.razorpay_config import get_razorpay_credentials
+        razorpay_ready = get_razorpay_credentials(application.library).is_configured()
+    except Exception:
+        razorpay_ready = False
     return render(request, "members/application_tracking_dashboard.html", {
         "application": application,
         "history": history,
         "responses": application.responses.all(),
+        "admission_fee": admission_fee,
+        "is_paid_admission": is_paid_admission,
+        "can_member_pay": can_member_pay,
+        "razorpay_ready": razorpay_ready,
     })
 
 
@@ -450,10 +475,35 @@ def member_applications_list(request):
 def member_application_detail(request, pk):
     library = _application_admin_library(request)
     application = get_object_or_404(MemberApplication.objects.select_related("department", "class_course", "reviewed_by", "approved_by", "member"), pk=pk, library=library)
+    admission_fee = get_application_admission_fee(library, application=application)
+    is_paid_admission = admission_fee > Decimal("0.00")
+    can_activate_manually = (
+        not is_paid_admission
+        and application.status == MemberApplication.STATUS_DOCUMENT_VERIFICATION
+    )
+    can_collect_admission_fee = (
+        is_paid_admission
+        and application.status in (
+            MemberApplication.STATUS_DOCUMENT_VERIFICATION,
+            MemberApplication.STATUS_PAYMENT_PENDING,
+        )
+        and application.payment_status != MemberApplication.PAY_PAID
+    )
+    razorpay_ready = False
+    try:
+        from finance.razorpay_config import get_razorpay_credentials
+        razorpay_ready = get_razorpay_credentials(library).is_configured()
+    except Exception:
+        razorpay_ready = False
     return render(request, "members/application_detail.html", {
         "application": application,
         "history": application.status_history.select_related("changed_by"),
         "responses": application.responses.all(),
+        "admission_fee": admission_fee,
+        "is_paid_admission": is_paid_admission,
+        "can_activate_manually": can_activate_manually,
+        "can_collect_admission_fee": can_collect_admission_fee,
+        "razorpay_ready": razorpay_ready,
     })
 
 
@@ -527,49 +577,58 @@ def member_application_action(request, pk):
         MemberApplication.STATUS_ID_VERIFICATION: {"verify_documents", "request_info", "reject"},
         MemberApplication.STATUS_INFORMATION_REQUIRED: {"reject"},
         MemberApplication.STATUS_RESPONSE_RECEIVED: {"verify_documents", "request_info", "reject"},
-        MemberApplication.STATUS_DOCUMENT_VERIFICATION: {"approve", "reject"},
+        MemberApplication.STATUS_DOCUMENT_VERIFICATION: {"approve", "enable_member_payment", "reject"},
+        MemberApplication.STATUS_PAYMENT_PENDING: {"enable_member_payment", "reject"},
     }
     try:
         if action not in allowed_actions.get(application.status, set()):
             raise ValueError("Complete the current review step before continuing.")
         if action == "approve":
-            member, created = approve_member_application(application, actor=request.user)
+            fee = get_application_admission_fee(library, application=application)
+            if fee > Decimal("0.00") and application.payment_status != MemberApplication.PAY_PAID:
+                raise ValueError(
+                    f"One-time admission fee is ₹{fee}. Manual activation is disabled for paid admissions until Razorpay payment is verified."
+                )
+            member, created = approve_member_application(application, actor=request.user, enforce_payment=True)
             if created:
-                from .onboarding_service import build_member_card_package
-                pdf_bytes, filename, verify_url, login_url = build_member_card_package(
-                    member, library=library, request=request
-                )
+                email_ok = send_application_activation_notifications(application, member, request=request)
                 login_id = getattr(getattr(member, "user", None), "username", None) or member.member_id
-                email_ok = _send_application_update(
-                    application,
-                    f"Membership Confirmed, Login ID & Digital Library Card — {library.library_name or 'Dooars Granthika'}",
-                    (
-                        f"Your application {application.application_number} was approved.\n\n"
-                        f"Login ID / Member ID: {login_id}\n"
-                        f"Library: {library.library_name} ({library.library_code})\n"
-                        f"Sign in at {login_url} with your Member ID ({login_id}) or registered email and verify the email OTP. "
-                        f"No password is needed.\n\n"
-                        f"Your foldable Landscape A5 Digital Library Card PDF is attached to this email."
-                    ),
-                    attachments=[(filename, pdf_bytes, "application/pdf")],
-                    synchronous=True,
-                    portal_url=login_url,
-                    qr_verify_url=verify_url,
-                )
                 if not email_ok:
                     messages.warning(request, f"Account created ({login_id}), but the confirmation & library card email could not be sent to {application.email}.")
-                try:
-                    from portal.services import create_portal_notification
-                    create_portal_notification(
-                        library=library,
-                        member=member,
-                        title="Membership application approved",
-                        message="Your account is active. Sign in with your Member ID or registered email and verify the email OTP. No password is used.",
-                        link_url=reverse("accounts:signin"),
-                    )
-                except Exception:
-                    pass
             messages.success(request, "Application approved and account created." if created else "This application was already approved.")
+        elif action == "enable_member_payment":
+            fee = get_application_admission_fee(library, application=application)
+            if fee <= Decimal("0.00"):
+                raise ValueError("One-time admission fee is ₹0 (Free Admission). Use Activate Now instead of payment.")
+            if application.payment_status == MemberApplication.PAY_PAID:
+                raise ValueError("Admission fee for this application has already been paid.")
+            application.admission_fee_amount = fee
+            application.member_payment_enabled = True
+            application.payment_channel = "member_portal"
+            application.payment_status = MemberApplication.PAY_PENDING
+            application.save(update_fields=[
+                "admission_fee_amount", "member_payment_enabled", "payment_channel", "payment_status", "updated_at",
+            ])
+            if application.status != MemberApplication.STATUS_PAYMENT_PENDING:
+                change_application_status(
+                    application,
+                    MemberApplication.STATUS_PAYMENT_PENDING,
+                    actor=request.user,
+                    applicant_remarks=visible or f"Document verification complete. Please complete the ₹{fee} one-time admission fee payment on your portal.",
+                    internal_remarks=internal,
+                )
+            track_url = request.build_absolute_uri(reverse("members:application_tracking"))
+            _send_application_update(
+                application,
+                f"Complete Admission Fee Payment — {library.library_name or 'Dooars Granthika'}",
+                (
+                    f"Your document verification for application {application.application_number} is complete.\n\n"
+                    f"One-Time Admission Fee: Rs. {fee}\n"
+                    f"Click Make a Payment on the Member Application Portal to complete payment and activate your account immediately:\n{track_url}"
+                ),
+                portal_url=track_url,
+            )
+            messages.success(request, f"Make a Payment (₹{fee}) enabled for the applicant on the Member Website.")
         elif action == "reject":
             if len(visible) < 5:
                 raise ValueError("Provide a rejection reason for the applicant.")
@@ -587,6 +646,13 @@ def member_application_action(request, pk):
             _send_application_update(application, "Information needed for your application", f"Application {application.application_number} needs more information: {visible}")
             messages.success(request, "Additional information requested.")
         elif action in target_map:
+            if target_map[action] == MemberApplication.STATUS_DOCUMENT_VERIFICATION:
+                fee = get_application_admission_fee(library)
+                application.admission_fee_amount = fee
+                application.payment_status = (
+                    MemberApplication.PAY_NOT_REQUIRED if fee <= Decimal("0.00") else MemberApplication.PAY_PENDING
+                )
+                application.save(update_fields=["admission_fee_amount", "payment_status", "updated_at"])
             change_application_status(application, target_map[action], actor=request.user, applicant_remarks=visible, internal_remarks=internal)
             _send_application_update(application, "Application status updated", f"Application {application.application_number} status: {dict(MemberApplication.STATUS_CHOICES)[target_map[action]]}. {visible}")
             messages.success(request, "Application status updated.")
@@ -616,3 +682,221 @@ def member_application_action(request, pk):
         except Exception:
             pass
     return redirect("members:member_application_detail", pk=pk)
+
+
+def _create_application_razorpay_order_response(application, *, channel):
+    """Create a Razorpay Test Mode order for a paid MemberApplication."""
+    library = application.library
+    slot_available, _quota_msg = check_library_quota(library, "members", 1)
+    if not slot_available:
+        return JsonResponse({"error": "Membership capacity is currently full for this library."}, status=400)
+
+    fee = get_application_admission_fee(library, application=application)
+    if fee <= Decimal("0.00"):
+        return JsonResponse({"error": "This library has Free Admission (₹0). No payment is required."}, status=400)
+
+    if application.payment_status == MemberApplication.PAY_PAID or application.member_id:
+        return JsonResponse({"error": "Admission fee has already been paid and account is active."}, status=400)
+
+    from finance.razorpay_config import get_razorpay_credentials
+    ps = get_razorpay_credentials(library)
+    if not ps.is_configured():
+        return JsonResponse({"error": "Razorpay Test Mode keys are not configured for this library."}, status=400)
+
+    amount_paise = int((fee * Decimal("100")).quantize(Decimal("1")))
+    try:
+        import razorpay
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        order = client.order.create({
+            "amount": amount_paise,
+            "currency": "INR",
+            "receipt": application.application_number[:40],
+        })
+    except Exception as exc:
+        return JsonResponse({"error": f"Unable to create Razorpay order: {exc}"}, status=400)
+
+    application.admission_fee_amount = fee
+    application.gateway_order_id = order["id"]
+    application.payment_method = "razorpay"
+    application.payment_channel = channel
+    application.payment_status = MemberApplication.PAY_PENDING
+    application.payment_failure_reason = ""
+    application.save(update_fields=[
+        "admission_fee_amount",
+        "gateway_order_id",
+        "payment_method",
+        "payment_channel",
+        "payment_status",
+        "payment_failure_reason",
+        "updated_at",
+    ])
+    return JsonResponse({
+        "order_id": order["id"],
+        "amount": amount_paise,
+        "currency": "INR",
+        "key_id": ps.key_id,
+        "application_number": application.application_number,
+        "applicant": application.full_name,
+        "email": application.email,
+        "phone": application.phone,
+        "fee_display": str(fee),
+    })
+
+
+def _verify_application_razorpay_submission(request, application, *, channel, actor=None):
+    """Verify Razorpay signature + capture server-side and activate member idempotently."""
+    library = application.library
+    order_id = (request.POST.get("razorpay_order_id") or "").strip()
+    payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    signature = (request.POST.get("razorpay_signature") or "").strip()
+
+    if not (order_id and payment_id and signature):
+        mark_admission_payment_failed(
+            application.pk,
+            gateway_payment_id=payment_id,
+            reason="Missing Razorpay payment verification details.",
+        )
+        return False, "Missing Razorpay payment verification details."
+
+    fee = get_application_admission_fee(library, application=application)
+    if fee <= Decimal("0.00"):
+        return False, "Free admission applications do not accept payments."
+
+    if order_id != application.gateway_order_id:
+        mark_admission_payment_failed(application.pk, gateway_payment_id=payment_id, reason="Order ID mismatch.")
+        return False, "Razorpay order ID mismatch."
+
+    try:
+        import razorpay
+        from finance.razorpay_config import get_razorpay_credentials
+        from finance.razorpay_service import RazorpayVerificationError, verify_and_capture_payment
+
+        ps = get_razorpay_credentials(library)
+        if not ps.is_configured():
+            return False, "Razorpay Test Mode keys are not configured."
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+        verify_and_capture_payment(
+            client,
+            order_id=order_id,
+            payment_id=payment_id,
+            signature=signature,
+            amount=fee,
+            currency="INR",
+        )
+    except RazorpayVerificationError as exc:
+        mark_admission_payment_failed(application.pk, gateway_payment_id=payment_id, reason=str(exc))
+        return False, str(exc)
+    except Exception:
+        mark_admission_payment_failed(
+            application.pk,
+            gateway_payment_id=payment_id,
+            reason="Razorpay verification failed on server.",
+        )
+        return False, "Razorpay verification failed. Payment could not be confirmed."
+
+    try:
+        member, created = complete_admission_payment_and_activate(
+            application.pk,
+            gateway_order_id=order_id,
+            gateway_payment_id=payment_id,
+            gateway_signature=signature,
+            channel=channel,
+            actor=actor or library.user,
+        )
+    except ValueError as exc:
+        return False, str(exc)
+
+    if created:
+        application.refresh_from_db()
+        send_application_activation_notifications(application, member, request=request)
+    return True, f"Payment verified (Transaction ID: {payment_id})! Member account ({member.member_id}) is now active."
+
+
+@require_POST
+@login_required
+def application_admin_razorpay_order(request, pk):
+    library = _application_admin_library(request)
+    application = get_object_or_404(MemberApplication.objects.select_related("library"), pk=pk, library=library)
+    if application.status not in (
+        MemberApplication.STATUS_DOCUMENT_VERIFICATION,
+        MemberApplication.STATUS_PAYMENT_PENDING,
+    ):
+        return JsonResponse({"error": "Complete document verification before collecting payment."}, status=400)
+    return _create_application_razorpay_order_response(application, channel="admin_desk")
+
+
+@require_POST
+@login_required
+def application_admin_razorpay_verify(request, pk):
+    library = _application_admin_library(request)
+    application = get_object_or_404(MemberApplication.objects.select_related("library"), pk=pk, library=library)
+    ok, msg = _verify_application_razorpay_submission(
+        request, application, channel="admin_desk", actor=request.user
+    )
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect("members:member_application_detail", pk=pk)
+
+
+@require_POST
+@login_required
+def application_admin_razorpay_fail(request, pk):
+    library = _application_admin_library(request)
+    application = get_object_or_404(MemberApplication, pk=pk, library=library)
+    reason = (request.POST.get("reason") or "Razorpay payment failed.").strip()[:300]
+    pay_id = (request.POST.get("gateway_payment_id") or "").strip()[:120]
+    mark_admission_payment_failed(application.pk, gateway_payment_id=pay_id, reason=reason)
+    return JsonResponse({"recorded": True})
+
+
+@require_POST
+@never_cache
+def application_member_razorpay_order(request, pk):
+    application_id = request.session.get("member_application_tracking_id")
+    if not application_id or str(application_id) != str(pk):
+        raise Http404
+    application = get_object_or_404(
+        MemberApplication.objects.select_related("library"),
+        pk=pk,
+        status=MemberApplication.STATUS_PAYMENT_PENDING,
+    )
+    return _create_application_razorpay_order_response(application, channel="member_portal")
+
+
+@require_POST
+@never_cache
+def application_member_razorpay_verify(request, pk):
+    application_id = request.session.get("member_application_tracking_id")
+    if not application_id or str(application_id) != str(pk):
+        raise Http404
+    application = get_object_or_404(MemberApplication.objects.select_related("library"), pk=pk)
+    if application.status not in (
+        MemberApplication.STATUS_PAYMENT_PENDING,
+        MemberApplication.STATUS_ACCOUNT_ACTIVATED,
+    ):
+        messages.error(request, "This application is not currently awaiting member payment.")
+        return redirect("members:application_tracking_dashboard")
+    ok, msg = _verify_application_razorpay_submission(
+        request, application, channel="member_portal", actor=application.library.user
+    )
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect("members:application_tracking_dashboard")
+
+
+@require_POST
+@never_cache
+def application_member_razorpay_fail(request, pk):
+    application_id = request.session.get("member_application_tracking_id")
+    if not application_id or str(application_id) != str(pk):
+        raise Http404
+    application = get_object_or_404(MemberApplication, pk=pk)
+    reason = (request.POST.get("reason") or "Razorpay payment failed.").strip()[:300]
+    pay_id = (request.POST.get("gateway_payment_id") or "").strip()[:120]
+    mark_admission_payment_failed(application.pk, gateway_payment_id=pay_id, reason=reason)
+    return JsonResponse({"recorded": True})

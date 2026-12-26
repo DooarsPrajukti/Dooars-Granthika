@@ -5,7 +5,7 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226h" />
 {% endblock %}
 
 {% block content %}
@@ -68,41 +68,41 @@
   </div>
 
   <!-- Filter Bar -->
-  <form method="get" action="">
-    <div class="fin-filter-bar">
-      <div class="fin-filter-group fin-filter-group--search">
-        <label class="fin-filter-label">Search</label>
-        <input type="text" name="q" value="{{ request.GET.q }}"
-               class="fin-filter-input" placeholder="Receipt no, member name…">
+  <div class="fin-filter-card">
+    <form method="get" action="">
+      <div class="fin-filter-bar">
+        <div class="fin-filter-group fin-filter-group--search">
+          <label class="fin-filter-label">Search</label>
+          <input type="text" name="q" value="{{ request.GET.q }}"
+                 class="fin-filter-input" placeholder="Receipt no, member name…">
+        </div>
+        <div class="fin-filter-group">
+          <label class="fin-filter-label">Method</label>
+          <select name="method" class="fin-filter-input">
+            <option value="">All</option>
+            <option value="cash"   {% if request.GET.method == 'cash'   %}selected{% endif %}>Cash</option>
+            <option value="online" {% if request.GET.method == 'online' %}selected{% endif %}>Online (Razorpay)</option>
+          </select>
+        </div>
+        <div class="fin-filter-group">
+          <label class="fin-filter-label">From</label>
+          <input type="date" name="from_date" value="{{ request.GET.from_date }}" class="fin-filter-input">
+        </div>
+        <div class="fin-filter-group">
+          <label class="fin-filter-label">To</label>
+          <input type="date" name="to_date" value="{{ request.GET.to_date }}" class="fin-filter-input">
+        </div>
+        <div class="fin-filter-actions">
+          <button type="submit" class="fin-btn fin-btn--primary">
+            <i class="fas fa-search"></i> Filter
+          </button>
+          <a href="{% url 'finance:income_list' %}" class="fin-btn fin-btn--ghost">
+            <i class="fas fa-xmark"></i> Clear
+          </a>
+        </div>
       </div>
-      <div class="fin-filter-group">
-        <label class="fin-filter-label">Method</label>
-        <select name="method" class="fin-filter-input">
-          <option value="">All</option>
-          <option value="cash"  {% if request.GET.method == 'cash'  %}selected{% endif %}>Cash</option>
-          <option value="upi"   {% if request.GET.method == 'upi'   %}selected{% endif %}>UPI</option>
-          <option value="card"  {% if request.GET.method == 'card'  %}selected{% endif %}>Card</option>
-          <option value="other" {% if request.GET.method == 'other' %}selected{% endif %}>Other</option>
-        </select>
-      </div>
-      <div class="fin-filter-group">
-        <label class="fin-filter-label">From</label>
-        <input type="date" name="from_date" value="{{ request.GET.from_date }}" class="fin-filter-input">
-      </div>
-      <div class="fin-filter-group">
-        <label class="fin-filter-label">To</label>
-        <input type="date" name="to_date" value="{{ request.GET.to_date }}" class="fin-filter-input">
-      </div>
-      <div class="fin-filter-actions">
-        <button type="submit" class="fin-btn fin-btn--primary">
-          <i class="fas fa-search"></i> Filter
-        </button>
-        <a href="{% url 'finance:income_list' %}" class="fin-btn fin-btn--ghost">
-          <i class="fas fa-xmark"></i> Clear
-        </a>
-      </div>
-    </div>
-  </form>
+    </form>
+  </div>
 
   <!-- Table -->
   <div class="fin-panel" style="margin-top:20px;">
@@ -141,7 +141,16 @@
             <td>
               <div class="fin-member">
                 <div class="fin-member__avatar">
-                  {% if p.member_name %}{{ p.member_name|first|upper }}{% elif p.fine and p.fine.transaction and p.fine.transaction.member %}{{ p.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                  {% if p.member_photo_pk %}
+                    <img src="{% url 'members:member_photo' p.member_photo_pk %}"
+                         alt="{{ p.member_name|default:'Member' }}"
+                         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
+                    <span class="fin-member__initial" style="display:none;">
+                      {% if p.member_name %}{{ p.member_name|first|upper }}{% elif p.fine and p.fine.transaction and p.fine.transaction.member %}{{ p.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                    </span>
+                  {% else %}
+                    {% if p.member_name %}{{ p.member_name|first|upper }}{% elif p.fine and p.fine.transaction and p.fine.transaction.member %}{{ p.fine.transaction.member.first_name|first|upper|default:"?" }}{% else %}?{% endif %}
+                  {% endif %}
                 </div>
                 <div>
                   <div class="fin-member__name">

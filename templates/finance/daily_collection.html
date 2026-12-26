@@ -5,11 +5,17 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226h" />
 {% endblock %}
 
 {% block content %}
 <div class="fin-wrapper">
+
+  <div class="fin-breadcrumb">
+    <a href="{% url 'finance:overview' %}">Finance Overview</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">Daily Collection</span>
+  </div>
 
   <!-- Page Header -->
   <div class="fin-page-header">
@@ -26,9 +32,9 @@
       <!-- Date picker -->
       <form method="get" action="" style="display:flex;align-items:center;gap:8px;">
         <input type="date" name="date" value="{{ report_date }}"
-               class="fin-form-input" style="padding:8px 12px;font-size:13px;"
+               class="fin-filter-input" style="width:auto;"
                onchange="this.form.submit()">
-        <button type="submit" class="fin-btn fin-btn--primary" style="padding:9px 14px;">
+        <button type="submit" class="fin-btn fin-btn--primary">
           <i class="fas fa-search"></i>
         </button>
       </form>
@@ -109,7 +115,14 @@
             <td>
               <div class="fin-member">
                 <div class="fin-member__avatar">
-                  {{ p.member_name|default:"?"|first|upper }}
+                  {% if p.member_photo_pk %}
+                    <img src="{% url 'members:member_photo' p.member_photo_pk %}"
+                         alt="{{ p.member_name|default:'Member' }}"
+                         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
+                    <span class="fin-member__initial" style="display:none;">{{ p.member_name|default:"?"|first|upper }}</span>
+                  {% else %}
+                    {{ p.member_name|default:"?"|first|upper }}
+                  {% endif %}
                 </div>
                 <div>
                   <div class="fin-member__name">

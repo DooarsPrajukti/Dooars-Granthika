@@ -163,15 +163,74 @@ class MySubscriptionView(LoginRequiredMixin, View):
             usage["book_copies"] = 0
 
         from .features import company_plans_configured
+        from finance.razorpay_config import get_razorpay_credentials
+        from superuser.models import Invoice
+
+        invoices = list(Invoice.objects.filter(library=library).order_by("-issued_date")[:10])
+        creds = get_razorpay_credentials(library, platform_only=True)
         return render(request, self.template_name, {
             "subscription":      subscription,
             "payments":          payments,
+            "invoices":          invoices,
+            "gateway_ready":     creds.is_configured(),
             "usage":             usage,
             "plan":              subscription.plan if subscription else None,
             "unrestricted_mode": not company_plans_configured(),
             "on_trial":          subscription.is_on_trial if subscription else False,
             "trial_days":        subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
         })
+
+
+class InvoiceRazorpayOrderView(LoginRequiredMixin, View):
+    """Create a Razorpay Test Mode order for a library's unpaid/overdue Company Invoice."""
+
+    def post(self, request, pk):
+        from superuser.models import Invoice
+        from superuser.invoice_service import create_invoice_razorpay_order
+        from finance.razorpay_service import RazorpayVerificationError
+
+        library = _get_library(request)
+        invoice = get_object_or_404(Invoice, pk=pk, library=library)
+        try:
+            return JsonResponse(create_invoice_razorpay_order(invoice))
+        except RazorpayVerificationError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        except Exception:
+            logging.getLogger(__name__).exception("InvoiceRazorpayOrderView failed for invoice %s", invoice.pk)
+            return JsonResponse({"error": "Could not initiate Razorpay payment for this invoice."}, status=502)
+
+
+class InvoiceRazorpayVerifyView(LoginRequiredMixin, View):
+    """Verify Razorpay Checkout callback for a library's Company Invoice."""
+
+    def post(self, request, pk):
+        from superuser.models import Invoice
+        from superuser.invoice_service import verify_and_settle_invoice_razorpay
+        from finance.razorpay_service import RazorpayVerificationError
+
+        library = _get_library(request)
+        invoice = get_object_or_404(Invoice, pk=pk, library=library)
+        order_id = (request.POST.get("razorpay_order_id") or "").strip()
+        payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+        signature = (request.POST.get("razorpay_signature") or "").strip()
+        if not (order_id and payment_id and signature):
+            messages.error(request, "Missing Razorpay verification details.")
+            return redirect("subscriptions:my_subscription")
+
+        try:
+            verify_and_settle_invoice_razorpay(
+                invoice,
+                order_id=order_id,
+                payment_id=payment_id,
+                signature=signature,
+                actor=request.user,
+            )
+            messages.success(request, f"Invoice {invoice.number} paid via Razorpay ({payment_id}).")
+        except RazorpayVerificationError as exc:
+            messages.error(request, str(exc))
+        except Exception:
+            messages.error(request, "Razorpay verification failed for this invoice.")
+        return redirect("subscriptions:my_subscription")
 
 
 class CheckoutView(LoginRequiredMixin, View):
@@ -271,7 +330,13 @@ class CheckoutView(LoginRequiredMixin, View):
             payment_method=Payment.METHOD_RAZORPAY,
             status=Payment.STATUS_PENDING,
             gateway_response__order_status="created",
+            gateway_response__key_id=credentials.key_id,
         ).exclude(gateway_order_id="").order_by("-created_at").first()
+        prefill = {
+            "name": (request.user.get_full_name() or library.library_name or "").strip(),
+            "email": (getattr(library, "institute_email", "") or getattr(request.user, "email", "") or "").strip(),
+            "contact": "".join(ch for ch in (getattr(library, "phone_number", "") or "") if ch.isdigit())[-10:],
+        }
         if existing_payment:
             from finance.razorpay_service import amount_to_paise
             return JsonResponse({
@@ -282,6 +347,7 @@ class CheckoutView(LoginRequiredMixin, View):
                 "currency": existing_payment.currency or "INR",
                 "name": library.library_name,
                 "description": purpose,
+                "prefill": prefill,
                 "test_mode": True,
                 "verify_url": reverse("subscriptions:payment_verify", kwargs={"payment_id": existing_payment.payment_id}),
                 "abort_url": reverse("subscriptions:payment_abort", kwargs={"payment_id": existing_payment.payment_id}),
@@ -289,13 +355,15 @@ class CheckoutView(LoginRequiredMixin, View):
                 "reconcile_url": reverse("subscriptions:payment_reconcile", kwargs={"payment_id": existing_payment.payment_id}),
             })
 
-        # Close stale pre-integration pseudo-orders so a retry does not leave
-        # the old fabricated order ID pending forever.
+        # Close stale pending orders (e.g. from older keys or pseudo-orders)
         Payment.objects.filter(
             library=library, plan=plan, status=Payment.STATUS_PENDING,
-        ).exclude(gateway_response__order_status="created").update(
+        ).exclude(
+            gateway_response__order_status="created",
+            gateway_response__key_id=credentials.key_id,
+        ).update(
             status=Payment.STATUS_FAILED,
-            notes="Replaced by a real Razorpay Test Mode order.",
+            notes="Replaced by a fresh Razorpay Test Mode order.",
             updated_at=timezone.now(),
         )
 
@@ -306,7 +374,7 @@ class CheckoutView(LoginRequiredMixin, View):
             payment_method=Payment.METHOD_RAZORPAY,
             status=Payment.STATUS_PENDING,
             initiated_by=request.user,
-            gateway_response={"stage": "initiated", "purpose": purpose, "test_mode": True},
+            gateway_response={"stage": "initiated", "purpose": purpose, "test_mode": True, "key_id": credentials.key_id},
         )
         try:
             client = razorpay.Client(auth=(credentials.key_id, credentials.key_secret))
@@ -328,12 +396,14 @@ class CheckoutView(LoginRequiredMixin, View):
                 "stage": "initiated",
                 "purpose": purpose,
                 "test_mode": True,
+                "key_id": credentials.key_id,
                 "order_status": order.get("status", "created"),
             }
             payment.save(update_fields=["gateway_order_id", "gateway_response", "updated_at"])
-        except Exception:
-            payment.mark_failed(notes="Razorpay could not create the order. Check server logs and test credentials.")
-            logging.getLogger(__name__).error("Razorpay order creation failed for subscription payment %s", payment.payment_id)
+        except Exception as exc:
+            detail = str(exc).strip()[:180]
+            payment.mark_failed(notes=f"Razorpay could not create the order: {detail or 'Check test credentials and network.'}")
+            logging.getLogger(__name__).exception("Razorpay order creation failed for subscription payment %s", payment.payment_id)
             return JsonResponse({"error": "Could not create a Razorpay test order. Verify the test keys and try again."}, status=502)
 
         return JsonResponse({
@@ -344,6 +414,7 @@ class CheckoutView(LoginRequiredMixin, View):
             "currency": payment.currency or "INR",
             "name": library.library_name,
             "description": purpose,
+            "prefill": prefill,
             "test_mode": True,
             "verify_url": reverse("subscriptions:payment_verify", kwargs={"payment_id": payment.payment_id}),
             "abort_url": reverse("subscriptions:payment_abort", kwargs={"payment_id": payment.payment_id}),

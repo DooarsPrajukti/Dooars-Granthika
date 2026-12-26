@@ -37,8 +37,8 @@
             {{ plan.duration_label }}
           </div>
         </div>
-        <span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">
-          {% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}
+        <span class="badge badge-{% if plan.is_active and not plan.is_draft %}active{% else %}neutral{% endif %}">
+          {% if plan.is_draft %}Draft (Not Live){% elif plan.is_active %}Published{% else %}Inactive (Not Live){% endif %}
         </span>
       </div>
 
@@ -112,7 +112,7 @@
           <td class="td-mono">{% if plan.max_books is None %}∞{% else %}{{ plan.max_books }}{% endif %}</td>
           <td class="td-mono">{{ plan.live_count }}</td>
           <td class="td-mono" style="color:var(--success);">₹{{ plan.live_mrr|floatformat:2 }}</td>
-          <td><span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">{% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}</span></td>
+          <td><span class="badge badge-{% if plan.is_active and not plan.is_draft %}active{% else %}neutral{% endif %}">{% if plan.is_draft %}Draft (Not Live){% elif plan.is_active %}Published{% else %}Inactive (Not Live){% endif %}</span></td>
           {% if request.user.is_superuser %}<td>
             <div class="td-actions">
               <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm">Edit</a>

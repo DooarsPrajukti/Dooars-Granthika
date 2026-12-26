@@ -193,3 +193,57 @@ class SuperAdminDashboardP0201Tests(TestCase):
         staff_member.save(update_fields=["can_access_portal"])
         blocked_resp = self.client.get(reverse("superuser:dashboard"))
         self.assertRedirects(blocked_resp, reverse("superuser:staff_login"), fetch_redirect_response=False)
+
+    def test_plan_create_shows_visible_errors_confirmation_toast_and_notification(self):
+        from django.test import override_settings
+        from subscriptions.models import Plan
+
+        self.client.force_login(self.su)
+
+        # Missing required confirmation/fields must show visible error banner + toast
+        bad_resp = self.client.post(
+            reverse("superuser:plan_create"),
+            data={
+                "plan_action": "publish",
+                "name": "Silver Plan",
+                "slug": "silver-plan",
+                "price": "199.00",
+                "billing_cycle": "monthly",
+                "duration_days": "30",
+            },
+            secure=True,
+        )
+        self.assertEqual(bad_resp.status_code, 200)
+        bad_html = bad_resp.content.decode("utf-8")
+        self.assertIn("Plan could not be created", bad_html)
+        self.assertIn("Please fix the following before saving or publishing", bad_html)
+
+        # Valid publish saves plan, redirects to plans_list with success alert + toast + bell notification
+        ok_resp = self.client.post(
+            reverse("superuser:plan_create"),
+            data={
+                "plan_action": "publish",
+                "name": "Silver Plan",
+                "slug": "silver-plan",
+                "price": "199.00",
+                "billing_cycle": "monthly",
+                "duration_days": "30",
+                "max_members": "100",
+                "max_books": "500",
+                "max_book_copies": "1000",
+                "confirm_publish": "on",
+                "confirm_entitlement_change": "on",
+            },
+            follow=True,
+            secure=True,
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        ok_html = ok_resp.content.decode("utf-8")
+        self.assertTrue(Plan.objects.filter(slug="silver-plan", is_active=True, is_draft=False).exists())
+        self.assertIn("created and published", ok_html)
+        self.assertIn('data-toast-message=', ok_html)
+
+        notif_resp = self.client.get(reverse("superuser:notifications_feed"), secure=True)
+        self.assertEqual(notif_resp.status_code, 200)
+        titles = [item["title"] for item in notif_resp.json()["items"]]
+        self.assertIn("Subscription plan created", titles)

@@ -73,7 +73,14 @@
   </div>
   {% if form.confirm_entitlement_change %}
   <label class="feature-confirm">{{ form.confirm_entitlement_change }}<span>{{ form.confirm_entitlement_change.label }}</span></label>
+  {% if form.confirm_entitlement_change.errors %}<div class="form-error" style="margin:-6px 0 10px 4px;">{{ form.confirm_entitlement_change.errors.0 }}</div>{% endif %}
   {% endif %}
-  {% if form.confirm_zero_price %}<label class="feature-confirm">{{ form.confirm_zero_price }}<span>{{ form.confirm_zero_price.label }}</span></label>{% endif %}
-  {% if form.confirm_publish %}<label class="feature-confirm">{{ form.confirm_publish }}<span>{{ form.confirm_publish.label }}</span></label>{% endif %}
+  {% if form.confirm_zero_price %}
+  <label class="feature-confirm">{{ form.confirm_zero_price }}<span>{{ form.confirm_zero_price.label }}</span></label>
+  {% if form.confirm_zero_price.errors %}<div class="form-error" style="margin:-6px 0 10px 4px;">{{ form.confirm_zero_price.errors.0 }}</div>{% endif %}
+  {% endif %}
+  {% if form.confirm_publish %}
+  <label class="feature-confirm">{{ form.confirm_publish }}<span>{{ form.confirm_publish.label }}</span></label>
+  {% if form.confirm_publish.errors %}<div class="form-error" style="margin:-6px 0 10px 4px;">{{ form.confirm_publish.errors.0 }}</div>{% endif %}
+  {% endif %}
 </section>

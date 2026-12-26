@@ -5,100 +5,425 @@
 {% block nav_finance %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}" />
+<link rel="stylesheet" href="{% static 'css/finance/finance_dashboard.css' %}?v=20261226g" />
 {% endblock %}
 
 {% block content %}
 <div class="fin-wrapper">
+
+  <div class="fin-breadcrumb">
+    <a href="{% url 'finance:overview' %}">Finance Overview</a>
+    <i class="fas fa-chevron-right"></i>
+    <a href="{% url 'finance:purchase_list' %}">Book Purchases</a>
+    <i class="fas fa-chevron-right"></i>
+    <span class="fin-breadcrumb__current">Vendors</span>
+  </div>
+
   <div class="fin-page-header">
     <div class="fin-page-header__left">
-      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">
+      <div class="fin-page-header__icon" style="background:linear-gradient(135deg,#0891B2,#0E7490);color:#fff;border-color:transparent;">
         <i class="fas fa-truck"></i>
       </div>
       <div>
         <div class="fin-page-title">Book Vendors &amp; Suppliers</div>
-        <div class="fin-page-sub">Manage publishers, distributors, and book suppliers</div>
+        <div class="fin-page-sub">Manage supplier contacts, addresses, GST billing info, and purchase links</div>
       </div>
     </div>
     <div class="fin-page-header__actions">
       <a href="{% url 'finance:purchase_list' %}" class="fin-btn fin-btn--ghost">
-        <i class="fas fa-shopping-bag"></i> Book Purchases
+        <i class="fas fa-shopping-bag"></i> Purchases Ledger
       </a>
       <a href="{% url 'finance:expense_list' %}" class="fin-btn fin-btn--ghost">
         <i class="fas fa-file-invoice"></i> Expenses
       </a>
+      <button type="button" id="openVendorModalBtn" class="fin-btn fin-btn--primary">
+        <i class="fas fa-plus"></i> Add Vendor
+      </button>
     </div>
   </div>
 
-  <div class="fin-panel" style="margin-bottom:20px;padding:18px;">
-    <h3 style="margin:0 0 12px;font-size:1rem;">Add / Update Vendor</h3>
-    <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;">
-      {% csrf_token %}
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vendor Name *</label>
-        <input type="text" name="name" required class="form-control" placeholder="e.g. Oxford Books" />
+  <!-- Summary KPI Row -->
+  <div class="fin-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:24px;">
+    <div class="fin-kpi-card fin-kpi-card--profit">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--profit"><i class="fas fa-store"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Active Roster</span>
       </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Contact Person</label>
-        <input type="text" name="contact_person" class="form-control" />
+      <div class="fin-kpi-label">Registered Vendors</div>
+      <div class="fin-kpi-value">{{ vendors|length }}</div>
+      <div class="fin-kpi-sub">Approved book suppliers</div>
+    </div>
+
+    <div class="fin-kpi-card fin-kpi-card--income">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--income"><i class="fas fa-boxes-stacked"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--up">Linked Bills</span>
       </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone</label>
-        <input type="text" name="phone" class="form-control" />
+      <div class="fin-kpi-label">Total Purchases</div>
+      <div class="fin-kpi-value">{{ total_purchases|default:0 }}</div>
+      <div class="fin-kpi-sub">Invoices linked to vendors</div>
+    </div>
+
+    <div class="fin-kpi-card fin-kpi-card--fines">
+      <div class="fin-kpi-header">
+        <div class="fin-kpi-icon fin-kpi-icon--fines"><i class="fas fa-file-invoice-dollar"></i></div>
+        <span class="fin-kpi-trend fin-kpi-trend--flat">Tax Ready</span>
       </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Email</label>
-        <input type="email" name="email" class="form-control" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">GSTIN</label>
-        <input type="text" name="gstin" class="form-control" />
-      </div>
-      <div>
-        <button type="submit" class="fin-btn fin-btn--primary" style="width:100%;">
-          <i class="fas fa-plus"></i> Save Vendor
-        </button>
-      </div>
-    </form>
+      <div class="fin-kpi-label">GST Verified</div>
+      <div class="fin-kpi-value">{{ gstin_count|default:0 }}</div>
+      <div class="fin-kpi-sub">Vendors with GSTIN</div>
+    </div>
   </div>
 
+  <!-- Vendors Directory Table -->
   <div class="fin-panel">
     <div class="fin-panel__head">
-      <div class="fin-panel__title"><i class="fas fa-list"></i> Vendors <span class="fin-count">{{ vendors|length }}</span></div>
+      <div class="fin-panel__title">
+        <i class="fas fa-address-book"></i> Registered Vendors
+        <span class="fin-count">{{ vendors|length }}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <input type="search"
+               id="vendorSearchInput"
+               class="fin-filter-input"
+               style="width:240px;height:36px;"
+               placeholder="Search vendor, phone, GSTIN..."
+               aria-label="Search vendors" />
+        <button type="button" id="openVendorModalToolbarBtn" class="fin-btn fin-btn--primary fin-btn--sm">
+          <i class="fas fa-plus"></i> Add Vendor
+        </button>
+      </div>
     </div>
+
     <div class="fin-table-wrap">
-      <table class="fin-table">
+      <table class="fin-table" id="vendorTable">
         <thead>
           <tr>
-            <th>Vendor</th>
-            <th>Contact</th>
-            <th>Phone / Email</th>
-            <th>GSTIN</th>
+            <th>Vendor Name</th>
+            <th>Phone &amp; Email</th>
+            <th>Address</th>
+            <th>GST Number</th>
             <th>Purchases</th>
-            <th>Action</th>
+            <th style="text-align:right;">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for v in vendors %}
-          <tr>
-            <td><strong>{{ v.name }}</strong></td>
-            <td>{{ v.contact_person|default:"—" }}</td>
-            <td>{{ v.phone|default:"—" }}{% if v.email %}<br><small>{{ v.email }}</small>{% endif %}</td>
-            <td>{{ v.gstin|default:"—" }}</td>
-            <td>{{ v.purchase_count }}</td>
+          <tr class="vendor-row">
             <td>
-              <form method="post" action="{% url 'finance:vendor_delete' v.pk %}" onsubmit="return confirm('Delete this vendor?');">
-                {% csrf_token %}
-                <button type="submit" class="fin-btn fin-btn--ghost" style="color:#dc2626;">Delete</button>
-              </form>
+              <div style="font-weight:700;color:var(--fin-ink);font-size:13.5px;">{{ v.name }}</div>
+              {% if v.notes %}
+                <div style="font-size:11.5px;color:var(--fin-muted);margin-top:2px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ v.notes }}">
+                  {{ v.notes }}
+                </div>
+              {% endif %}
+            </td>
+            <td>
+              <div style="font-size:13px;font-weight:600;color:var(--fin-ink-soft);">
+                <i class="fas fa-phone" style="color:#0891B2;font-size:11px;margin-right:5px;"></i>{{ v.phone|default:"—" }}
+              </div>
+              <div style="font-size:12px;color:var(--fin-muted);margin-top:2px;">
+                <i class="fas fa-envelope" style="color:#64748B;font-size:11px;margin-right:5px;"></i>{{ v.email|default:"—" }}
+              </div>
+            </td>
+            <td>
+              <div style="font-size:12.5px;color:var(--fin-ink-soft);max-width:240px;line-height:1.45;">
+                {{ v.address|default:v.contact_person|default:"—" }}
+              </div>
+            </td>
+            <td>
+              {% if v.gstin %}
+                <span class="fin-mono">{{ v.gstin }}</span>
+              {% else %}
+                <span style="color:var(--fin-faint);">—</span>
+              {% endif %}
+            </td>
+            <td>
+              <a href="{% url 'finance:purchase_list' %}?vendor={{ v.pk }}"
+                 class="fin-badge fin-badge--online"
+                 style="text-decoration:none;"
+                 title="View purchases from {{ v.name }}">
+                <i class="fas fa-shopping-bag"></i>
+                {{ v.purchase_count }} Purchase{{ v.purchase_count|pluralize }}
+              </a>
+            </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <div style="display:inline-flex;align-items:center;gap:6px;">
+                <button type="button"
+                        class="fin-action-btn edit-vendor-btn"
+                        title="Edit {{ v.name }}"
+                        data-id="{{ v.pk }}"
+                        data-name="{{ v.name|escape }}"
+                        data-phone="{{ v.phone|default:''|escape }}"
+                        data-email="{{ v.email|default:''|escape }}"
+                        data-gstin="{{ v.gstin|default:''|escape }}"
+                        data-address="{{ v.address|default:v.contact_person|default:''|escape }}"
+                        data-notes="{{ v.notes|default:''|escape }}">
+                  <i class="fas fa-pen"></i>
+                </button>
+                <form method="post"
+                      action="{% url 'finance:vendor_delete' v.pk %}"
+                      style="display:inline;"
+                      onsubmit="return confirm('Delete vendor {{ v.name|escapejs }}?');">
+                  {% csrf_token %}
+                  <button type="submit"
+                          class="fin-action-btn"
+                          title="Delete {{ v.name }}"
+                          style="color:#DC2626;border-color:#FECACA;">
+                    <i class="fas fa-trash"></i>
+                  </button>
+                </form>
+              </div>
             </td>
           </tr>
           {% empty %}
-          <tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No vendors added yet.</td></tr>
+          <tr>
+            <td colspan="6">
+              <div class="fin-empty">
+                <i class="fas fa-truck"></i>
+                <div class="fin-empty__title">No vendors added yet</div>
+                <div class="fin-empty__sub">Click "Add Vendor" to register your first book supplier or publisher.</div>
+                <button type="button" class="fin-btn fin-btn--primary fin-btn--sm empty-add-vendor-btn" style="margin-top:8px;">
+                  <i class="fas fa-plus"></i> Add Vendor
+                </button>
+              </div>
+            </td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </div>
+
 </div>
+
+<!-- Add / Edit Vendor Popup Modal -->
+<div class="fin-modal-backdrop{% if modal_open %} is-open{% endif %}"
+     id="vendorModal"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="vendorModalTitle">
+  <div class="fin-modal">
+    <div class="fin-modal__header">
+      <div class="fin-modal__title-wrap">
+        <div class="fin-modal__icon">
+          <i class="fas fa-truck"></i>
+        </div>
+        <div>
+          <h3 class="fin-modal__title" id="vendorModalTitle">
+            {% if form_data.vendor_id %}Edit Vendor{% else %}Add New Vendor{% endif %}
+          </h3>
+          <p class="fin-modal__sub">Fill supplier name, contact details, GSTIN, and address</p>
+        </div>
+      </div>
+      <button type="button" class="fin-modal__close" id="closeVendorModalBtn" aria-label="Close popup">&times;</button>
+    </div>
+
+    <form method="post" action="{% url 'finance:vendor_list' %}" id="vendorModalForm" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="vendor_id" id="vendorIdInput" value="{{ form_data.vendor_id|default:'' }}" />
+
+      <div class="fin-modal__body">
+        {% if form_errors %}
+        <div class="fin-alert-error">
+          <i class="fas fa-circle-exclamation" style="margin-top:2px;"></i>
+          <div>Please fill in all required vendor fields marked with <strong>*</strong> before saving.</div>
+        </div>
+        {% endif %}
+
+        <div class="fin-form-grid">
+          <div class="fin-form-group fin-col-span-full">
+            <label for="vendorNameInput" class="fin-form-label fin-form-label--required">Vendor Name</label>
+            <input type="text"
+                   id="vendorNameInput"
+                   name="name"
+                   required
+                   maxlength="200"
+                   class="fin-form-input{% if form_errors.name %} fin-form-input--error{% endif %}"
+                   placeholder="e.g. Oxford Book House / Pustak Mahal"
+                   value="{{ form_data.name|default:'' }}" />
+            {% if form_errors.name %}<span class="fin-field-error">{{ form_errors.name }}</span>{% endif %}
+          </div>
+
+          <div class="fin-form-group">
+            <label for="vendorPhoneInput" class="fin-form-label fin-form-label--required">Phone Number</label>
+            <input type="tel"
+                   id="vendorPhoneInput"
+                   name="phone"
+                   required
+                   maxlength="20"
+                   class="fin-form-input{% if form_errors.phone %} fin-form-input--error{% endif %}"
+                   placeholder="+91 98XXXXXXXX"
+                   value="{{ form_data.phone|default:'' }}" />
+            {% if form_errors.phone %}<span class="fin-field-error">{{ form_errors.phone }}</span>{% endif %}
+          </div>
+
+          <div class="fin-form-group">
+            <label for="vendorEmailInput" class="fin-form-label fin-form-label--required">Email Address</label>
+            <input type="email"
+                   id="vendorEmailInput"
+                   name="email"
+                   required
+                   class="fin-form-input{% if form_errors.email %} fin-form-input--error{% endif %}"
+                   placeholder="orders@vendor.com"
+                   value="{{ form_data.email|default:'' }}" />
+            {% if form_errors.email %}<span class="fin-field-error">{{ form_errors.email }}</span>{% endif %}
+          </div>
+
+          <div class="fin-form-group fin-col-span-full">
+            <label for="vendorGstinInput" class="fin-form-label fin-form-label--required">GST Number (GSTIN)</label>
+            <input type="text"
+                   id="vendorGstinInput"
+                   name="gstin"
+                   required
+                   maxlength="20"
+                   style="text-transform:uppercase;"
+                   class="fin-form-input{% if form_errors.gstin %} fin-form-input--error{% endif %}"
+                   placeholder="e.g. 19AABCU9603R1ZM"
+                   value="{{ form_data.gstin|default:'' }}" />
+            {% if form_errors.gstin %}<span class="fin-field-error">{{ form_errors.gstin }}</span>{% endif %}
+          </div>
+
+          <div class="fin-form-group fin-col-span-full">
+            <label for="vendorAddressInput" class="fin-form-label fin-form-label--required">Address</label>
+            <textarea id="vendorAddressInput"
+                      name="address"
+                      required
+                      rows="2"
+                      class="fin-form-input fin-form-textarea{% if form_errors.address %} fin-form-input--error{% endif %}"
+                      placeholder="Full billing / showroom address, city, PIN code">{{ form_data.address|default:'' }}</textarea>
+            {% if form_errors.address %}<span class="fin-field-error">{{ form_errors.address }}</span>{% endif %}
+          </div>
+
+          <div class="fin-form-group fin-col-span-full">
+            <label for="vendorNotesInput" class="fin-form-label">
+              Purchase Notes <span class="fin-form-optional">(optional)</span>
+            </label>
+            <input type="text"
+                   id="vendorNotesInput"
+                   name="notes"
+                   class="fin-form-input"
+                   placeholder="Discount terms, supply categories, credit cycle..."
+                   value="{{ form_data.notes|default:'' }}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="fin-modal__footer">
+        <button type="button" id="cancelVendorModalBtn" class="fin-btn fin-btn--ghost">
+          <i class="fas fa-xmark"></i> Cancel
+        </button>
+        <button type="submit" id="saveVendorSubmitBtn" class="fin-btn fin-btn--primary">
+          <i class="fas fa-save"></i> Save Vendor
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var modal = document.getElementById('vendorModal');
+  var modalTitle = document.getElementById('vendorModalTitle');
+  var idInput = document.getElementById('vendorIdInput');
+  var nameInput = document.getElementById('vendorNameInput');
+  var phoneInput = document.getElementById('vendorPhoneInput');
+  var emailInput = document.getElementById('vendorEmailInput');
+  var gstinInput = document.getElementById('vendorGstinInput');
+  var addressInput = document.getElementById('vendorAddressInput');
+  var notesInput = document.getElementById('vendorNotesInput');
+  var submitBtn = document.getElementById('saveVendorSubmitBtn');
+
+  function openModal(mode, data) {
+    if (mode === 'edit' && data) {
+      modalTitle.textContent = 'Edit Vendor';
+      submitBtn.innerHTML = '<i class="fas fa-save"></i> Update Vendor';
+      idInput.value = data.id || '';
+      nameInput.value = data.name || '';
+      phoneInput.value = data.phone || '';
+      emailInput.value = data.email || '';
+      gstinInput.value = data.gstin || '';
+      addressInput.value = data.address || '';
+      notesInput.value = data.notes || '';
+    } else {
+      modalTitle.textContent = 'Add New Vendor';
+      submitBtn.innerHTML = '<i class="fas fa-save"></i> Save Vendor';
+      idInput.value = '';
+      nameInput.value = '';
+      phoneInput.value = '';
+      emailInput.value = '';
+      gstinInput.value = '';
+      addressInput.value = '';
+      notesInput.value = '';
+    }
+    modal.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    setTimeout(function () { if (nameInput) nameInput.focus(); }, 50);
+  }
+
+  function closeModal() {
+    modal.classList.remove('is-open');
+    document.body.style.overflow = '';
+  }
+
+  var openBtns = [
+    document.getElementById('openVendorModalBtn'),
+    document.getElementById('openVendorModalToolbarBtn')
+  ].concat(Array.prototype.slice.call(document.querySelectorAll('.empty-add-vendor-btn')));
+
+  openBtns.forEach(function (btn) {
+    if (btn) {
+      btn.addEventListener('click', function () { openModal('add'); });
+    }
+  });
+
+  document.querySelectorAll('.edit-vendor-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      openModal('edit', {
+        id: btn.dataset.id,
+        name: btn.dataset.name,
+        phone: btn.dataset.phone,
+        email: btn.dataset.email,
+        gstin: btn.dataset.gstin,
+        address: btn.dataset.address,
+        notes: btn.dataset.notes
+      });
+    });
+  });
+
+  var closeBtn = document.getElementById('closeVendorModalBtn');
+  var cancelBtn = document.getElementById('cancelVendorModalBtn');
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+  if (modal) {
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeModal();
+    });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+      closeModal();
+    }
+  });
+
+  if (gstinInput) {
+    gstinInput.addEventListener('input', function () {
+      this.value = this.value.toUpperCase();
+    });
+  }
+
+  var searchInput = document.getElementById('vendorSearchInput');
+  if (searchInput) {
+    searchInput.addEventListener('input', function () {
+      var q = this.value.trim().toLowerCase();
+      document.querySelectorAll('#vendorTable tbody tr.vendor-row').forEach(function (row) {
+        var text = (row.textContent || '').toLowerCase();
+        row.style.display = (!q || text.indexOf(q) !== -1) ? '' : 'none';
+      });
+    });
+  }
+});
+</script>
 {% endblock %}

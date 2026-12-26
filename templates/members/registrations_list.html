@@ -195,9 +195,6 @@
       <a href="{% url 'members:member_applications' %}" class="dg-reg-btn dg-reg-btn--blue">
         <i class="fas fa-file-signature"></i> Registration Applications
       </a>
-      <a href="{% url 'portal:member_self_register_library' library.library_code %}" target="_blank" class="dg-reg-btn dg-reg-btn--primary">
-        <i class="fas fa-external-link-alt"></i> Public Self-Register Link
-      </a>
     </div>
   </div>
 
@@ -355,7 +352,7 @@
           <td colspan="5" class="dg-empty-cell">
             <div class="dg-empty-badge"><i class="fas fa-user-plus"></i></div>
             <div style="font-weight:700;color:#1E293B;font-size:0.95rem;">No self-registration applications found</div>
-            <div style="font-size:0.84rem;color:#64748B;margin-top:3px;">Share the Public Self-Register Link above so applicants can apply online.</div>
+            <div style="font-size:0.84rem;color:#64748B;margin-top:3px;">New member self-registration applications will appear here automatically.</div>
           </td>
         </tr>
         {% endfor %}

@@ -1037,3 +1037,53 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         )
         parsed = parse_member_import_rows(csv_file, lib_a.user, default_role="general")
         self.assertTrue(all(row["status"] == "duplicate" for row in parsed))
+
+    def test_admin_settings_subscription_and_plan_features_are_read_only(self):
+        from subscriptions.models import Plan, Subscription
+        from django.utils import timezone
+        from datetime import timedelta
+
+        admin_user = User.objects.create_user(username="sub_ro_admin", password=None)
+        lib = Library.objects.create(
+            user=admin_user, library_name="Sub ReadOnly Library", institute_name="Sub RO Inst",
+            institute_type="public_library", institute_email="subro@example.com",
+            address="Road", district="Alipurduar", state="WB", country="India",
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+        self.client.force_login(admin_user)
+        plan = Plan.objects.create(
+            name="Starter Free",
+            slug="free",
+            tier=Plan.TIER_FREE,
+            price=0,
+            is_free=True,
+            is_active=True,
+            is_draft=False,
+        )
+        sub = Subscription.objects.create(
+            library=lib,
+            plan=plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=timezone.localdate(),
+            expiry_date=timezone.localdate() + timedelta(days=36500),
+        )
+
+        resp = self.client.get(reverse("accounts:settings"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("Plan Features", html)
+        self.assertNotIn('name="sub_active"', html)
+        self.assertNotIn('data-form="subscription"', html)
+        self.assertIn(reverse("subscriptions:plans"), html)
+        self.assertIn(reverse("subscriptions:my_subscription"), html)
+
+        post_resp = self.client.post(
+            reverse("accounts:settings"),
+            {"form_type": "subscription"},
+            follow=True,
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        sub.refresh_from_db()
+        self.assertEqual(sub.status, Subscription.STATUS_ACTIVE)
+        self.assertIn("view-only here", post_resp.content.decode("utf-8"))
