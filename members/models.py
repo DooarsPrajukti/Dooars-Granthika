@@ -21,6 +21,8 @@ Photo Storage Note:
 
 import os
 import secrets
+import base64
+import hashlib
 from datetime import timedelta
 from decimal import Decimal
 from django.db import models
@@ -37,6 +39,27 @@ _phone_validator = RegexValidator(
     regex=r"^\d{10}$",
     message="Phone number must be exactly 10 digits.",
 )
+
+
+def encrypt_application_identity_document(raw_bytes: bytes) -> bytes:
+    """Encrypt applicant identity data before it is persisted in the database."""
+    from django.conf import settings
+    from cryptography.fernet import Fernet
+    configured = getattr(settings, "FERNET_KEY", None)
+    key = configured.encode("ascii") if configured else base64.urlsafe_b64encode(
+        hashlib.sha256((settings.SECRET_KEY + ":member-application-id-v1").encode("utf-8")).digest()
+    )
+    return Fernet(key).encrypt(bytes(raw_bytes))
+
+
+def decrypt_application_identity_document(ciphertext: bytes) -> bytes:
+    from django.conf import settings
+    from cryptography.fernet import Fernet
+    configured = getattr(settings, "FERNET_KEY", None)
+    key = configured.encode("ascii") if configured else base64.urlsafe_b64encode(
+        hashlib.sha256((settings.SECRET_KEY + ":member-application-id-v1").encode("utf-8")).digest()
+    )
+    return Fernet(key).decrypt(bytes(ciphertext))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -211,6 +234,7 @@ class Member(models.Model):
         ("blocked", "Blocked"),
         ("passout", "Pass Out"),
         ("retired", "Retired"),
+        ("membership_closed", "Membership Closed"),
     ]
 
     INACTIVE_REASON_TRANSFERRED = "transferred"
@@ -296,6 +320,35 @@ class Member(models.Model):
         blank=True,
         default="image/jpeg",
         help_text="MIME type of the stored photo (e.g. image/jpeg, image/png).",
+    )
+    GOVT_ID_TYPE_CHOICES = [
+        ("aadhaar", "Aadhaar Card"),
+        ("voter", "Voter ID Card"),
+        ("passport", "Passport"),
+        ("driving", "Driving Licence"),
+        ("other", "Other Government-Issued Photo ID"),
+    ]
+    govt_id_type = models.CharField(
+        max_length=20,
+        choices=GOVT_ID_TYPE_CHOICES,
+        blank=True,
+        default="",
+        help_text="Government-issued ID card type (for General Members).",
+    )
+    govt_id_document = models.BinaryField(
+        null=True,
+        blank=True,
+        help_text="Encrypted government-issued photo ID card (JPG/PNG/WebP/PDF) for General Members.",
+    )
+    govt_id_document_mime = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+    )
+    govt_id_document_name = models.CharField(
+        max_length=180,
+        blank=True,
+        default="",
     )
 
     # ── Academic information ──────────────────────────────────────────────────
@@ -820,11 +873,13 @@ class MemberRegistrationRequest(models.Model):
 
     STATUS_PENDING_PAYMENT = "pending_payment"
     STATUS_PENDING_APPROVAL = "pending_approval"
+    STATUS_WAITING_LIST = "waiting_list"
     STATUS_APPROVED = "approved"
     STATUS_REJECTED = "rejected"
     STATUS_CHOICES = [
         (STATUS_PENDING_PAYMENT, "Pending Payment"),
         (STATUS_PENDING_APPROVAL, "Pending Admin Approval"),
+        (STATUS_WAITING_LIST, "Waiting List"),
         (STATUS_APPROVED, "Approved"),
         (STATUS_REJECTED, "Rejected"),
     ]
@@ -904,6 +959,15 @@ class MemberRegistrationRequest(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(blank=True)
 
+    # Independent delivery tracking for approval emails.
+    credentials_email_sent = models.BooleanField(default=False)
+    credentials_email_sent_at = models.DateTimeField(null=True, blank=True)
+    credentials_email_error = models.TextField(blank=True, default="")
+
+    membership_card_email_sent = models.BooleanField(default=False)
+    membership_card_email_sent_at = models.DateTimeField(null=True, blank=True)
+    membership_card_email_error = models.TextField(blank=True, default="")
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -931,3 +995,276 @@ class MemberRegistrationRequest(models.Model):
 
     def __str__(self):
         return f"{self.request_code} — {self.full_name} ({self.library.library_name})"
+
+# ==========================================================
+# Student, Teacher and General Member Applications
+# ==========================================================
+
+class MemberApplication(models.Model):
+    """Tenant-scoped application awaiting librarian review; no account exists yet."""
+
+    CATEGORY_CHOICES = [("student", "Student"), ("teacher", "Teacher"), ("general", "General Member")]
+    ID_TYPE_CHOICES = [
+        ("aadhaar", "Aadhaar Card"),
+        ("voter", "Voter ID Card"),
+        ("passport", "Passport"),
+        ("driving", "Driving Licence"),
+        ("other", "Other Government-Issued Photo ID"),
+    ]
+    STATUS_SUBMITTED = "submitted"
+    STATUS_ID_VERIFICATION = "id_verification"
+    STATUS_DOCUMENT_VERIFICATION = "document_verification"
+    STATUS_UNDER_REVIEW = "under_review"
+    STATUS_WAITING_LIST = "waiting_list"
+    STATUS_INFORMATION_REQUIRED = "information_required"
+    STATUS_RESPONSE_RECEIVED = "response_received"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_ACCOUNT_ACTIVATED = "account_activated"
+    STATUS_CHOICES = [
+        (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_ID_VERIFICATION, "ID Verification"),
+        (STATUS_DOCUMENT_VERIFICATION, "Document Verification"),
+        (STATUS_UNDER_REVIEW, "Under Review"),
+        (STATUS_WAITING_LIST, "Waiting List"),
+        (STATUS_INFORMATION_REQUIRED, "Information Required"),
+        (STATUS_RESPONSE_RECEIVED, "Information Received"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_ACCOUNT_ACTIVATED, "Account Activated"),
+    ]
+
+    library = models.ForeignKey("accounts.Library", on_delete=models.CASCADE, related_name="member_applications")
+    application_number = models.CharField(max_length=24, unique=True, db_index=True, blank=True)
+    category = models.CharField(max_length=12, choices=CATEGORY_CHOICES, db_index=True)
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100, blank=True)
+    date_of_birth = models.DateField()
+    phone = models.CharField(max_length=10, validators=[_phone_validator], db_index=True)
+    email = models.EmailField()
+    photo = models.BinaryField()
+    photo_mime_type = models.CharField(max_length=50, default="image/jpeg")
+    id_type = models.CharField(max_length=16, choices=ID_TYPE_CHOICES)
+    identity_document = models.BinaryField(null=True, blank=True)
+    identity_document_mime_type = models.CharField(max_length=50)
+    identity_document_name = models.CharField(max_length=180)
+    identity_document_delete_after = models.DateTimeField(null=True, blank=True, db_index=True)
+    identity_consent = models.BooleanField(default=False)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True, blank=True, related_name="member_applications")
+    class_course = models.ForeignKey(Course, on_delete=models.PROTECT, null=True, blank=True, related_name="member_applications")
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default=STATUS_SUBMITTED, db_index=True)
+    applicant_remarks = models.TextField(blank=True)
+    internal_remarks = models.TextField(blank=True)
+    information_request = models.TextField(blank=True)
+    rejection_reason = models.TextField(blank=True)
+    member = models.OneToOneField(Member, on_delete=models.SET_NULL, null=True, blank=True, related_name="application_record")
+    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_member_applications")
+    approved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="approved_member_applications")
+    submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-submitted_at"]
+        indexes = [models.Index(fields=["library", "status", "submitted_at"], name="mapp_lib_status_sub_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["library", "email"], condition=~models.Q(status="rejected"), name="mapp_active_email_tenant_uniq"),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        self.phone = "".join(ch for ch in (self.phone or "") if ch.isdigit())
+        if not self.application_number:
+            import secrets
+            from django.utils import timezone
+            self.application_number = f"DG-{timezone.localdate().year}-{secrets.token_hex(3).upper()}"
+        if self.identity_document_delete_after is None:
+            from datetime import timedelta
+            self.identity_document_delete_after = timezone.now() + timedelta(days=180)
+        super().save(*args, **kwargs)
+
+    @property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}".strip()
+
+    def __str__(self):
+        return f"{self.application_number} - {self.full_name}"
+
+
+class MemberApplicationStatusHistory(models.Model):
+    application = models.ForeignKey(MemberApplication, on_delete=models.PROTECT, related_name="status_history")
+    previous_status = models.CharField(max_length=24, choices=MemberApplication.STATUS_CHOICES, blank=True)
+    new_status = models.CharField(max_length=24, choices=MemberApplication.STATUS_CHOICES)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="member_application_status_changes")
+    applicant_remarks = models.TextField(blank=True)
+    internal_remarks = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+
+class MemberApplicationResponse(models.Model):
+    """Applicant replies and requested supporting files, stored with the application."""
+
+    application = models.ForeignKey(
+        MemberApplication,
+        on_delete=models.CASCADE,
+        related_name="responses",
+    )
+    message = models.TextField(blank=True)
+    attachment = models.BinaryField(null=True, blank=True)
+    attachment_name = models.CharField(max_length=180, blank=True)
+    attachment_mime_type = models.CharField(max_length=50, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["submitted_at", "pk"]
+
+    def __str__(self):
+        return f"Response for {self.application.application_number} at {self.submitted_at}"
+
+
+class MemberApplicationDocumentAccessLog(models.Model):
+    application = models.ForeignKey(MemberApplication, on_delete=models.PROTECT, related_name="document_access_logs")
+    accessed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="member_application_document_accesses")
+    document_kind = models.CharField(max_length=20, choices=[("identity", "Identity Document"), ("photo", "Profile Photo"), ("response", "Applicant Response Attachment")])
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    accessed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-accessed_at"]
+
+
+# ==========================================================
+# General Member Membership Renewal Requests
+# ==========================================================
+
+class MemberRenewalRequest(models.Model):
+    """
+    Renewal application for an existing General Member.
+    Approval renews the existing Member record; it never creates a new Member.
+    """
+
+    STATUS_PENDING_PAYMENT = "pending_payment"
+    STATUS_PENDING_APPROVAL = "pending_approval"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING_PAYMENT, "Pending Payment"),
+        (STATUS_PENDING_APPROVAL, "Pending Admin Approval"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    PAY_NOT_REQUIRED = "not_required"
+    PAY_PENDING = "pending"
+    PAY_SUBMITTED = "submitted"
+    PAY_PAID = "paid"
+    PAY_FAILED = "failed"
+
+    PAYMENT_STATUS_CHOICES = [
+        (PAY_NOT_REQUIRED, "No Fee Required"),
+        (PAY_PENDING, "Awaiting Payment"),
+        (PAY_SUBMITTED, "Payment Submitted (Verify Ref)"),
+        (PAY_PAID, "Paid"),
+        (PAY_FAILED, "Failed"),
+    ]
+
+    library = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.CASCADE,
+        related_name="membership_renewal_requests",
+    )
+    member = models.ForeignKey(
+        Member,
+        on_delete=models.PROTECT,
+        related_name="renewal_requests",
+    )
+
+    request_code = models.CharField(
+        max_length=24, unique=True, db_index=True, blank=True,
+    )
+    access_token = models.CharField(
+        max_length=64, unique=True, db_index=True, blank=True,
+    )
+
+    fee_amount = models.DecimalField(
+        max_digits=8, decimal_places=2, default=Decimal("0.00"),
+    )
+    monthly_fee_rate = models.DecimalField(
+        max_digits=8, decimal_places=2, default=Decimal("0.00"),
+    )
+    billing_months = models.PositiveSmallIntegerField(default=1)
+    validity_days = models.PositiveIntegerField(default=365)
+
+    payment_status = models.CharField(
+        max_length=20,
+        choices=PAYMENT_STATUS_CHOICES,
+        default=PAY_PENDING,
+        db_index=True,
+    )
+    payment_method = models.CharField(max_length=20, blank=True)
+    gateway_order_id = models.CharField(max_length=120, blank=True, db_index=True)
+    gateway_payment_id = models.CharField(max_length=120, blank=True)
+    payment_reference = models.CharField(max_length=120, blank=True)
+    receipt_number = models.CharField(max_length=40, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=25,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING_PAYMENT,
+        db_index=True,
+    )
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reviewed_membership_renewals",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+
+    membership_card_email_sent = models.BooleanField(default=False)
+    membership_card_email_sent_at = models.DateTimeField(null=True, blank=True)
+    membership_card_email_error = models.TextField(blank=True, default="")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Membership Renewal Request"
+        verbose_name_plural = "Membership Renewal Requests"
+        indexes = [
+            models.Index(fields=["library", "status"]),
+            models.Index(fields=["member", "status"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.request_code:
+            while True:
+                code = f"REN-{secrets.token_hex(4).upper()}"
+                if not MemberRenewalRequest.objects.filter(request_code=code).exists():
+                    self.request_code = code
+                    break
+
+        if not self.access_token:
+            self.access_token = secrets.token_urlsafe(24)
+
+        super().save(*args, **kwargs)
+
+    @property
+    def full_name(self):
+        return self.member.full_name
+
+    def __str__(self):
+        return (
+            f"{self.request_code} — {self.member.full_name} "
+            f"({self.library.library_name})"
+        )
+

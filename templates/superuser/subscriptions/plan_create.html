@@ -1,20 +1,23 @@
-{% extends "superuser/superuser_dashboard_base.html" %}
+﻿{% extends "superuser/superuser_dashboard_base.html" %}
+{% load static %}
 {% block title %}Create Plan{% endblock %}
 {% block breadcrumb %}Create Plan{% endblock %}
 {% block nav_plan_create %}active{% endblock %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% get_static_prefix %}css/superuser/plan_builder.css?v=20261225a">{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Create New Plan</h1>
-    <p class="page-subtitle">Define a new subscription tier for libraries.</p>
+    <h1 class="page-title">Create Subscription Plan</h1>
+    <p class="page-subtitle">Set the price, usage limits, and feature access for this subscription plan.</p>
   </div>
   <div class="page-actions">
-    <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">← Back to Plans</a>
+    <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">Back to Plans</a>
   </div>
 </div>
 
-<div style="display:grid; grid-template-columns: 1fr 360px; gap: 20px;">
+<div class="plan-editor-layout">
   <form method="post" data-confirm>
     {% csrf_token %}
     <div class="card">
@@ -34,7 +37,7 @@
             <label class="form-label">Slug <span class="required">*</span></label>
             {{ form.slug }}
             {% if form.slug.errors %}<div class="form-error">{{ form.slug.errors.0 }}</div>{% endif %}
-            <div class="form-hint">URL-safe identifier (e.g. <code>pro</code>, <code>gold</code>).</div>
+            <div class="form-hint">Custom URL-safe identifier. You can edit it before saving.</div>
           </div>
         </div>
 
@@ -43,12 +46,13 @@
           {{ form.description }}
         </div>
 
+        <h2 class="plan-section-title">Pricing &amp; Billing</h2>
         <div class="form-row-3">
           <div class="form-group">
             <label class="form-label">Price (₹) <span class="required">*</span></label>
             <div class="input-group">
               <span class="input-prefix">₹</span>
-              {{ form.price }}
+            {{ form.price }}
             </div>
             {% if form.price.errors %}<div class="form-error">{{ form.price.errors.0 }}</div>{% endif %}
           </div>
@@ -60,10 +64,12 @@
             <label class="form-label">Duration (days) <span class="required">*</span></label>
             {{ form.duration_days }}
             {% if form.duration_days.errors %}<div class="form-error">{{ form.duration_days.errors.0 }}</div>{% endif %}
-            <div class="form-hint">30 = monthly · 365 = yearly.</div>
+            <div class="form-hint">Billing cycle controls renewals. Duration sets access length in days.</div>
           </div>
         </div>
 
+        <h2 class="plan-section-title">Usage Limits</h2>
+        <div class="plan-limit-note">Blank limits are treated as Unlimited by the existing subscription rules. Review and confirm this before publishing.</div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Max Members</label>
@@ -83,66 +89,17 @@
             {{ form.max_book_copies }}
             <div class="form-hint">Leave blank for unlimited.</div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Max Staff</label>
-            {{ form.max_staff }}
-            <div class="form-hint">Leave blank for unlimited.</div>
-          </div>
         </div>
 
-        <div class="form-group" style="margin-top:8px;">
-          <label class="form-label">Portal &amp; Section Access (Superuser Control)</label>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px; padding:12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_student_portal }}
-              <span><strong>Student Portal</strong><br><small style="color:var(--text-muted);">Institution only: login credentials, loans &amp; classrooms</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_teacher_portal }}
-              <span><strong>Teacher Portal &amp; Classrooms</strong><br><small style="color:var(--text-muted);">Institution only: classrooms &amp; study materials</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_member_portal }}
-              <span><strong>Member Portal (Rural/Urban)</strong><br><small style="color:var(--text-muted);">Stock, rent status, catalog &amp; time periods</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_advance_booking }}
-              <span><strong>Book Pre-Booking &amp; Alerts</strong><br><small style="color:var(--text-muted);">In-app + email alert when book is returned</small></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Other Plan Features</label>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px; padding:10px 12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:12px; font-size:12.5px;">
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_reports }} Reports &amp; Analytics</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_export }} Data Export</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_email_reminders }} Email Reminders</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_sms }} SMS Alerts</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_api_access }} API Access</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_custom_branding }} Custom Branding</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.priority_support }} Priority Support</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.is_popular }} Mark Most Popular</label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Status</label>
-          <div style="display:flex; align-items:center; gap:10px; padding: 10px 0;">
-            {{ form.is_active }}
-            <label for="{{ form.is_active.id_for_label }}" style="cursor:pointer; font-size:13.5px; color:var(--text-secondary);">
-              Active — visible and available for new subscriptions
-            </label>
-          </div>
-        </div>
+        {% include "superuser/subscriptions/_feature_builder.html" %}
 
       </div>
-      <div class="card-footer" style="display:flex; justify-content:flex-end; gap:10px;">
-        <a href="{% url 'superuser:plans_list' %}" class="btn btn-ghost">Cancel</a>
-        <button type="submit" class="btn btn-primary">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-          Create Plan
-        </button>
+      <div class="card-footer plan-actions">
+        {% if plan %}<a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-ghost">Cancel</a>{% else %}<a href="{% url 'superuser:plans_list' %}" class="btn btn-ghost">Cancel</a>{% endif %}
+        <button type="button" class="btn btn-ghost" id="preview-plan">Preview</button>
+        <button type="submit" name="plan_action" value="draft" class="btn btn-secondary">Save as Draft</button>
+        {% if plan %}<button type="submit" name="plan_action" value="save" class="btn btn-secondary">Save Changes</button>{% endif %}
+        <button type="submit" name="plan_action" value="publish" class="btn btn-primary">Activate / Publish</button>
       </div>
     </div>
   </form>
@@ -155,23 +112,22 @@
       </div>
       <div class="card-body">
         <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:20px; background:var(--bg-raised);">
-          <div style="font-family:'Syne',sans-serif; font-size:18px; font-weight:700; color:var(--text-primary);" id="preview-name">Plan Name</div>
+          <div style="font-family:'Syne',sans-serif; font-size:18px; font-weight:700; color:var(--text-primary);" id="preview-name">Not set</div>
           <div style="font-family:'JetBrains Mono',monospace; font-size:24px; font-weight:700; color:var(--accent); margin-top:4px; margin-bottom:4px;">
-            ₹<span id="preview-price">0</span>
+            ₹<span id="preview-price">Not set</span>
           </div>
           <div style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
             <span id="preview-billing">monthly</span> · <span id="preview-duration">30</span> days
           </div>
           <div style="font-size:13px; color:var(--text-secondary); margin-bottom:14px;" id="preview-desc">Plan description appears here.</div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12.5px; color:var(--text-secondary);">
-            <span>👥 Members: <b id="prev-members">∞</b></span>
-            <span>📚 Books: <b id="prev-books">∞</b></span>
-            <span>📋 Copies: <b id="prev-copies">∞</b></span>
-            <span>🧑‍💼 Staff: <b id="prev-staff">∞</b></span>
+            <span>Members: <b id="prev-members">Unlimited</b></span>
+            <span>Books: <b id="prev-books">Unlimited</b></span>
+            <span>Book copies: <b id="prev-copies">Unlimited</b></span>
           </div>
         </div>
         <div class="alert alert-info" style="margin-top:16px; margin-bottom:0;">
-          <span class="alert-icon">ℹ</span>
+          <span class="alert-icon">i</span>
           <div class="alert-text" style="font-size:12.5px;">Preview updates as you type.</div>
         </div>
       </div>
@@ -181,29 +137,31 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% get_static_prefix %}js/superuser/plan_builder.js?v=20261225b"></script>
 <script>
 const $el = id => document.getElementById(id);
 const field = name => document.querySelector(`[name="${name}"]`);
-const orInf = v => (v && v !== '0') ? v : '∞';
+const orInf = v => v !== '' ? v : 'Unlimited';
 
 function updatePreview() {
-  $el('preview-name').textContent     = field('name').value || 'Plan Name';
-  $el('preview-price').textContent    = field('price').value || '0';
+  $el('preview-name').textContent     = field('name').value || 'Not set';
+  $el('preview-price').textContent    = field('price').value || 'Not set';
   $el('preview-desc').textContent     = field('description').value || 'Plan description appears here.';
-  $el('preview-billing').textContent  = field('billing_cycle').value || 'monthly';
-  $el('preview-duration').textContent = field('duration_days').value || '30';
+  $el('preview-billing').textContent  = field('billing_cycle').value || 'Not set';
+  const freePlan = Boolean(field('is_free') && field('is_free').checked);
+  $el('preview-duration').textContent = freePlan ? 'No expiry' : (field('duration_days').value ? `${field('duration_days').value} days` : 'Not set');
   $el('prev-members').textContent     = orInf(field('max_members').value);
   $el('prev-books').textContent       = orInf(field('max_books').value);
   $el('prev-copies').textContent      = orInf(field('max_book_copies').value);
-  $el('prev-staff').textContent       = orInf(field('max_staff').value);
 }
 
-['name','price','description','billing_cycle','duration_days',
- 'max_members','max_books','max_book_copies','max_staff'].forEach(name => {
+['name','price','description','billing_cycle','duration_days','is_free',
+ 'max_members','max_books','max_book_copies'].forEach(name => {
   const el = field(name);
   if (el) el.addEventListener('input', updatePreview);
 });
 
 updatePreview();
+
 </script>
 {% endblock %}

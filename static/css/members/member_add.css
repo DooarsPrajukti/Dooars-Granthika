@@ -1,49 +1,460 @@
 /* ═══════════════════════════════════════════════════════════════════
-   ADD MEMBER PAGE — page-specific styles
+   ADD MEMBER PAGE — Modern 2-Column SaaS Layout
    ═══════════════════════════════════════════════════════════════════ */
 
 @import url("members.css");
 
-/* ── All select-or-create styles now live in members.css (sections 11-14).
-      This file keeps the form centred and adds submit-button loading state. ── */
-
-/* ── Constrain form width a bit more on wide screens ── */
-.form-container {
-  max-width: 860px;
+.mf-page {
+  max-width: 1240px;
+  margin: 0 auto;
 }
 
-/* ── Submit button — loading state toggled by JS ── */
+.mf-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #64748B;
+  margin-bottom: 14px;
+}
+
+.mf-breadcrumb a {
+  color: #64748B;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.mf-breadcrumb a:hover {
+  color: #009EAE;
+}
+
+.mf-breadcrumb__sep {
+  color: #94A3B8;
+}
+
+.mf-page-header {
+  margin-bottom: 20px;
+}
+
+.mf-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  border: 1px solid #FECACA;
+  background: #FEF2F2;
+  color: #B91C1C;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 22px;
+  align-items: start;
+}
+
+.mf-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.mf-card {
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.mf-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #EEF2F7;
+}
+
+.mf-card__icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #E4F4FC;
+  color: #009EAE;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.mf-card__head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #263445;
+}
+
+.mf-card__head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+.mf-req-note {
+  margin-left: auto;
+  font-size: 12px;
+  color: #64748B;
+  white-space: nowrap;
+}
+
+.mf-req-note .req {
+  color: #DC2626;
+  font-weight: 700;
+}
+
+.mf-card__body {
+  padding: 20px;
+}
+
+.mf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.mf-grid .full-width {
+  grid-column: 1 / -1;
+}
+
+.mf-soc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mf-divider {
+  border: 0;
+  border-top: 1px solid #EEF2F7;
+  margin: 20px 0;
+}
+
+/* ── Role Selector Cards ─────────────────────────────────────────── */
+.role-selector {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.role-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1.5px solid #E5E9EF;
+  border-radius: 12px;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.role-option input[type="radio"] {
+  display: none;
+}
+
+.role-option__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  color: #64748B;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.role-option__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.role-option__text span {
+  font-weight: 700;
+  font-size: 14px;
+  color: #263445;
+}
+
+.role-option__text small {
+  font-size: 12px;
+  color: #64748B;
+  margin-top: 2px;
+}
+
+.role-option__check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #CBD5E1;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.role-option:hover,
+.role-option.selected {
+  border-color: #009EAE;
+  background: #F4FAFC;
+  box-shadow: 0 2px 8px rgba(0, 158, 174, 0.08);
+}
+
+.role-option:hover .role-option__icon,
+.role-option.selected .role-option__icon {
+  background: #009EAE;
+  color: #FFFFFF;
+}
+
+.role-option.selected .role-option__check {
+  border-color: #009EAE;
+  background: #009EAE;
+  color: #FFFFFF;
+}
+
+/* ── Government ID File Drop Card ── */
+.sr-only-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.mf-doc-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  border: 1.5px dashed #CBD5E1;
+  border-radius: 10px;
+  background: #F8FAFC;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.mf-doc-drop:hover,
+.mf-doc-drop.has-file {
+  border-color: #009EAE;
+  background: #E4F4FC;
+}
+
+.mf-doc-drop__icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  color: #009EAE;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.mf-doc-drop__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mf-doc-drop__body strong {
+  font-size: 13px;
+  color: #263445;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-doc-drop__body small {
+  font-size: 12px;
+  color: #64748B;
+}
+
+/* ── Right Sidebar Studio Card ── */
+.mf-studio-card {
+  position: sticky;
+  top: 86px;
+}
+
+.mf-photo-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.mf-photo-drop {
+  width: 100%;
+  cursor: pointer;
+  border: 1.5px dashed #CBD5E1;
+  border-radius: 12px;
+  padding: 20px 14px;
+  background: #F8FAFC;
+  text-align: center;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.mf-photo-drop:hover,
+.mf-photo-drop.drag-over {
+  border-color: #009EAE;
+  background: #E4F4FC;
+}
+
+.photo-upload-text span,
+.photo-upload-text small,
+.photo-upload-icon {
+  pointer-events: none;
+}
+
+.mf-photo-preview {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid #E5E9EF;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.mf-live-card {
+  margin-top: 16px;
+  padding: 14px 15px;
+  border-radius: 12px;
+  border: 1px solid #E5E9EF;
+  background: #F8FAFC;
+}
+
+.mf-live-card__eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #009EAE;
+  margin-bottom: 6px;
+}
+
+.mf-live-card__name {
+  font-size: 16px;
+  font-weight: 800;
+  color: #263445;
+  word-break: break-word;
+}
+
+.mf-live-card__role {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #E4F4FC;
+  color: #009EAE;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mf-live-card__rows {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #E5E9EF;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.mf-live-card__rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mf-live-card__rows span {
+  color: #64748B;
+}
+
+.mf-live-card__rows strong {
+  color: #263445;
+  text-align: right;
+  word-break: break-all;
+}
+
+/* ── Form Actions Bar ── */
+.mf-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 20px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  border-radius: 14px;
+}
+
 #submitBtn[disabled] {
   opacity: 0.7;
   cursor: not-allowed;
 }
 
-/* ── Error message below fields ── */
 .error-message {
-  color: #ef4444;
-  font-size: 0.8125rem;
-  margin-top: 0.25rem;
+  display: block;
+  color: #DC2626;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 5px;
 }
 
+@media (max-width: 980px) {
+  .mf-layout {
+    grid-template-columns: 1fr;
+  }
 
-/* ── Role selector cards ─────────────────────────────────────────── */
-.role-selector{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem}
-.role-option{flex:1;min-width:150px;display:flex;flex-direction:column;align-items:center;
-  gap:.4rem;padding:1.25rem 1rem;border:2px solid #e5e7eb;border-radius:12px;cursor:pointer;
-  transition:border-color .2s,background .2s;background:#fff;text-align:center}
-.role-option input[type="radio"]{display:none}
-.role-option i{font-size:1.75rem;color:#6b7280}
-.role-option span{font-weight:600;color:#374151;font-size:.95rem}
-.role-option small{color:#9ca3af;font-size:.8rem}
-.role-option.selected,.role-option:hover{border-color:#3b82f6;background:#eff6ff}
-.role-option.selected i,.role-option:hover i{color:#3b82f6}
-.role-option[data-role="teacher"].selected,.role-option[data-role="teacher"]:hover{border-color:#8b5cf6;background:#f5f3ff}
-.role-option[data-role="teacher"].selected i,.role-option[data-role="teacher"]:hover i{color:#8b5cf6}
-.role-option[data-role="general"].selected,.role-option[data-role="general"]:hover{border-color:#6b7280;background:#f9fafb}
-.role-option[data-role="general"].selected i,.role-option[data-role="general"]:hover i{color:#6b7280}
+  .mf-studio-card {
+    position: static;
+  }
+}
 
-/* ── Drop zone: the entire zone is the click target ── */
-.photo-upload-zone { cursor: pointer; }
-.photo-upload-text span { pointer-events: none; }
-.photo-upload-text small { pointer-events: none; }
-.photo-upload-icon { pointer-events: none; }
+@media (max-width: 680px) {
+  .mf-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mf-card__head {
+    flex-wrap: wrap;
+  }
+
+  .mf-req-note {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .mf-actions {
+    flex-direction: column-reverse;
+  }
+
+  .mf-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

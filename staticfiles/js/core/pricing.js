@@ -4,7 +4,6 @@ document.addEventListener('DOMContentLoaded', function () {
   initStaggeredIndexes();
   initPriceCounter();
   initFAQ();
-  initCardTilt();
   initRippleButtons();
   addSparkleToBadge();
 });
@@ -98,29 +97,6 @@ function initFAQ() {
   });
 }
 
-/* ── 4. 3D tilt on non-featured cards only ───────────────────────────────── */
-function initCardTilt() {
-  // Skip featured card — its CSS hover already does a vertical lift
-  document.querySelectorAll('.pricing-card:not(.featured)').forEach(card => {
-    card.addEventListener('mousemove', function (e) {
-      if (window.innerWidth <= 768) return;
-
-      const rect    = this.getBoundingClientRect();
-      const x       = e.clientX - rect.left;
-      const y       = e.clientY - rect.top;
-      const rotateX = ((y - rect.height / 2) / 20).toFixed(2);
-      const rotateY = ((rect.width  / 2 - x) / 20).toFixed(2);
-
-      this.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateY(-10px)`;
-    });
-
-    card.addEventListener('mouseleave', function () {
-      this.style.transform = '';
-    });
-  });
-}
-
-/* ── 5. Ripple effect on CTA buttons ─────────────────────────────────────── */
 function initRippleButtons() {
   document.querySelectorAll('.pricing-btn').forEach(btn => {
     btn.style.position = 'relative';

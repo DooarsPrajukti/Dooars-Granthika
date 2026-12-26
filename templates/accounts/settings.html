@@ -35,31 +35,35 @@
 
   <!-- Tab Nav -->
   <nav class="settings-nav" id="settings-nav">
-    <button class="settings-tab active" data-tab="profile">
+    <button type="button" class="settings-tab active" data-tab="profile">
       <span class="tab-icon"><i class="fas fa-user"></i></span>
       <span class="tab-label">Profile</span>
     </button>
-    <button class="settings-tab" data-tab="security">
+    <button type="button" class="settings-tab" data-tab="security">
       <span class="tab-icon"><i class="fas fa-lock"></i></span>
       <span class="tab-label">Security</span>
     </button>
-    <button class="settings-tab" data-tab="system">
+    <button type="button" class="settings-tab" data-tab="system">
       <span class="tab-icon"><i class="fas fa-landmark"></i></span>
       <span class="tab-label">System</span>
     </button>
-    <button class="settings-tab" data-tab="notifications">
+    <button type="button" class="settings-tab" data-tab="notifications">
       <span class="tab-icon"><i class="fas fa-bell"></i></span>
       <span class="tab-label">Notifications</span>
     </button>
-    <button class="settings-tab" data-tab="fine">
+    <button type="button" class="settings-tab" data-tab="fine">
       <span class="tab-icon"><i class="fas fa-coins"></i></span>
       <span class="tab-label">Fine &amp; Loans</span>
     </button>
-    <button class="settings-tab" data-tab="members">
+    <button type="button" class="settings-tab" data-tab="members">
       <span class="tab-icon"><i class="fas fa-users"></i></span>
       <span class="tab-label">Members</span>
     </button>
-    <button class="settings-tab" data-tab="subscription">
+    <button type="button" class="settings-tab" data-tab="features">
+      <span class="tab-icon"><i class="fas fa-sliders-h"></i></span>
+      <span class="tab-label">Feature Controls</span>
+    </button>
+    <button type="button" class="settings-tab" data-tab="subscription">
       <span class="tab-icon"><i class="fas fa-credit-card"></i></span>
       <span class="tab-label">Subscription</span>
     </button>
@@ -670,7 +674,7 @@
       <!-- Membership Rules -->
       <div class="panel-section">
         <h2 class="section-heading">Membership Rules</h2>
-        <p class="section-desc">Membership validity period and ID format.</p>
+        <p class="section-desc">Membership validity, one-time admission fee, and monthly renewal fee.</p>
 
         <div class="form-grid">
           <div class="field-group">
@@ -682,11 +686,18 @@
           </div>
           {% if not library.is_academic_institution %}
           <div class="field-group">
-            <label class="field-label" for="membership_fee">Membership Registration Fee (₹)</label>
+            <label class="field-label" for="membership_fee">One-time Admission Fee (₹)</label>
             <input class="field-input" type="number" id="membership_fee"
                    name="membership_fee" min="0" step="0.01"
                    value="{{ member_cfg.membership_fee }}" />
-            <span class="field-hint">Fee payable during member self-registration (0 = free).</span>
+            <span class="field-hint">One-time fee payable only when a new member registers (0 = free).</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="monthly_membership_fee">Monthly Membership Fee (₹)</label>
+            <input class="field-input" type="number" id="monthly_membership_fee"
+                   name="monthly_membership_fee" min="0" step="0.01"
+                   value="{{ member_cfg.monthly_membership_fee }}" />
+            <span class="field-hint">Recurring fee charged for each month selected during membership renewal (0 = free).</span>
           </div>
           {% endif %}
         </div>
@@ -761,6 +772,45 @@
 
     </div><!-- /tab-members -->
 
+    <div class="settings-panel" id="tab-features">
+      <div class="panel-header">
+        <div>
+          <h2>Application Feature Controls</h2>
+          <p>Turn plan-eligible features on or off for this library. Locked features follow the active subscription and cannot be enabled here.</p>
+        </div>
+      </div>
+      {% for bucket in feature_control_groups %}
+      <div class="panel-section">
+        <h3 class="section-heading">{{ bucket.group.name }}</h3>
+        <p class="section-desc">{{ bucket.group.description }}</p>
+        <div class="toggle-list">
+          {% for item in bucket.features %}
+          <div class="toggle-item{% if item.locked %} toggle-item--locked{% endif %}">
+            <div class="toggle-info">
+              <div class="toggle-label">{{ item.feature.name }}</div>
+              <div class="toggle-desc">{{ item.feature.description }}</div>
+              <div class="toggle-desc" style="font-weight:600;">
+                {% if item.locked %}LOCKED · Not eligible on active plan{% elif item.feature.feature_type != 'boolean' %}Plan eligible · limit is plan-managed{% elif item.effective_enabled %}Plan eligible · ON{% elif item.enabled %}Plan eligible · blocked by a disabled dependency{% else %}Plan eligible · OFF{% endif %}
+              </div>
+            </div>
+            <label class="toggle-switch{% if item.locked or item.feature.feature_type != 'boolean' or item.feature.implementation_status == 'planned' or item.feature.implementation_status == 'unimplemented' or item.feature.implementation_status == 'deprecated' %} toggle-switch--locked{% endif %}">
+              <input type="checkbox" name="enabled_feature" value="{{ item.feature.key }}"
+                     {% if item.enabled %}checked{% endif %}
+                     {% if item.locked or item.feature.feature_type != 'boolean' or item.feature.implementation_status == 'planned' or item.feature.implementation_status == 'unimplemented' or item.feature.implementation_status == 'deprecated' %}disabled{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      <div class="panel-footer">
+        <button type="submit" class="btn btn-primary" data-form="features">
+          <i class="fas fa-save"></i> Save Feature Controls
+        </button>
+      </div>
+    </div><!-- /tab-features -->
+
 
     <!-- ══════════════════════════════════
          SUBSCRIPTION TAB  (read-only — librarian may only toggle active)
@@ -770,28 +820,28 @@
       {% if subscription %}
       {% with sub=subscription plan=subscription.plan %}
 
-      <!-- ── Plan banner ────────────────────────────────────────── -->
+      <!-- ── Plan summary card ─────────────────────────────────── -->
       <div class="panel-section"
-           style="background:linear-gradient(135deg,#0c2d6b 0%,#1a6fd4 100%);border-color:transparent">
+           style="background:#FFFFFF;border:1px solid #E5E9EF;border-left:4px solid #009EAE;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
           <div>
-            <p style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.6);margin-bottom:8px">
+            <p style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#64748B;font-weight:700;margin-bottom:8px">
               Current Plan
             </p>
-            <h2 style="font-size:34px;font-weight:800;color:#fff;margin:0;letter-spacing:.01em">
+            <h2 style="font-size:30px;font-weight:800;color:#263445;margin:0;letter-spacing:.01em">
               {{ plan.name }}
             </h2>
             {% if plan.tagline %}
-            <p style="font-size:13px;color:rgba(255,255,255,.65);margin-top:6px">{{ plan.tagline }}</p>
+            <p style="font-size:13px;color:#64748B;margin-top:6px">{{ plan.tagline }}</p>
             {% endif %}
           </div>
           <div style="text-align:right">
             {% if sub.is_active %}
-              <span style="display:inline-block;padding:5px 14px;background:rgba(16,185,129,.2);color:#6ee7b7;border-radius:20px;font-size:12px;font-weight:700">
+              <span style="display:inline-block;padding:5px 14px;background:#DCFCE7;color:#166534;border-radius:20px;font-size:12px;font-weight:700">
                 ✓ ACTIVE
               </span>
             {% elif sub.status == 'expired' %}
-              <span style="display:inline-block;padding:5px 14px;background:rgba(239,68,68,.2);color:#fca5a5;border-radius:20px;font-size:12px;font-weight:700">
+              <span style="display:inline-block;padding:5px 14px;background:#FEE2E2;color:#991B1B;border-radius:20px;font-size:12px;font-weight:700">
                 ⚠ EXPIRED
               </span>
             {% elif sub.status == 'cancelled' %}
@@ -807,11 +857,11 @@
               {% if sub.is_expiring_soon %}
                 <span style="color:#fcd34d;font-weight:600">⚠ Expires in {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }}</span>
               {% else %}
-                Valid until <strong style="color:#fff">{{ sub.expiry_date|date:"d M Y" }}</strong>
+                {% if sub.is_non_expiring %}No expiry{% else %}Valid until <strong style="color:#fff">{{ sub.expiry_date|date:"d M Y" }}</strong>{% endif %}
               {% endif %}
             </p>
             <p style="font-size:12px;color:rgba(255,255,255,.5);margin-top:4px">
-              {{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }} remaining ·
+              {% if sub.is_non_expiring %}No expiry ·{% else %}{{ sub.days_remaining }} day{{ sub.days_remaining|pluralize }} remaining ·{% endif %}
               Renewed {{ sub.renewal_count }} time{{ sub.renewal_count|pluralize }}
             </p>
           </div>
@@ -849,7 +899,7 @@
           <div class="field-group">
             <label class="field-label">Expiry Date</label>
             <input class="field-input" type="text"
-                   value="{{ sub.expiry_date|date:'d M Y' }}"
+                   value="{% if sub.is_non_expiring %}No expiry{% else %}{{ sub.expiry_date|date:'d M Y' }}{% endif %}"
                    readonly
                    style="cursor:default;{% if sub.expiry_date < today_date %}color:#ef4444;font-weight:600{% endif %}" />
             {% if sub.expiry_date < today_date %}
@@ -901,7 +951,7 @@
       <div class="panel-section">
         <h2 class="section-heading">What's Included</h2>
         {% if unrestricted_mode %}
-          <p class="section-desc">No company subscription plans are published yet — <strong>all features and limits are currently unlocked</strong> for your library.</p>
+          <p class="section-desc">No company subscription plans are published yet. Subscription features will become available after a plan is published and assigned to this library.</p>
         {% elif plan %}
           <p class="section-desc">Features available on your current <strong>{{ plan.name }}</strong> plan.</p>
         {% else %}
@@ -912,19 +962,15 @@
         <div class="form-grid">
           <div class="field-group">
             <label class="field-label">Members</label>
-            <input class="field-input" type="text" value="Up to {{ plan.max_members }}" readonly style="cursor:default" />
+            <input class="field-input" type="text" value="{% if plan_limits.members is None %}Unlimited{% else %}Up to {{ plan_limits.members }}{% endif %}" readonly style="cursor:default" />
           </div>
           <div class="field-group">
             <label class="field-label">Book Titles</label>
-            <input class="field-input" type="text" value="Up to {{ plan.max_books }}" readonly style="cursor:default" />
+            <input class="field-input" type="text" value="{% if plan_limits.books is None %}Unlimited{% else %}Up to {{ plan_limits.books }}{% endif %}" readonly style="cursor:default" />
           </div>
           <div class="field-group">
             <label class="field-label">Physical Copies</label>
-            <input class="field-input" type="text" value="Up to {{ plan.max_book_copies }}" readonly style="cursor:default" />
-          </div>
-          <div class="field-group">
-            <label class="field-label">Staff Accounts</label>
-            <input class="field-input" type="text" value="Up to {{ plan.max_staff }}" readonly style="cursor:default" />
+            <input class="field-input" type="text" value="{% if plan_limits.book_copies is None %}Unlimited{% else %}Up to {{ plan_limits.book_copies }}{% endif %}" readonly style="cursor:default" />
           </div>
         </div>
 
@@ -934,7 +980,7 @@
               <div class="toggle-label">Reports &amp; Analytics</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" {% if plan.allow_reports %}checked{% endif %} disabled />
+              <input type="checkbox" {% if plan_feature_flags.reports %}checked{% endif %} disabled />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -943,7 +989,7 @@
               <div class="toggle-label">CSV / PDF Export</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" {% if plan.allow_export %}checked{% endif %} disabled />
+              <input type="checkbox" {% if plan_feature_flags.data_export %}checked{% endif %} disabled />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -952,7 +998,7 @@
               <div class="toggle-label">SMS Reminders</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" {% if plan.allow_sms %}checked{% endif %} disabled />
+              <input type="checkbox" {% if plan_feature_flags.sms %}checked{% endif %} disabled />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -961,7 +1007,7 @@
               <div class="toggle-label">Email Reminders</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" {% if plan.allow_email_reminders %}checked{% endif %} disabled />
+              <input type="checkbox" {% if plan_feature_flags.email_reminders %}checked{% endif %} disabled />
               <span class="toggle-slider"></span>
             </label>
           </div>
@@ -970,7 +1016,7 @@
               <div class="toggle-label">Priority Support</div>
             </div>
             <label class="toggle-switch">
-              <input type="checkbox" {% if plan.priority_support %}checked{% endif %} disabled />
+              <input type="checkbox" {% if plan_feature_flags.priority_support %}checked{% endif %} disabled />
               <span class="toggle-slider"></span>
             </label>
           </div>

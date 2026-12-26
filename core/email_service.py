@@ -1,6 +1,7 @@
 import threading
 import logging
 import traceback
+import base64
 from email.utils import formataddr, parseaddr
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -502,6 +503,30 @@ def send_email_with_attachments(subject, plain_message, html_message, recipient,
     return True
 
 
+
+def send_email_with_attachments_sync(
+    subject,
+    plain_message,
+    html_message,
+    recipient,
+    attachments=None,
+):
+    """Send an attachment email synchronously and return the real backend result."""
+    if not is_deliverable_recipient(recipient):
+        logger.warning(
+            "send_email_with_attachments_sync() rejected recipient=%s",
+            recipient,
+        )
+        return False
+    return _send_email_task(
+        subject,
+        plain_message,
+        html_message,
+        recipient,
+        attachments=attachments or [],
+    )
+
+
 def send_basic_email(subject, plain_message, html_message, recipient):
     """Validate recipient and dispatch non-critical email in a background thread."""
     if not is_deliverable_recipient(recipient):
@@ -515,6 +540,291 @@ def send_basic_email(subject, plain_message, html_message, recipient):
     )
     thread.start()
     return True
+
+
+def _deliver_email_delivery(delivery_id):
+    """Claim one persisted outbox row, send it, and persist its final state."""
+    from datetime import timedelta
+    from django.db import close_old_connections, transaction
+    from .models import EmailDelivery
+
+    close_old_connections()
+    try:
+        with transaction.atomic():
+            delivery = EmailDelivery.objects.select_for_update().get(pk=delivery_id)
+            if delivery.status == EmailDelivery.STATUS_SENT or delivery.attempt_count >= delivery.max_attempts:
+                return False
+            delivery.status = EmailDelivery.STATUS_SENDING
+            delivery.attempt_count += 1
+            delivery.last_error = ""
+            delivery.save(update_fields=["status", "attempt_count", "last_error", "updated_at"])
+            payload = {
+                "subject": delivery.subject,
+                "plain_message": delivery.plain_message,
+                "html_message": delivery.html_message,
+                "recipient": delivery.recipient,
+                "attachments": [
+                    (item["filename"], base64.b64decode(item["content"]), item["mime_type"])
+                    for item in delivery.attachments
+                ],
+            }
+
+        sent = _send_email_task(**payload)
+        with transaction.atomic():
+            delivery = EmailDelivery.objects.select_for_update().get(pk=delivery_id)
+            now = timezone.now()
+            if sent:
+                delivery.status = EmailDelivery.STATUS_SENT
+                delivery.sent_at = now
+                delivery.next_retry_at = None
+                delivery.last_error = ""
+            else:
+                delivery.status = EmailDelivery.STATUS_FAILED
+                delivery.last_error = "Email backend reported a delivery failure; see application logs for details."
+                delay_minutes = min(1440, 5 * (2 ** max(0, delivery.attempt_count - 1)))
+                delivery.next_retry_at = now + timedelta(minutes=delay_minutes) if delivery.attempt_count < delivery.max_attempts else None
+            delivery.save(update_fields=["status", "sent_at", "next_retry_at", "last_error", "updated_at"])
+        return sent
+    except Exception:
+        logger.exception("Tracked email delivery failed for outbox row %s", delivery_id)
+        try:
+            EmailDelivery.objects.filter(pk=delivery_id).update(
+                status=EmailDelivery.STATUS_FAILED,
+                last_error="Unexpected email worker failure; see application logs.",
+                next_retry_at=timezone.now() + timedelta(minutes=5),
+                updated_at=timezone.now(),
+            )
+        except Exception:
+            logger.exception("Could not persist tracked email failure for row %s", delivery_id)
+        return False
+    finally:
+        close_old_connections()
+
+
+def send_tracked_email(subject, plain_message, html_message, recipient, *, template_key, attachments=None, dedupe_key=None):
+    """Persist an email and asynchronously deliver it with retry metadata."""
+    from django.db import transaction
+    from .models import EmailDelivery
+
+    attachment_payload = [
+        {
+            "filename": name,
+            "mime_type": mime,
+            "content": base64.b64encode(content).decode("ascii"),
+        }
+        for name, content, mime in (attachments or [])
+    ]
+    defaults = {
+        "template_key": template_key[:80],
+        "recipient": (recipient or "").strip().lower(),
+        "subject": subject[:255],
+        "plain_message": plain_message or "",
+        "html_message": html_message or "",
+        "attachments": attachment_payload,
+    }
+    if dedupe_key:
+        delivery, created = EmailDelivery.objects.get_or_create(
+            dedupe_key=dedupe_key[:160], defaults=defaults
+        )
+        if not created:
+            return delivery
+    else:
+        delivery = EmailDelivery.objects.create(**defaults)
+
+    def start_delivery(pk=delivery.pk):
+        thread = threading.Thread(target=_deliver_email_delivery, args=(pk,), daemon=False)
+        thread.start()
+
+    transaction.on_commit(start_delivery)
+    return delivery
+
+
+def retry_due_email_deliveries(limit=100):
+    """Retry failed deliveries whose exponential backoff has elapsed."""
+    from django.db.models import F, Q
+    from .models import EmailDelivery
+
+    now = timezone.now()
+    ids = list(
+        EmailDelivery.objects.filter(
+            status=EmailDelivery.STATUS_FAILED,
+            attempt_count__lt=F("max_attempts"),
+        ).filter(Q(next_retry_at__isnull=True) | Q(next_retry_at__lte=now))
+        .order_by("created_at")
+        .values_list("pk", flat=True)[:max(1, min(int(limit), 1000))]
+    )
+    return sum(1 for delivery_id in ids if _deliver_email_delivery(delivery_id))
+
+
+def _send_tracked_member_notice(member, *, template_key, subject, heading, detail, link_url="", dedupe_key=None):
+    recipient = getattr(member, "email", "")
+    if not recipient:
+        return False
+    safe_name = _html_escape(getattr(member, "full_name", "Member"))
+    safe_detail = _html_escape(detail)
+    button = (
+        f'<p style="margin-top:20px"><a href="{_html_escape(link_url)}" '
+        'style="display:inline-block;padding:11px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:7px">Open Portal</a></p>'
+        if link_url else ""
+    )
+    html = build_html_email(heading, f"<p>Hello {safe_name},</p><p>{safe_detail}</p>{button}")
+    plain = f"Hello {getattr(member, 'full_name', 'Member')},\n\n{detail}"
+    return send_tracked_email(subject, plain, html, recipient, template_key=template_key, dedupe_key=dedupe_key)
+
+
+def send_book_request_email(member, book_request, event, *, detail=""):
+    event_text = {
+        "submitted": "Your book request was submitted and is waiting for librarian review.",
+        "approved": "Your book request has been approved.",
+        "ordered": "Your requested book has been ordered or added to the library collection.",
+        "rejected": "Your book request was rejected.",
+        "cancelled": "Your book request was cancelled.",
+    }.get(event, "Your book request status has changed.")
+    note = f" Librarian note: {detail}" if detail else ""
+    return _send_tracked_member_notice(
+        member,
+        template_key=f"book_request_{event}",
+        subject=f"Book request {event}: {book_request.title}",
+        heading=f"Book Request {event.title()}",
+        detail=f"{event_text} Title: {book_request.title}.{note}",
+        link_url=reverse("portal:book_requests"),
+        dedupe_key=f"book-request:{book_request.pk}:{event}",
+    )
+
+
+def send_clearance_request_email(member, clearance_request, event, *, detail=""):
+    event_text = {
+        "submitted": "Your clearance request has been submitted for librarian review.",
+        "approved": "Your clearance request was approved. Your certificate is available in the portal.",
+        "rejected": "Your clearance request was rejected.",
+        "cancelled": "Your clearance request was cancelled.",
+        "auto_cancelled": "Your clearance request was cancelled because a new blocking library issue was recorded.",
+    }.get(event, "Your clearance request status has changed.")
+    note = f" Reason: {detail}" if detail else ""
+    return _send_tracked_member_notice(
+        member,
+        template_key=f"clearance_{event}",
+        subject=f"Library clearance request {event.replace('_', ' ')}",
+        heading=f"Clearance Request {event.replace('_', ' ').title()}",
+        detail=f"{event_text}{note}",
+        link_url=reverse("portal:clearance_request"),
+        dedupe_key=f"clearance:{clearance_request.pk}:{event}",
+    )
+
+
+def send_clearance_auto_cancelled_email(member, reason):
+    return _send_tracked_member_notice(
+        member,
+        template_key="clearance_auto_cancelled",
+        subject="Clearance request cancelled after a new library issue",
+        heading="Clearance Request Cancelled",
+        detail=f"A new blocking issue was recorded, so your pending clearance request was cancelled. {reason}",
+        link_url=reverse("portal:clearance_request"),
+    )
+
+
+def send_prebooking_confirmation_email(prebooking, portal_url=""):
+    member = getattr(prebooking, "member", None)
+    book = getattr(prebooking, "book", None)
+    library = getattr(prebooking, "library", None)
+    if not member or not book or not library:
+        return False
+    return _send_tracked_member_notice(
+        member,
+        template_key="prebooking_confirmation",
+        subject=f"Pre-booking confirmed: {book.title}",
+        heading="Pre-booking Confirmed",
+        detail=f'Your request for "{book.title}" at {library.library_name} is confirmed. We will email you when a copy is ready.',
+        link_url=portal_url,
+        dedupe_key=f"prebooking:{prebooking.pk}:confirmed",
+    )
+
+
+def send_prebooking_cancelled_email(prebooking):
+    member = getattr(prebooking, "member", None)
+    book = getattr(prebooking, "book", None)
+    library = getattr(prebooking, "library", None)
+    if not member or not book or not library:
+        return False
+    return _send_tracked_member_notice(
+        member,
+        template_key="prebooking_cancelled",
+        subject=f"Pre-booking cancelled: {book.title}",
+        heading="Pre-booking Cancelled",
+        detail=f'Your pre-booking for "{book.title}" at {library.library_name} was cancelled.',
+        link_url=reverse("portal:student_prebookings") if member.role == "student" else (reverse("portal:teacher_prebookings") if member.role == "teacher" else reverse("portal:member_prebookings")),
+        dedupe_key=f"prebooking:{prebooking.pk}:cancelled",
+    )
+
+
+def send_payment_receipt_email(payment):
+    fine = getattr(payment, "fine", None)
+    transaction = getattr(fine, "transaction", None) if fine else None
+    member = getattr(transaction, "member", None) if transaction else None
+    library = getattr(payment, "library", None)
+    if member is None or library is None or not getattr(member, "email", ""):
+        return False
+    try:
+        from finance.receipt_pdf import build_payment_receipt_pdf
+        receipt_no = payment.receipt_number or payment.gateway_payment_id or f"DG-RCT-{payment.pk:08d}"
+        pdf = build_payment_receipt_pdf(payment=payment, library=library, fines=[fine] if fine else [])
+    except Exception:
+        logger.exception("Could not build receipt PDF for payment %s", getattr(payment, "pk", None))
+        return False
+    subject = f"Payment receipt {receipt_no} â€” {library.library_name}"
+    plain = f"Hello {member.full_name},\n\nYour payment of ₹{payment.amount} was received. Receipt number: {receipt_no}. The PDF receipt is attached."
+    html = build_html_email("Payment Receipt", f"<p>Hello {_html_escape(member.full_name)},</p><p>Your payment of ₹{_html_escape(payment.amount)} was received.</p><p>Receipt number: <strong>{_html_escape(receipt_no)}</strong>. Your PDF receipt is attached.</p>")
+    return send_tracked_email(
+        subject, plain, html, member.email,
+        template_key="payment_receipt",
+        attachments=[(f"receipt_{receipt_no}.pdf", pdf, "application/pdf")],
+        dedupe_key=f"payment-receipt:{payment.pk}",
+    )
+
+
+def send_password_change_confirmation_email(user, *, context_label="Dooars Granthika"):
+    recipient = getattr(user, "email", "")
+    if not recipient:
+        return False
+    name = getattr(user, "get_full_name", lambda: "")() or getattr(user, "username", "User")
+    safe_name = _html_escape(name)
+    html = build_html_email("Password Changed", f"<p>Hello {safe_name},</p><p>The password for your { _html_escape(context_label) } account was changed successfully.</p><p>If you did not make this change, contact your library administrator immediately.</p>")
+    plain = f"Hello {name},\n\nThe password for your {context_label} account was changed successfully. If you did not make this change, contact your library administrator immediately."
+    return send_tracked_email("Password changed successfully", plain, html, recipient, template_key="password_change_confirmation")
+
+
+def send_admin_activity_notification_email(library, *, subject, message):
+    admin = getattr(library, "user", None)
+    recipient = getattr(admin, "email", "")
+    if not recipient:
+        return False
+    html = build_html_email(subject, f"<p>{_html_escape(message)}</p>")
+    return send_tracked_email(subject, message, html, recipient, template_key="admin_activity_notification")
+
+
+def send_membership_renewal_approved_email(member, renewal):
+    expiry = member.membership_expires_at.strftime("%d %b %Y") if member.membership_expires_at else "N/A"
+    return _send_tracked_member_notice(
+        member,
+        template_key="membership_renewal_approved",
+        subject="Your library membership has been renewed",
+        heading="Membership Renewed",
+        detail=f"Your membership was renewed for {renewal.billing_months} month(s). It is valid until {expiry}. Your Member ID remains {member.member_id}.",
+        link_url=reverse("portal:member_dashboard"),
+        dedupe_key=f"membership-renewal:{renewal.pk}:approved",
+    )
+
+
+def send_member_status_change_email(member, old_status, new_status, *, reason=""):
+    note = f" Reason: {reason}" if reason else ""
+    return _send_tracked_member_notice(
+        member,
+        template_key="membership_status_change",
+        subject=f"Library membership status: {new_status}",
+        heading="Membership Status Changed",
+        detail=f"Your library membership status changed from {old_status} to {new_status}.{note}",
+        dedupe_key=f"member-status:{member.pk}:{new_status}:{timezone.now().date().isoformat()}",
+    )
 
 
 # ==============================
@@ -893,7 +1203,11 @@ Dooars Granthika
     """
 
     html_message = build_html_email("Library Clearance Confirmed", body_content)
-    return send_basic_email(subject, plain_message, html_message, member.email)
+    return send_tracked_email(
+        subject, plain_message, html_message, member.email,
+        template_key="clearance_approved",
+        dedupe_key=f"clearance-member-approved:{member.pk}:{member.clearance_date.isoformat() if member.clearance_date else 'current'}",
+    )
 
 
 # ==============================
@@ -1789,7 +2103,11 @@ Dooars Granthika
     """
 
     html_message = build_html_email("Fine Payment Receipt", body_content)
-    return send_basic_email(subject, plain_message, html_message, member.email)
+    return send_tracked_email(
+        subject, plain_message, html_message, member.email,
+        template_key="fine_payment_confirmation",
+        dedupe_key=f"fine-payment:{fine.pk}:{fine.payment_ref or fine.paid_date or 'paid'}",
+    )
 
 
 # ==============================
@@ -2218,7 +2536,7 @@ Dooars Granthika — Internal Staff Portal
 # ==============================
 # 🎓 Portal Credentials Email (Student / Teacher / Member)
 # ==============================
-def send_portal_credentials_email(member, username, password, library, portal_url=""):
+def send_portal_credentials_email(member, username, password, library, portal_url="", *, synchronous=False):
     recipient = getattr(member, "email", None)
     if not recipient:
         return False
@@ -2279,10 +2597,21 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
 """
 
     button_html = (
-        f'<div style="text-align:center;margin:28px 0;">'
-        f'<a href="{escape(portal_url)}" class="btn">Open {escape(portal_label)}</a>'
-        f'</div>'
+        f'<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:26px auto 22px;border-collapse:separate;">'
+        f'<tr><td bgcolor="#0f766e" style="border-radius:9px;background:#0f766e;text-align:center;">'
+        f'<a href="{escape(portal_url)}" style="display:inline-block;padding:14px 24px;border:1px solid #0f766e;border-radius:9px;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:20px;font-weight:700;">Open {escape(portal_label)}</a>'
+        f'</td></tr></table>'
         if portal_url else ""
+    )
+
+    detail_rows = "".join(
+        f'<tr><td style="width:38%;padding:11px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:13px;line-height:19px;font-weight:700;vertical-align:top;">{label}</td>'
+        f'<td style="padding:11px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;line-height:20px;vertical-align:top;word-break:break-word;">{value}</td></tr>'
+        for label, value in (
+            ("Portal", escape(portal_label)),
+            (id_html_label, escape(username)),
+            ("Email for OTP", escape(recipient)),
+        )
     )
 
     body_content = f"""
@@ -2290,11 +2619,9 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
         <p>Hello <span class="highlight">{full_name}</span>, your <strong>{role_label}</strong>
         account at <span class="highlight">{lib_name}</span> is ready.</p>
 
-        <div class="credential-box">
-            <p><strong>Portal:</strong>             <span>{escape(portal_label)}</span></p>
-            <p><strong>{id_html_label}</strong><span>{escape(username)}</span></p>
-            <p><strong>Email (OTP Delivery):</strong><span>{escape(recipient)}</span></p>
-        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0;border:1px solid #cbd5e1;border-left:4px solid #0f766e;border-radius:9px;border-collapse:separate;border-spacing:0;background:#f8fafc;overflow:hidden;">
+            {detail_rows}
+        </table>
 
         {button_html}
 
@@ -2304,7 +2631,8 @@ Dooars Granthika — {getattr(library, 'library_name', '')}
     """
 
     html_message = build_html_email(f"{portal_label} Credentials", body_content)
-    return send_basic_email(subject, plain_message, html_message, recipient)
+    sender = send_basic_email_sync if synchronous else send_basic_email
+    return sender(subject, plain_message, html_message, recipient)
 
 
 # ==============================
@@ -2421,7 +2749,11 @@ Dooars Granthika
     """
 
     html_message = build_html_email("Pre-Booked Book Available", body_content)
-    return send_basic_email(subject, plain_message, html_message, recipient)
+    return send_tracked_email(
+        subject, plain_message, html_message, recipient,
+        template_key="book_availability",
+        dedupe_key=f"prebooking:{prebooking.pk}:available:{prebooking.notified_at.isoformat() if prebooking.notified_at else 'ready'}",
+    )
 
 
 # ==============================
@@ -2560,21 +2892,48 @@ def send_membership_card_email(
     filename: str,
     verify_url: str,
     portal_url: str = "",
+    synchronous: bool = False,
+    *,
+    login_id: str = "",
+    application_number: str = "",
 ) -> bool:
     """
-    Send the member's approved permanent Membership confirmation and attach
-    their Printable Digital Membership Card PDF (containing scannable QR code).
+    Send the member's confirmed/approved Membership + Login ID confirmation and attach
+    their Printable Foldable Landscape A5 Digital Membership Card PDF (with QR code).
     """
+    from django.utils.html import escape
+
     recipient = (getattr(member, "email", "") or "").strip()
-    if not recipient:
+    if not is_deliverable_recipient(recipient):
+        logger.warning("send_membership_card_email() rejected invalid/empty recipient=%s", recipient)
         return False
 
     lib_name = (getattr(library, "library_name", None) or "Dooars Granthika").strip()
     lib_code = (getattr(library, "library_code", None) or "").strip()
+    effective_login_id = (
+        login_id
+        or getattr(getattr(member, "user", None), "username", None)
+        or getattr(member, "member_id", "")
+        or ""
+    ).strip()
+
+    role_key = getattr(member, "role", "general")
+    role_display = member.get_role_display() if hasattr(member, "get_role_display") else str(role_key).title()
+    portal_label = {
+        "student": "Student Portal",
+        "teacher": "Teacher & Classroom Portal",
+        "general": "Library Member Portal",
+    }.get(role_key, "Member Portal")
+    id_label = {
+        "student": "Student ID (Login ID)",
+        "teacher": "Teacher ID (Login ID)",
+        "general": "Member ID (Login ID)",
+    }.get(role_key, "Member / Login ID")
+
     valid_from = (
         member.membership_valid_from.strftime("%d %b %Y")
         if getattr(member, "membership_valid_from", None)
-        else "Active"
+        else (member.date_joined.strftime("%d %b %Y") if getattr(member, "date_joined", None) else "Active")
     )
     valid_until = (
         member.membership_expires_at.strftime("%d %b %Y")
@@ -2582,41 +2941,79 @@ def send_membership_card_email(
         else "Permanent"
     )
 
-    subject = f"Membership Approved & Digital Card — {lib_name}"
+    app_plain = f"\nApplication No.   : {application_number}" if application_number else ""
+    subject = f"Membership Confirmed, Login ID & Digital Library Card — {lib_name}"
     plain_message = f"""
 Hello {member.full_name},
 
-Congratulations! Your membership at {lib_name} ({lib_code}) has been approved.
+Congratulations! Your {role_display} account at {lib_name} ({lib_code}) has been confirmed and is now active.{app_plain}
 
-Membership Details
-──────────────────
-Member / Login ID : {member.member_id}
+Membership & Login Details
+──────────────────────────
+Role              : {role_display}
+{id_label:<18}: {effective_login_id}
 Library           : {lib_name} ({lib_code})
 Valid From        : {valid_from}
 Valid Until       : {valid_until}
+Sign-In Method    : {effective_login_id} or registered email + 6-digit Email OTP (No password needed)
 Card QR Verify URL: {verify_url}
-Member Sign In    : {portal_url or 'Sign in with your Member ID + Email OTP'}
+Portal Sign In    : {portal_url or 'Sign in with your Login ID + Email OTP'}
 
-Your printable Digital Membership Card (with QR verification code) is attached as a PDF to this email.
+Your printable foldable Landscape A5 Digital Library Card (with scannable QR code and barcode) is attached as a PDF to this email.
 """
 
-    safe_portal = f"<p><a href='{escape(portal_url)}' style='display:inline-block;padding:10px 18px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;'>Sign In to Member Portal</a></p>" if portal_url else ""
+    safe_portal = (
+        f'<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:24px auto 8px;border-collapse:separate;">'
+        f'<tr><td bgcolor="#0f766e" style="border-radius:9px;background:#0f766e;text-align:center;">'
+        f'<a href="{escape(portal_url)}" style="display:inline-block;padding:13px 22px;border:1px solid #0f766e;border-radius:9px;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;font-weight:700;">Sign in to {escape(portal_label)}</a>'
+        f'</td></tr></table>'
+        if portal_url else ""
+    )
+    info_items = [
+        ("Account Role", escape(role_display)),
+        (id_label, f"<strong>{escape(effective_login_id)}</strong>"),
+    ]
+    if application_number:
+        info_items.append(("Application No.", escape(application_number)))
+    info_items.extend([
+        ("Library", f"{escape(lib_name)} ({escape(lib_code)})" if lib_code else escape(lib_name)),
+        ("Valid from", escape(valid_from)),
+        ("Valid until", escape(valid_until)),
+        ("Sign-in method", f"<strong>{escape(effective_login_id)}</strong> or Email + 6-digit Email OTP (No password needed)"),
+    ])
+    card_rows = "".join(
+        f'<tr><td style="width:36%;padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:13px;line-height:19px;font-weight:700;vertical-align:top;">{label}</td>'
+        f'<td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:14px;line-height:20px;vertical-align:top;word-break:break-word;">{value}</td></tr>'
+        for label, value in info_items
+    )
     body_content = f"""
         <p class="greeting">Welcome to {escape(lib_name)}!</p>
-        <p>Hello <span class="highlight">{escape(member.full_name)}</span>, your membership has been approved and is now active.</p>
+        <p>Hello <span class="highlight">{escape(member.full_name)}</span>, your <strong>{escape(role_display)}</strong> membership is confirmed and active. Your Login ID and Digital Library Card PDF are included below.</p>
 
-        <div class="credential-box">
-            <p><strong>Member / Login ID:</strong> <span>{escape(member.member_id)}</span></p>
-            <p><strong>Library:</strong>           <span>{escape(lib_name)} ({escape(lib_code)})</span></p>
-            <p><strong>Valid From:</strong>        <span>{escape(valid_from)}</span></p>
-            <p><strong>Valid Until:</strong>       <span>{escape(valid_until)}</span></p>
-            <p><strong>Login Method:</strong>      <span>Member ID + Email OTP (passwordless)</span></p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0;border:1px solid #cbd5e1;border-left:4px solid #0f766e;border-radius:9px;border-collapse:separate;border-spacing:0;background:#f8fafc;overflow:hidden;">
+            {card_rows}
+        </table>
+
+        <div style="margin:20px 0;padding:16px 18px;border:1px solid #a7f3d0;border-left:4px solid #059669;border-radius:9px;background:#ecfdf5;color:#065f46;font-size:14px;line-height:23px;">
+            Your printable <strong>Foldable A5 Digital Library Card PDF</strong> (fold along the center spine like a book) with its scannable QR verification code and barcode is attached to this email.
         </div>
-
-        <p>Your <strong>Digital Membership Card PDF</strong> (with a scannable QR verification code) is attached to this email. Both you and the library can scan the QR code anytime to verify your membership and view your details.</p>
-        <p><strong>QR Verification Link:</strong> <a href="{escape(verify_url)}">{escape(verify_url)}</a></p>
+        <p style="font-size:13px;line-height:21px;color:#475569;word-break:break-word;"><strong>QR verification link:</strong><br/><a style="color:#0f766e;" href="{escape(verify_url)}">{escape(verify_url)}</a></p>
         {safe_portal}
     """
-    html_message = build_html_email("Membership Approved & Digital Card", body_content)
+    html_message = build_html_email("Membership Confirmed, Login ID & Digital Card", body_content)
     attachments = [(filename, pdf_bytes, "application/pdf")]
-    return send_email_with_attachments(subject, plain_message, html_message, recipient, attachments=attachments)
+    if synchronous:
+        return send_email_with_attachments_sync(
+            subject,
+            plain_message,
+            html_message,
+            recipient,
+            attachments=attachments,
+        )
+    return send_email_with_attachments(
+        subject,
+        plain_message,
+        html_message,
+        recipient,
+        attachments=attachments,
+    )

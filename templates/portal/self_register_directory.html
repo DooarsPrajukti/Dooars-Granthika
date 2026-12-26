@@ -22,31 +22,24 @@
     <button type="submit" class="btn btn-primary">Search Libraries</button>
   </form>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1.25rem;">
-    {% for lib in libraries %}
-    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:1.5rem;box-shadow:0 4px 14px rgba(15,23,42,.05);display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-          <span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;">{{ lib.get_institute_type_display }}</span>
-          <code style="font-size:12px;color:#475569;font-weight:700;">{{ lib.library_code }}</code>
-        </div>
-        <h3 style="margin:0 0 4px;font-size:1.15rem;color:#0f172a;">{{ lib.library_name }}</h3>
-        <p style="margin:0;color:#64748b;font-size:.88rem;">{{ lib.district }}, {{ lib.state }}</p>
-        <div style="margin-top:10px;font-size:.86rem;color:#334155;">
-          <div><strong>Membership Fee:</strong> {% if lib.member_settings.membership_fee > 0 %}₹{{ lib.member_settings.membership_fee }}{% else %}Free{% endif %}</div>
-          <div><strong>Validity:</strong> {{ lib.member_settings.membership_validity_days }} days</div>
-        </div>
-      </div>
-      <a href="{% url 'portal:member_self_register_library' lib.library_code %}" class="btn btn-primary" style="width:100%;text-align:center;">
-        Self-Register Now →
-      </a>
-    </div>
-    {% empty %}
-    <div style="grid-column:1/-1;background:#fff;border:1px dashed #cbd5e1;border-radius:14px;padding:2.5rem;text-align:center;color:#64748b;">
-      No public/community libraries have enabled online self-registration right now.
-    </div>
-    {% endfor %}
+  {% if libraries %}
+  <form method="get" style="max-width:680px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:1.5rem;box-shadow:0 4px 14px rgba(15,23,42,.05);">
+    {% if q %}<input type="hidden" name="q" value="{{ q }}" />{% endif %}
+    <label for="library_code" style="display:block;font-weight:700;color:#0f172a;margin-bottom:8px;">Libraries</label>
+    <select id="library_code" name="library_code" required style="width:100%;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;background:#fff;">
+      <option value="" selected disabled>Select a library</option>
+      {% for lib in libraries %}
+      <option value="{{ lib.library_code }}">{{ lib.library_name }} — {{ lib.district }}, {{ lib.state }} ({{ lib.library_code }})</option>
+      {% endfor %}
+    </select>
+    <p style="margin:10px 0 16px;color:#64748b;font-size:13px;">Choose the library where you want to apply for membership. The fee and membership validity will be shown on the next step.</p>
+    <button type="submit" class="btn btn-primary" style="width:100%;">Continue to Membership Registration</button>
+  </form>
+  {% else %}
+  <div style="max-width:680px;margin:0 auto;background:#fff;border:1px dashed #cbd5e1;border-radius:14px;padding:2.5rem;text-align:center;color:#64748b;">
+    No public/community libraries have enabled online self-registration right now.
   </div>
+  {% endif %}
 
   <div style="margin-top:2rem;text-align:center;color:#64748b;font-size:14px;">
     Already an approved member? <a href="{% url 'accounts:signin' %}" style="color:#2563eb;font-weight:600;">Sign in with your Member ID</a>

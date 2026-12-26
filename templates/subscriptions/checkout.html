@@ -61,7 +61,7 @@
         <span>Billing</span><span>{{ plan.get_billing_cycle_display }}</span>
       </div>
       <div class="co-price-row">
-        <span>Duration</span><span>{{ plan.duration_days }} days</span>
+        <span>Duration</span><span>{{ plan.duration_label }}</span>
       </div>
       {% endif %}
       <div class="co-price-total">
@@ -122,6 +122,9 @@
     <!-- Payment method -->
     <div class="co-section">
       <h2 class="co-section-title"><i class="fas fa-credit-card"></i> Payment Method</h2>
+      <div class="co-upgrade-note" role="status">
+        <i class="fas fa-flask"></i> Test Mode — No Real Money Will Be Charged.
+      </div>
       <div class="method-list" id="methodList">
         <label class="method-item method-active" data-val="razorpay">
           <input type="radio" name="method" value="razorpay" checked hidden/>
@@ -132,33 +135,35 @@
           </div>
           <div class="method-radio"></div>
         </label>
-        <label class="method-item" data-val="upi">
-          <input type="radio" name="method" value="upi" hidden/>
-          <div class="method-logo"><i class="fas fa-mobile-screen-button"></i></div>
-          <div class="method-text">
-            <div class="method-name">UPI Direct</div>
-            <div class="method-sub">PhonePe · Google Pay · Paytm</div>
-          </div>
-          <div class="method-radio"></div>
-        </label>
       </div>
     </div>
 
     <!-- Confirm -->
+    {% if not gateway_ready %}
+    <div class="co-upgrade-note" role="alert" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca;">
+      <i class="fas fa-triangle-exclamation"></i>
+      {% if gateway_error == 'live_key_blocked' %}
+        Live Razorpay keys are blocked while Test Mode is active. Configure Test Mode keys (<code>rzp_test_...</code>) in <code>.env</code>.
+      {% else %}
+        Razorpay Test Mode keys are not configured. Set <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> in <code>.env</code>.
+      {% endif %}
+    </div>
+    {% endif %}
     <form method="post" action="{% url 'subscriptions:checkout' plan.slug %}" id="checkoutForm">
       {% csrf_token %}
       <input type="hidden" name="payment_method" id="paymentMethodInput" value="razorpay"/>
-      <button type="submit" class="btn-confirm" id="confirmBtn">
+      <button type="submit" class="btn-confirm" id="confirmBtn" {% if not gateway_ready %}disabled{% endif %}>
         <i class="fas fa-lock btn-lock"></i>
-        <span id="btnLabel">Pay ₹{{ plan.price }} — Activate {{ plan.name }}</span>
+        <span id="btnLabel">Pay ₹{{ plan.price }} (Test Mode) — Activate {{ plan.name }}</span>
         <span id="btnSpinner" class="hidden">Processing…</span>
       </button>
     </form>
+    <p class="terms-note" id="checkoutError" role="alert" style="color:#b91c1c;font-weight:600;" hidden></p>
 
     <p class="terms-note">
       <i class="fas fa-shield-halved"></i>
       By proceeding you agree to our <a href="{% url 'terms' %}" target="_blank" rel="noopener">Terms of Service</a>.
-      Your subscription activates instantly after payment.
+      Your subscription activates immediately after server-side Razorpay verification.
     </p>
     {% endif %}
 
@@ -169,5 +174,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/subscriptions/checkout.js' %}"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="{% static 'js/subscriptions/checkout.js' %}?v=20261225c"></script>
 {% endblock %}

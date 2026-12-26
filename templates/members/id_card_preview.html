@@ -1,0 +1,30 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Membership Card Studio — {{ member.full_name }}{% endblock %}
+{% block nav_members %}active{% endblock %}
+
+{% block content %}
+<div class="content-container" style="max-width:1120px;margin:0 auto;padding:1.5rem 1.25rem 3rem;">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.25rem;">
+    <div>
+      <h1 style="margin:0;font-size:1.45rem;font-weight:800;color:#0F172A;">
+        <i class="fas fa-id-card" style="color:#14532D;margin-right:0.4rem;"></i>
+        A5 Landscape Foldable Membership Card Studio
+      </h1>
+      <p style="margin:0.25rem 0 0;color:#64748B;font-size:0.9rem;">
+        {{ member.full_name }} ({{ member.member_id }}) &mdash; Outside Front/Back Cover, Inside Member Spread &amp; Folded Booklet Preview
+      </p>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
+      <a href="{{ card_ctx.verify_url }}" target="_blank" class="btn btn-secondary">
+        <i class="fas fa-qrcode"></i> Open QR Verification Page
+      </a>
+      <a href="{% url 'members:member_detail' member.pk %}" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> Back to Member Profile
+      </a>
+    </div>
+  </div>
+
+  {% url 'members:member_id_card' member.pk as studio_download_url %}
+  {% include "members/_id_card_studio.html" with card_ctx=card_ctx download_url=studio_download_url %}
+</div>
+{% endblock %}

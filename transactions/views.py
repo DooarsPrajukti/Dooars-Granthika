@@ -73,6 +73,7 @@ from django.http import (
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from core.realtime import publish_live_update
 
 from accounts.models import format_decimal_days
 from finance.models import Fine
@@ -1145,6 +1146,14 @@ def issue_book(request):
                     if locked_copy.status != _IssueBC.Status.AVAILABLE:
                         messages.error(request, f'Copy "{locked_copy.copy_id}" is no longer available.')
                         return redirect("transactions:issue_book")
+                    from portal.models import BookPreBooking
+                    protected_hold = BookPreBooking.objects.select_for_update().filter(
+                        library=library, book_copy=locked_copy,
+                        status=BookPreBooking.STATUS_READY,
+                    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=date.today())).first()
+                    if protected_hold and protected_hold.member_id != member.pk:
+                        messages.error(request, "This copy is held for another member's confirmed pre-booking.")
+                        return redirect("transactions:issue_book")
                     book_copy = locked_copy
                 else:
                     if book.available_copy_count <= 0:
@@ -1192,6 +1201,35 @@ def issue_book(request):
                 fulfill_prebooking_on_issue(library, book, member, book_copy=book_copy)
             except Exception:
                 pass
+
+            from portal.models import PortalNotification
+            from portal.services import create_portal_notification
+
+            publish_live_update(
+                library.pk,
+                "transactions",
+                "created",
+                member_id=member.pk,
+            )
+
+            create_portal_notification(
+                library=library,
+                member=member,
+                title=f"Book issued: {book.title}",
+                message=(
+                    f'"{book.title}" has been issued to you. '
+                    f"Please return it by {due_str}."
+                ),
+                notif_type=PortalNotification.TYPE_GENERAL,
+                related_book=book,
+                link_url=(
+                    reverse("portal:student_loans")
+                    if member.role == "student"
+                    else reverse("portal:teacher_loans")
+                    if member.role == "teacher"
+                    else reverse("portal:member_loans")
+                ),
+            )
             # ── Email: book issued confirmation ────────────────────────────────
             if _member_emails_on(library) and getattr(member, "email", None):
                 _send_email("send_book_issued_email", member, txn)
@@ -1428,6 +1466,49 @@ def return_book(request, pk):
                             pass
 
             # ── Redirect: damaged/lost → process_payment for collection ────────
+            member = txn.member
+
+            from portal.models import PortalNotification
+            from portal.services import create_portal_notification
+
+            publish_live_update(
+                library.pk,
+                "transactions",
+                "updated",
+                member_id=member.pk,
+            )
+
+            return_title = (
+                f"Book marked lost: {txn.book.title}"
+                if is_lost
+                else f"Book returned: {txn.book.title}"
+            )
+
+            return_message = (
+                f'The library has marked "{txn.book.title}" as lost.'
+                if is_lost
+                else (
+                    f'Your book "{txn.book.title}" has been recorded as returned'
+                    + (" in damaged condition." if is_damaged else ".")
+                )
+            )
+
+            create_portal_notification(
+                library=library,
+                member=member,
+                title=return_title,
+                message=return_message,
+                notif_type=PortalNotification.TYPE_GENERAL,
+                related_book=txn.book,
+                link_url=(
+                    reverse("portal:student_loans")
+                    if member.role == "student"
+                    else reverse("portal:teacher_loans")
+                    if member.role == "teacher"
+                    else reverse("portal:member_loans")
+                ),
+            )
+
             if (is_damaged or is_lost) and apply_fines:
                 # Find the primary charge fine to pre-load on the payment screen
                 primary_fine = charge_fine_obj or (
@@ -1661,6 +1742,35 @@ def renew_book(request, pk):
             f" An overdue fine of ₹{late_fine_created.amount} "
             f"({overdue_days} day(s) late) has been applied."
         )
+
+    from portal.models import PortalNotification
+    from portal.services import create_portal_notification
+
+    create_portal_notification(
+        library=library,
+        member=member,
+        title=f"Loan renewed: {txn.book.title}",
+        message=(
+            f'Your loan for "{txn.book.title}" has been renewed. '
+            f"Your new due date is {new_due_date.strftime('%d %b %Y')}."
+        ),
+        notif_type=PortalNotification.TYPE_GENERAL,
+        related_book=txn.book,
+        link_url=(
+            reverse("portal:student_loans")
+            if member.role == "student"
+            else reverse("portal:teacher_loans")
+            if member.role == "teacher"
+            else reverse("portal:member_loans")
+        ),
+    )
+
+    publish_live_update(
+        library.pk,
+        "transactions",
+        "updated",
+        member_id=member.pk,
+    )
 
     if _member_emails_on(library) and getattr(member, "email", None):
         _send_email(
@@ -2385,6 +2495,12 @@ def member_lookup_api(request):
         except Exception:
             pass
 
+    # Department/course are optional in general libraries and are shown only
+    # when present. Active loan count and available slots are the borrowing
+    # summary used by the issue page.
+    department = getattr(getattr(member, "department", None), "name", "") or ""
+    course = getattr(getattr(member, "course", None), "name", "") or ""
+
     return JsonResponse({
         "found":        True,
         "pk":           member.pk,
@@ -2393,6 +2509,8 @@ def member_lookup_api(request):
         "role":         member.get_role_display() if hasattr(member, "get_role_display") else "",
         "email":        member.email or "",
         "status":       member.status,
+        "department":   department,
+        "course":       course,
         "active_loans": active_loans,
         "borrow_limit": borrow_limit,
         "slots":        slots,
@@ -2416,7 +2534,7 @@ def book_lookup_api(request):
 
         from books.models import Book, BookCopy
 
-        raw_id = request.GET.get("book_id", "").strip().upper()
+        raw_id = "".join((request.GET.get("book_id", "") or "").split()).upper()
         if not raw_id:
             return JsonResponse({"found": False, "error": "No book_id supplied."})
 
@@ -2466,6 +2584,7 @@ def book_lookup_api(request):
             "cover_url":        cover_url,
             "copy_status":      getattr(copy, "status",    ""),
             "copy_condition":   getattr(copy, "condition", ""),
+            "shelf_location":   getattr(book, "shelf_location", "") or "",
         })
 
     except Exception:
@@ -2723,7 +2842,7 @@ def scan_lookup_api(request):
     if guard:
         return JsonResponse({"found": False, "error": "Subscription required."}, status=403)
 
-    code = (request.GET.get("code") or "").strip()
+    code = "".join((request.GET.get("code") or "").split()).upper()
     if not code:
         return JsonResponse({"found": False, "error": "Empty scan code."}, status=400)
 

@@ -27,8 +27,10 @@ urlpatterns = [
     # ── Physical copy borrow / return & labels ────────────────
     path("copies/borrow/",    views.borrow_copy,           name="borrow_copy"),
     path("copies/return/",    views.return_copy,           name="return_copy"),
-    path("<int:pk>/labels/",  views.book_labels_pdf,       name="book_labels_pdf"),
-    path("labels/",           views.catalogue_labels_pdf,  name="catalogue_labels_pdf"),
+    path("<int:pk>/labels/preview/", views.book_labels_preview, name="book_labels_preview"),
+    path("<int:pk>/labels/",         views.book_labels_pdf,     name="book_labels_pdf"),
+    path("labels/preview/",          views.catalogue_labels_preview, name="catalogue_labels_preview"),
+    path("labels/",                  views.catalogue_labels_pdf,     name="catalogue_labels_pdf"),
 
     # ── Annual Stock Verification / Shelf Audit ───────────────
     path("audits/",                       views.stock_audit_list,     name="stock_audit_list"),

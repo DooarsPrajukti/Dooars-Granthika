@@ -10,7 +10,7 @@
     <p class="page-subtitle">All library subscriptions on the platform.</p>
   </div>
   <div class="page-actions">
-    <button class="btn btn-secondary" onclick="exportTable('subscriptions-table','subscriptions.csv')">
+    <button type="button" class="btn btn-secondary" onclick="exportTable('subscriptions-table','subscriptions.csv')">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       Export CSV
     </button>
@@ -66,7 +66,7 @@
           </td>
           <td class="td-mono">{{ sub.start_date|date:"M d, Y" }}</td>
           <td class="td-mono {% if sub.expiry_date < today %}text-danger{% endif %}">
-            {{ sub.expiry_date|date:"M d, Y" }}
+            {% if sub.is_non_expiring %}No expiry{% else %}{{ sub.expiry_date|date:"M d, Y" }}{% endif %}
           </td>
           <td>
             <div class="td-actions">
@@ -109,17 +109,17 @@
       <div class="pagination" style="padding:0;">
         {% if subscriptions.has_previous %}
         <a href="?page={{ subscriptions.previous_page_number }}&{{ request.GET.urlencode }}" class="page-btn">‹</a>
-        {% else %}<button class="page-btn" disabled>‹</button>{% endif %}
+        {% else %}<button type="button" class="page-btn" disabled>‹</button>{% endif %}
         {% for i in subscriptions.paginator.page_range %}
           {% if subscriptions.number == i %}
-          <button class="page-btn active">{{ i }}</button>
+          <button type="button" class="page-btn active">{{ i }}</button>
           {% elif i <= 3 or i >= subscriptions.paginator.num_pages|add:"-2" %}
           <a href="?page={{ i }}&{{ request.GET.urlencode }}" class="page-btn">{{ i }}</a>
           {% endif %}
         {% endfor %}
         {% if subscriptions.has_next %}
         <a href="?page={{ subscriptions.next_page_number }}&{{ request.GET.urlencode }}" class="page-btn">›</a>
-        {% else %}<button class="page-btn" disabled>›</button>{% endif %}
+        {% else %}<button type="button" class="page-btn" disabled>›</button>{% endif %}
       </div>
     </div>
   </div>

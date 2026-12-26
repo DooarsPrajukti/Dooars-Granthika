@@ -18,11 +18,11 @@
   --r-blue-800: #1e40af;
   --r-blue-900: #1e3a8a;
   --r-white:    #ffffff;
-  --r-bg:       #f0f5ff;
-  --r-border:   #dde8fb;
-  --r-text:     #0f1f3d;
-  --r-mid:      #3d5070;
-  --r-soft:     #6b7fa8;
+  --r-bg:       #FFFFFF;
+  --r-border:   #E2E8F0;
+  --r-text:     #1E293B;
+  --r-mid:      #334155;
+  --r-soft:     #64748B;
   --r-green:    #059669;
   --r-amber:    #d97706;
   --r-red:      #dc2626;
@@ -44,47 +44,45 @@
   color: var(--r-text);
 }
 
-/* ── Hero banner ────────────────────────────────────────────── */
+/* ── Hero banner (flat SaaS header matching Reference Image) ─ */
 .rpt-hero {
-  background: linear-gradient(130deg, var(--r-blue-900) 0%, var(--r-blue-700) 55%, #1e87f0 100%);
-  border-radius: var(--r-radius);
-  padding: 30px 36px;
-  margin-bottom: 24px;
+  background: transparent;
+  border-radius: 0;
+  padding: 4px 0 18px 16px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid #E5E9EF;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
   position: relative;
-  overflow: hidden;
 }
-.rpt-hero::before,
-.rpt-hero::after {
+.rpt-hero::before {
   content: '';
   position: absolute;
-  border-radius: 50%;
-  background: rgba(255,255,255,.05);
-  pointer-events: none;
+  left: 0; top: 4px; bottom: 18px; width: 4px;
+  border-radius: 999px;
+  background: #009EAE;
 }
-.rpt-hero::before { width: 260px; height: 260px; top: -80px; right: -60px; }
-.rpt-hero::after  { width: 160px; height: 160px; bottom: -70px; right: 80px; }
+.rpt-hero::after { display: none; }
 .rpt-hero-title {
-  font-size: 1.6rem;
+  font-size: 1.5rem;
   font-weight: 800;
-  color: #fff;
+  color: #263445;
   margin: 0 0 4px;
-  letter-spacing: -.03em;
+  letter-spacing: -.02em;
 }
 .rpt-hero-sub {
-  font-size: .85rem;
-  color: rgba(255,255,255,.65);
+  font-size: .875rem;
+  color: #64748B;
   font-weight: 500;
 }
 .rpt-hero-date {
   font-family: var(--r-mono);
   font-size: .8rem;
-  color: rgba(255,255,255,.55);
-  align-self: flex-end;
+  color: #64748B;
+  align-self: center;
 }
 
 /* ── KPI grid ───────────────────────────────────────────────── */
@@ -278,14 +276,14 @@
   font-family: var(--r-font);
 }
 .rpt-table thead th {
-  background: linear-gradient(135deg, var(--r-blue-50), #eef3ff);
-  color: var(--r-blue-800);
+  background: #E4F4FC;
+  color: #263445;
   font-size: .68rem;
   font-weight: 700;
   letter-spacing: .07em;
   text-transform: uppercase;
-  padding: 10px 16px;
-  border-bottom: 2px solid var(--r-blue-200);
+  padding: 11px 16px;
+  border-bottom: 2px solid #BCE2F4;
   white-space: nowrap;
 }
 .rpt-table tbody td {

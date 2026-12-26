@@ -1,0 +1,44 @@
+<span id="dg-topbar-bell-badge">
+    {% if unread_count %}
+        <span class="notif-bell-badge">{{ unread_count }}</span>
+    {% endif %}
+</span>
+
+<div id="dg-topbar-dropdown-content">
+    <div class="notif-dropdown__head">
+        <span class="notif-dropdown__title">
+            Notifications {% if unread_count %}({{ unread_count }} unread){% endif %}
+        </span>
+
+        {% if unread_count %}
+        <form method="post" action="{% url 'dashboard:notifications_read_all' %}" style="margin:0;">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next_url }}" />
+            <button type="submit" class="notif-dropdown__mark-all">Mark all read</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="notif-dropdown__list">
+        {% for n in recent_notifications %}
+        <a href="{% url 'dashboard:notification_open' n.pk %}" class="notif-dropdown__item {% if not n.is_read %}notif-dropdown__item--unread{% endif %}" data-notification-id="{{ n.pk }}" {% if not n.is_read %}data-unread="true"{% endif %}>
+            <span class="notif-dropdown__dot {% if n.is_read %}notif-dropdown__dot--read{% endif %}"></span>
+            <div class="notif-dropdown__body">
+                <strong>{{ n.title }}</strong>
+                <p>{{ n.message }}</p>
+                <small>{{ n.created_at|timesince }} ago</small>
+                {% if n.has_direct_action %}<span class="notif-dropdown__action">{{ n.action_label }} <i class="fas fa-arrow-right" aria-hidden="true"></i></span>{% endif %}
+            </div>
+        </a>
+        {% empty %}
+        <div class="notif-dropdown__empty">
+            <i class="fas fa-bell-slash"></i>
+            No notifications yet. New registrations, clearance requests and book pre-bookings appear here.
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="notif-dropdown__foot">
+        <a href="{% url 'dashboard:notifications' %}">Open Notifications Page &rarr;</a>
+    </div>
+</div>

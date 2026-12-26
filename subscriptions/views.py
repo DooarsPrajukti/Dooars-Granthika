@@ -17,22 +17,25 @@ URL map (see urls.py):
 
 from __future__ import annotations
 
+import json
 import uuid
+import logging
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from django.http import Http404, JsonResponse
+from django.core.cache import cache
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views import View
-from django.views.generic import (
-    CreateView, DeleteView, ListView, TemplateView, UpdateView,
-)
+from django.views.decorators.csrf import csrf_exempt
+from django.views.generic import DeleteView, ListView
 
-from .forms import PlanForm
 from .models import Payment, Plan, Subscription
 
 
@@ -54,55 +57,20 @@ TRIAL_DAYS = 14
 
 def _resolve_subscription(library):
     """
-    Fetch (or bootstrap) the library's subscription and apply any
-    expiry transitions automatically.  Always returns a Subscription.
-
-    Bootstrap logic (first-ever call, no Subscription row yet):
-      • If the library has never had a trial → start a 14-day trial on
-        the lowest-priced paid plan (Basic).
-      • Fallback (no paid plan found) → activate the Free plan directly.
-
-    Expiry logic (subscription row exists but has expired):
-      • Call sub.expire_to_free() to drop to the Free plan automatically.
+    Fetch the library's subscription, auto-assigning a published zero-cost/free
+    plan when missing, and apply expiry checks for paid subscriptions.
+    Paid plans are never assigned as a side effect here.
     """
-    # ── Fetch existing subscription ───────────────────────────────────────
+    from .models import ensure_library_free_subscription
+
     try:
         sub = library.subscription_detail
     except Subscription.DoesNotExist:
         sub = None
 
-    # ── Bootstrap: first-ever subscription for this library ───────────────
     if sub is None:
-        basic_plan = (
-            Plan.objects.filter(tier=Plan.TIER_BASIC, is_active=True).first()
-            or Plan.objects.filter(is_free=False, is_active=True).order_by("price").first()
-        )
-        free_plan = (
-            Plan.objects.filter(tier=Plan.TIER_FREE, is_free=True, is_active=True).first()
-            or Plan.objects.filter(is_free=True, is_active=True).first()
-        )
+        return ensure_library_free_subscription(library)
 
-        if basic_plan:
-            # First time → grant a trial on the Basic plan.
-            sub = Subscription(library=library, plan=basic_plan,
-                               expiry_date=date.today())  # overwritten below
-            sub.save()  # need a PK before activate_trial writes fields
-            sub.activate_trial(basic_plan, trial_days=TRIAL_DAYS)
-        elif free_plan:
-            # No paid plan configured → activate free directly.
-            sub = Subscription.objects.create(
-                library=library,
-                plan=free_plan,
-                start_date=date.today(),
-                expiry_date=date.today() + timedelta(days=36500),
-                status=Subscription.STATUS_ACTIVE,
-                trial_used=True,  # no trial available, skip forever
-            )
-        else:
-            return None
-        return sub
-
-    # ── Expiry check: auto-drop to free if subscription has lapsed ─────────
     if not sub.is_active:
         sub.expire_to_free()
         sub.refresh_from_db()
@@ -139,17 +107,19 @@ class PlansView(LoginRequiredMixin, View):
         library      = _get_library(request)
         subscription = _resolve_subscription(library)
         current_plan = subscription.plan if subscription else None
-        plans        = Plan.objects.filter(is_active=True).order_by("display_order", "price")
+        plans        = Plan.objects.filter(is_active=True, is_draft=False).exclude(slug__isnull=True).order_by("display_order", "price")
 
         # Annotate each plan: can the library still select it?
         # Free plan is always shown but never user-selectable (system-only).
         # A paid plan is selectable only if tier >= current tier.
-        current_rank = current_plan.tier_rank if current_plan else 0
         for plan in plans:
             plan.is_free_tier   = plan.is_free
-            plan.is_selectable  = (not plan.is_free) and plan.tier_rank >= current_rank
+            plan.is_downgrade   = bool(
+                current_plan and plan.tier and current_plan.tier
+                and plan.tier_rank < current_plan.tier_rank
+            )
+            plan.is_selectable  = (not plan.is_free) and not plan.is_downgrade
             plan.is_current     = current_plan and plan.pk == current_plan.pk
-            plan.is_downgrade   = plan.tier_rank < current_rank
 
         from .features import company_plans_configured
         unrestricted_mode = not company_plans_configured()
@@ -212,7 +182,7 @@ class CheckoutView(LoginRequiredMixin, View):
     template_name = "subscriptions/checkout.html"
 
     def _get_plan(self, slug):
-        return get_object_or_404(Plan, slug=slug, is_active=True)
+        return get_object_or_404(Plan, slug=slug, is_active=True, is_draft=False)
 
     def get(self, request, plan_slug):
         library = _get_library(request)
@@ -224,8 +194,9 @@ class CheckoutView(LoginRequiredMixin, View):
             messages.error(request, "This plan is not available for selection.")
             return redirect("subscriptions:plans")
 
-        current_rank = sub.plan.tier_rank if sub else 0
-        is_downgrade = plan.tier_rank < current_rank
+        is_downgrade = bool(
+            sub and plan.tier and sub.plan.tier and plan.tier_rank < sub.plan.tier_rank
+        )
 
         if is_downgrade:
             messages.error(
@@ -235,12 +206,17 @@ class CheckoutView(LoginRequiredMixin, View):
             )
             return redirect("subscriptions:plans")
 
+        from finance.razorpay_config import get_razorpay_credentials, is_razorpay_test_mode
+        credentials = get_razorpay_credentials(library, platform_only=True)
         return render(request, self.template_name, {
-            "plan":         plan,
-            "subscription": sub,
-            "library":      library,
-            "is_renewal":   sub and plan.pk == sub.plan.pk,
-            "on_trial":     sub.is_on_trial if sub else False,
+            "plan":          plan,
+            "subscription":  sub,
+            "library":       library,
+            "is_renewal":    sub and plan.pk == sub.plan.pk,
+            "on_trial":      sub.is_on_trial if sub else False,
+            "is_test_mode":  is_razorpay_test_mode(),
+            "gateway_ready": credentials.is_configured(),
+            "gateway_error": credentials.error_code,
         })
 
     def post(self, request, plan_slug):
@@ -249,13 +225,20 @@ class CheckoutView(LoginRequiredMixin, View):
         sub     = _resolve_subscription(library)
 
         # ── Block free-plan checkout (system-managed only) ─────────────────
-        if plan.is_free:
+        if plan.is_free or Decimal(plan.price) <= 0:
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return JsonResponse({"error": "This plan is not available for online checkout."}, status=400)
             messages.error(request, "This plan is not available for selection.")
             return redirect("subscriptions:plans")
 
         # ── Hard block: never allow a user-initiated downgrade ─────────────
         current_rank = sub.plan.tier_rank if sub else 0
         if plan.tier_rank < current_rank:
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return JsonResponse(
+                    {"error": f"Downgrade not allowed. You are currently on {sub.plan.name}."},
+                    status=400,
+                )
             messages.error(
                 request,
                 f"Downgrade not allowed. You are currently on {sub.plan.name}. "
@@ -263,8 +246,58 @@ class CheckoutView(LoginRequiredMixin, View):
             )
             return redirect("subscriptions:plans")
 
-        from django.conf import settings
-        allow_demo = getattr(settings, "ALLOW_DEMO_CHECKOUT", settings.DEBUG)
+        from finance.razorpay_config import get_razorpay_credentials
+        credentials = get_razorpay_credentials(library, platform_only=True)
+        if not credentials.is_configured():
+            msg = (
+                "Live Razorpay keys are blocked while Test Mode is active. Configure Test Mode keys (rzp_test_...) in .env."
+                if credentials.error_code == "live_key_blocked"
+                else "Razorpay Test Mode is not configured. Check platform test keys in .env."
+            )
+            return JsonResponse({"error": msg}, status=503)
+
+        try:
+            import razorpay
+        except ImportError:
+            return JsonResponse({"error": "Razorpay support is not installed on the server."}, status=503)
+
+        is_renewal = bool(sub and plan.pk == sub.plan.pk)
+        purpose = f"{plan.name} — Subscription {'Renewal' if is_renewal else 'Upgrade'}"
+
+        existing_payment = Payment.objects.filter(
+            library=library,
+            plan=plan,
+            amount=plan.price,
+            payment_method=Payment.METHOD_RAZORPAY,
+            status=Payment.STATUS_PENDING,
+            gateway_response__order_status="created",
+        ).exclude(gateway_order_id="").order_by("-created_at").first()
+        if existing_payment:
+            from finance.razorpay_service import amount_to_paise
+            return JsonResponse({
+                "payment_id": str(existing_payment.payment_id),
+                "order_id": existing_payment.gateway_order_id,
+                "key_id": credentials.key_id,
+                "amount": amount_to_paise(existing_payment.amount),
+                "currency": existing_payment.currency or "INR",
+                "name": library.library_name,
+                "description": purpose,
+                "test_mode": True,
+                "verify_url": reverse("subscriptions:payment_verify", kwargs={"payment_id": existing_payment.payment_id}),
+                "abort_url": reverse("subscriptions:payment_abort", kwargs={"payment_id": existing_payment.payment_id}),
+                "status_url": reverse("subscriptions:payment_status", kwargs={"payment_id": existing_payment.payment_id}),
+                "reconcile_url": reverse("subscriptions:payment_reconcile", kwargs={"payment_id": existing_payment.payment_id}),
+            })
+
+        # Close stale pre-integration pseudo-orders so a retry does not leave
+        # the old fabricated order ID pending forever.
+        Payment.objects.filter(
+            library=library, plan=plan, status=Payment.STATUS_PENDING,
+        ).exclude(gateway_response__order_status="created").update(
+            status=Payment.STATUS_FAILED,
+            notes="Replaced by a real Razorpay Test Mode order.",
+            updated_at=timezone.now(),
+        )
 
         payment = Payment.objects.create(
             library=library,
@@ -273,18 +306,50 @@ class CheckoutView(LoginRequiredMixin, View):
             payment_method=Payment.METHOD_RAZORPAY,
             status=Payment.STATUS_PENDING,
             initiated_by=request.user,
-            gateway_order_id=f"order_{uuid.uuid4().hex[:12].upper()}",
+            gateway_response={"stage": "initiated", "purpose": purpose, "test_mode": True},
         )
+        try:
+            client = razorpay.Client(auth=(credentials.key_id, credentials.key_secret))
+            from finance.razorpay_service import amount_to_paise
+            amount_paise = amount_to_paise(plan.price)
+            order = client.order.create({
+                "amount": amount_paise,
+                "currency": payment.currency or "INR",
+                "receipt": f"SUB-{payment.payment_id.hex[:20]}",
+                "notes": {
+                    "payment_id": str(payment.payment_id),
+                    "library_id": str(library.pk),
+                    "plan_slug": plan.slug,
+                    "purpose": purpose[:120],
+                },
+            })
+            payment.gateway_order_id = order["id"]
+            payment.gateway_response = {
+                "stage": "initiated",
+                "purpose": purpose,
+                "test_mode": True,
+                "order_status": order.get("status", "created"),
+            }
+            payment.save(update_fields=["gateway_order_id", "gateway_response", "updated_at"])
+        except Exception:
+            payment.mark_failed(notes="Razorpay could not create the order. Check server logs and test credentials.")
+            logging.getLogger(__name__).error("Razorpay order creation failed for subscription payment %s", payment.payment_id)
+            return JsonResponse({"error": "Could not create a Razorpay test order. Verify the test keys and try again."}, status=502)
 
-        if allow_demo or plan.price == 0:
-            payment.mark_success()
-            messages.success(request, f"Payment successful! You're now on the {plan.name} plan.")
-        else:
-            messages.info(
-                request,
-                "Payment initiated and pending verification. Complete payment or contact support to activate."
-            )
-        return redirect("subscriptions:payment_status", payment_id=payment.payment_id)
+        return JsonResponse({
+            "payment_id": str(payment.payment_id),
+            "order_id": payment.gateway_order_id,
+            "key_id": credentials.key_id,
+            "amount": amount_paise,
+            "currency": payment.currency or "INR",
+            "name": library.library_name,
+            "description": purpose,
+            "test_mode": True,
+            "verify_url": reverse("subscriptions:payment_verify", kwargs={"payment_id": payment.payment_id}),
+            "abort_url": reverse("subscriptions:payment_abort", kwargs={"payment_id": payment.payment_id}),
+            "status_url": reverse("subscriptions:payment_status", kwargs={"payment_id": payment.payment_id}),
+            "reconcile_url": reverse("subscriptions:payment_reconcile", kwargs={"payment_id": payment.payment_id}),
+        })
 
 
 class PaymentStatusView(LoginRequiredMixin, View):
@@ -297,11 +362,250 @@ class PaymentStatusView(LoginRequiredMixin, View):
     def get(self, request, payment_id):
         library = _get_library(request)
         payment = get_object_or_404(Payment, payment_id=payment_id, library=library)
+        meta = payment.gateway_response if isinstance(payment.gateway_response, dict) else {}
+        stage = meta.get("stage", "")
+        from finance.razorpay_config import is_razorpay_test_mode
         return render(request, self.template_name, {
             "payment":      payment,
             "plan":         payment.plan,
             "subscription": _get_or_create_subscription(library),
+            "is_cancelled": payment.status == Payment.STATUS_FAILED and stage == "cancelled",
+            "purpose":      meta.get("purpose") or f"{payment.plan.name} Subscription",
+            "is_test_mode": is_razorpay_test_mode(),
         })
+
+
+class PaymentVerifyView(LoginRequiredMixin, View):
+    """Verify a Razorpay checkout callback before activating a paid plan."""
+
+    def post(self, request, payment_id):
+        library = _get_library(request)
+        payment = get_object_or_404(Payment, payment_id=payment_id, library=library)
+        status_url = reverse("subscriptions:payment_status", kwargs={"payment_id": payment.payment_id})
+        if payment.status == Payment.STATUS_SUCCESS:
+            return JsonResponse({"ok": True, "status_url": status_url})
+        if payment.status != Payment.STATUS_PENDING or not payment.gateway_order_id:
+            return JsonResponse({"error": "This payment order is no longer pending.", "status_url": status_url}, status=409)
+
+        order_id = (request.POST.get("razorpay_order_id") or "").strip()
+        gateway_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+        signature = (request.POST.get("razorpay_signature") or "").strip()
+        if order_id != payment.gateway_order_id or not gateway_payment_id or not signature:
+            return JsonResponse({"error": "Razorpay returned incomplete or mismatched payment details."}, status=400)
+
+        from finance.razorpay_config import get_razorpay_credentials
+        credentials = get_razorpay_credentials(library, platform_only=True)
+        if not credentials.is_configured():
+            return JsonResponse({"error": "Razorpay Test Mode credentials are not configured."}, status=503)
+        try:
+            import razorpay
+            from finance.razorpay_service import RazorpayVerificationError, verify_and_capture_payment
+            client = razorpay.Client(auth=(credentials.key_id, credentials.key_secret))
+            remote_payment, remote_order = verify_and_capture_payment(
+                client,
+                order_id=order_id,
+                payment_id=gateway_payment_id,
+                signature=signature,
+                amount=payment.amount,
+                currency=payment.currency or "INR",
+            )
+        except RazorpayVerificationError as exc:
+            logging.getLogger(__name__).warning("Razorpay verification rejected payment %s: %s", payment.payment_id, exc)
+            return JsonResponse({"error": str(exc), "status_url": status_url}, status=400)
+        except Exception:
+            logging.getLogger(__name__).warning("Razorpay verification failed for subscription payment %s", payment.payment_id)
+            return JsonResponse({"error": "Razorpay has not confirmed this payment. It remains pending.", "status_url": status_url}, status=400)
+
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            locked = Payment.objects.select_for_update().get(pk=payment.pk)
+            if locked.status == Payment.STATUS_PENDING:
+                meta = dict(locked.gateway_response or {})
+                meta.update({
+                    "stage": "captured",
+                    "payment_status": remote_payment.get("status"),
+                    "order_status": remote_order.get("status"),
+                    "method": remote_payment.get("method", "razorpay"),
+                    "test_mode": True,
+                })
+                locked.gateway_payment_id = gateway_payment_id
+                locked.gateway_signature = signature
+                locked.gateway_response = meta
+                locked.save(update_fields=["gateway_payment_id", "gateway_signature", "gateway_response", "updated_at"])
+                locked.mark_success()
+            if locked.status != Payment.STATUS_SUCCESS:
+                return JsonResponse({"error": "This payment was already closed and was not activated.", "status_url": status_url}, status=409)
+
+        return JsonResponse({"ok": True, "status_url": status_url})
+
+
+class PaymentAbortView(LoginRequiredMixin, View):
+    """Record a cancelled or failed Razorpay Checkout modal attempt on a pending payment."""
+
+    def post(self, request, payment_id):
+        library = _get_library(request)
+        payment = get_object_or_404(Payment, payment_id=payment_id, library=library)
+        status_url = reverse("subscriptions:payment_status", kwargs={"payment_id": payment.payment_id})
+
+        if payment.status == Payment.STATUS_SUCCESS:
+            return JsonResponse({"ok": True, "status": payment.status, "status_url": status_url})
+
+        outcome = (request.POST.get("outcome") or "cancelled").strip().lower()
+        if outcome not in {"cancelled", "failed"}:
+            outcome = "failed"
+        reason = (request.POST.get("reason") or "").strip()[:300]
+        if not reason:
+            reason = (
+                "Checkout window closed before payment completed."
+                if outcome == "cancelled"
+                else "Test payment failed at Razorpay Checkout."
+            )
+        gateway_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()[:120]
+
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            locked = Payment.objects.select_for_update().get(pk=payment.pk)
+            if locked.status == Payment.STATUS_PENDING:
+                meta = dict(locked.gateway_response or {})
+                meta.update({"stage": outcome, "reason": reason, "test_mode": True})
+                locked.gateway_response = meta
+                if gateway_payment_id and not locked.gateway_payment_id:
+                    locked.gateway_payment_id = gateway_payment_id
+                locked.save(update_fields=["gateway_response", "gateway_payment_id", "updated_at"])
+                locked.mark_failed(notes=reason)
+
+        return JsonResponse({"ok": True, "status": Payment.STATUS_FAILED, "stage": outcome, "status_url": status_url})
+
+
+class PaymentReconcileView(LoginRequiredMixin, View):
+    """Server-side check against Razorpay API to reconcile a pending payment."""
+
+    def post(self, request, payment_id):
+        library = _get_library(request)
+        payment = get_object_or_404(Payment, payment_id=payment_id, library=library)
+        status_url = reverse("subscriptions:payment_status", kwargs={"payment_id": payment.payment_id})
+
+        if payment.status == Payment.STATUS_SUCCESS:
+            messages.success(request, "This payment is already verified and active.")
+            return redirect(status_url)
+
+        if not payment.gateway_order_id:
+            messages.error(request, "No Razorpay Order ID exists on this attempt. Please start a new payment.")
+            return redirect(status_url)
+
+        from finance.razorpay_config import get_razorpay_credentials
+        from finance.razorpay_service import RazorpayVerificationError, reconcile_razorpay_order
+        credentials = get_razorpay_credentials(library, platform_only=True)
+        if not credentials.is_configured():
+            messages.error(request, "Razorpay Test Mode credentials are not configured.")
+            return redirect(status_url)
+
+        try:
+            import razorpay
+            client = razorpay.Client(auth=(credentials.key_id, credentials.key_secret))
+            result = reconcile_razorpay_order(
+                client,
+                order_id=payment.gateway_order_id,
+                amount=payment.amount,
+                currency=payment.currency or "INR",
+            )
+        except RazorpayVerificationError as exc:
+            messages.error(request, str(exc))
+            return redirect(status_url)
+        except Exception:
+            messages.error(request, "Could not reach Razorpay to verify this order.")
+            return redirect(status_url)
+
+        state = result.get("state")
+        remote_payment = result.get("payment") or {}
+        if state == "captured":
+            from django.db import transaction as db_txn
+            with db_txn.atomic():
+                locked = Payment.objects.select_for_update().get(pk=payment.pk)
+                meta = dict(locked.gateway_response or {})
+                recoverable_cancel = locked.status == Payment.STATUS_FAILED and meta.get("stage") in {"cancelled", "failed"}
+                if recoverable_cancel:
+                    locked.status = Payment.STATUS_PENDING
+                    locked.save(update_fields=["status", "updated_at"])
+                if locked.status == Payment.STATUS_PENDING:
+                    meta.update({
+                        "stage": "captured",
+                        "reconciled": True,
+                        "payment_status": remote_payment.get("status", "captured"),
+                        "order_status": (result.get("order") or {}).get("status", "paid"),
+                    })
+                    locked.gateway_payment_id = remote_payment.get("id", locked.gateway_payment_id)
+                    locked.gateway_response = meta
+                    locked.save(update_fields=["gateway_payment_id", "gateway_response", "updated_at"])
+                    locked.mark_success()
+            messages.success(request, f"Payment verified! {payment.plan.name} is now active.")
+        elif state == "failed":
+            reason = result.get("reason") or "Payment failed at Razorpay."
+            from django.db import transaction as db_txn
+            with db_txn.atomic():
+                locked = Payment.objects.select_for_update().get(pk=payment.pk)
+                if locked.status == Payment.STATUS_PENDING:
+                    meta = dict(locked.gateway_response or {})
+                    meta.update({"stage": "failed", "reason": reason})
+                    locked.gateway_response = meta
+                    locked.gateway_payment_id = remote_payment.get("id", locked.gateway_payment_id)
+                    locked.save(update_fields=["gateway_response", "gateway_payment_id", "updated_at"])
+                    locked.mark_failed(notes=reason)
+            messages.error(request, reason)
+        else:
+            messages.info(request, "Razorpay still shows this order as pending payment.")
+
+        return redirect(status_url)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class SubscriptionRazorpayWebhookView(View):
+    """Platform webhook for SaaS subscription payments (optional for local dev)."""
+
+    def post(self, request):
+        from finance.razorpay_config import get_razorpay_credentials, verify_razorpay_webhook_signature
+        credentials = get_razorpay_credentials(platform_only=True)
+        if not credentials.webhook_secret:
+            return HttpResponse(status=403)
+
+        signature = request.headers.get("X-Razorpay-Signature", "")
+        if not verify_razorpay_webhook_signature(request.body, signature, credentials.webhook_secret):
+            return HttpResponse(status=400)
+
+        event_id = (request.headers.get("X-Razorpay-Event-Id") or "").strip()
+        event_cache_key = f"rzp_sub_evt:{event_id}" if event_id else ""
+        if event_cache_key and cache.get(event_cache_key):
+            return HttpResponse(status=200)
+
+        try:
+            payload = json.loads(request.body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return HttpResponse(status=400)
+
+        event = payload.get("event", "")
+        if event not in {"payment.authorized", "payment.captured", "payment.failed", "order.paid"}:
+            return HttpResponse(status=200)
+
+        data = payload.get("payload") or {}
+        payment_entity = (data.get("payment") or {}).get("entity") or {}
+        order_entity = (data.get("order") or {}).get("entity") or {}
+        order_id = payment_entity.get("order_id") or order_entity.get("id") or ""
+        if not order_id:
+            return HttpResponse(status=200)
+
+        sub_payment = Payment.objects.select_related("library").filter(gateway_order_id=order_id).first()
+        if sub_payment is None:
+            return HttpResponse(status=200)
+
+        from finance.razorpay_webhooks import process_razorpay_event
+        try:
+            process_razorpay_event(sub_payment.library, event, payload)
+        except Exception:
+            logging.getLogger(__name__).exception("Razorpay subscription webhook processing failed for order %s", order_id)
+            return HttpResponse(status=500)
+        if event_cache_key:
+            cache.set(event_cache_key, 1, timeout=86400)
+        return HttpResponse(status=200)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -309,43 +613,22 @@ class PaymentStatusView(LoginRequiredMixin, View):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class AdminPlanListView(SuperuserRequiredMixin, ListView):
-    model               = Plan
-    template_name       = "subscriptions/admin/plan_list.html"
-    context_object_name = "plans"
-    queryset            = Plan.objects.order_by("display_order", "price")
+    def get(self, request, *args, **kwargs):
+        return redirect("superuser:plans_list")
 
 
-class AdminPlanCreateView(SuperuserRequiredMixin, CreateView):
-    model         = Plan
-    form_class    = PlanForm
-    template_name = "subscriptions/admin/plan_form.html"
-    success_url   = reverse_lazy("subscriptions:admin_plan_list")
+class AdminPlanCreateView(SuperuserRequiredMixin, View):
+    def get(self, request, *args, **kwargs):
+        return redirect("superuser:plan_create")
 
-    def form_valid(self, form):
-        form.instance.created_by = self.request.user
-        messages.success(self.request, "Plan created successfully.")
-        return super().form_valid(form)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["action"] = "Create"
-        return ctx
+    post = get
 
 
-class AdminPlanEditView(SuperuserRequiredMixin, UpdateView):
-    model         = Plan
-    form_class    = PlanForm
-    template_name = "subscriptions/admin/plan_form.html"
-    success_url   = reverse_lazy("subscriptions:admin_plan_list")
+class AdminPlanEditView(SuperuserRequiredMixin, View):
+    def get(self, request, pk, *args, **kwargs):
+        return redirect("superuser:plan_edit", pk=pk)
 
-    def form_valid(self, form):
-        messages.success(self.request, "Plan updated successfully.")
-        return super().form_valid(form)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["action"] = "Edit"
-        return ctx
+    post = get
 
 
 class AdminPlanDeleteView(SuperuserRequiredMixin, DeleteView):
@@ -374,7 +657,7 @@ class AdminPlanDeleteView(SuperuserRequiredMixin, DeleteView):
 @login_required
 def plan_detail_api(request, plan_slug):
     """JSON endpoint: return plan feature list for dynamic comparison."""
-    plan = get_object_or_404(Plan, slug=plan_slug, is_active=True)
+    plan = get_object_or_404(Plan, slug=plan_slug, is_active=True, is_draft=False)
     return JsonResponse({
         "name":          plan.name,
         "price":         str(plan.price),

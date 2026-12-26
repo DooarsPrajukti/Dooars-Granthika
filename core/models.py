@@ -103,6 +103,44 @@ class OTPVerification(models.Model):
         return timezone.now() > self.expires_at
 
 
+class EmailDelivery(models.Model):
+    """Persisted email outbox entry with delivery state and bounded retries."""
+
+    STATUS_PENDING = "pending"
+    STATUS_SENDING = "sending"
+    STATUS_SENT = "sent"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_SENDING, "Sending"),
+        (STATUS_SENT, "Sent"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    template_key = models.CharField(max_length=80, db_index=True)
+    dedupe_key = models.CharField(max_length=160, unique=True, null=True, blank=True)
+    recipient = models.EmailField(db_index=True)
+    subject = models.CharField(max_length=255)
+    plain_message = models.TextField(blank=True)
+    html_message = models.TextField(blank=True)
+    attachments = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    last_error = models.TextField(blank=True)
+    next_retry_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "next_retry_at"], name="core_emaild_status_cdda7c_idx")]
+
+    def __str__(self):
+        return f"{self.template_key}: {self.recipient} ({self.status})"
+
+
 DEFAULT_FEATURE_ITEMS = [
     {
         "icon": "🎯",
@@ -304,3 +342,94 @@ class GoogleDriveBackupConnection(models.Model):
 
     def __str__(self):
         return f"DriveBackup({self.user.username} -> {self.drive_folder_name or 'unassigned'})"
+
+
+class SystemErrorLog(models.Model):
+    """Centralized, sensitive-data-sanitized application error log."""
+
+    SEVERITY_CRITICAL = "critical"
+    SEVERITY_HIGH     = "high"
+    SEVERITY_MEDIUM   = "medium"
+    SEVERITY_LOW      = "low"
+    SEVERITY_CHOICES = [
+        (SEVERITY_CRITICAL, "Critical"),
+        (SEVERITY_HIGH,     "High"),
+        (SEVERITY_MEDIUM,   "Medium"),
+        (SEVERITY_LOW,      "Low"),
+    ]
+
+    STATUS_NEW           = "new"
+    STATUS_INVESTIGATING = "investigating"
+    STATUS_RESOLVED      = "resolved"
+    STATUS_IGNORED       = "ignored"
+    STATUS_CHOICES = [
+        (STATUS_NEW,           "New"),
+        (STATUS_INVESTIGATING, "Investigating"),
+        (STATUS_RESOLVED,      "Resolved"),
+        (STATUS_IGNORED,       "Ignored"),
+    ]
+
+    error_id       = models.CharField(max_length=40, unique=True, db_index=True)
+    status_code    = models.PositiveIntegerField(default=500, db_index=True)
+    error_type     = models.CharField(max_length=160, db_index=True)
+    message        = models.TextField(blank=True)
+    module         = models.CharField(max_length=80, blank=True, db_index=True)
+    request_method = models.CharField(max_length=16, blank=True)
+    url            = models.CharField(max_length=500, blank=True)
+    request_id     = models.CharField(max_length=64, blank=True, db_index=True)
+    correlation_id = models.CharField(max_length=64, blank=True, db_index=True)
+
+    library        = models.ForeignKey(
+        "accounts.Library",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="system_error_logs",
+    )
+    user           = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="system_error_logs",
+    )
+
+    stack_trace    = models.TextField(blank=True)
+    request_meta   = models.JSONField(default=dict, blank=True)
+    environment    = models.CharField(max_length=32, default="production")
+    severity       = models.CharField(
+        max_length=20,
+        choices=SEVERITY_CHOICES,
+        default=SEVERITY_MEDIUM,
+        db_index=True,
+    )
+    status         = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_NEW,
+        db_index=True,
+    )
+    resolution_notes = models.TextField(blank=True)
+    resolved_by      = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_system_error_logs",
+    )
+    resolved_at    = models.DateTimeField(null=True, blank=True)
+    created_at     = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at     = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "System Error Log"
+        verbose_name_plural = "System Error Logs"
+        indexes = [
+            models.Index(fields=["status_code", "created_at"]),
+            models.Index(fields=["severity", "status"]),
+            models.Index(fields=["module", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.error_id} [{self.status_code}] {self.error_type}"

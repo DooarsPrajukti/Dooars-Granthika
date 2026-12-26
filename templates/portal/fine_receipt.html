@@ -22,6 +22,9 @@
     {% if payment.gateway_payment_id %}
     <div style="color:#64748b;">Gateway Ref</div><div><code>{{ payment.gateway_payment_id }}</code></div>
     {% endif %}
+    {% if payment.gateway_order_id %}
+    <div style="color:#64748b;">Razorpay Order</div><div><code>{{ payment.gateway_order_id }}</code></div>
+    {% endif %}
   </div>
   <div style="margin-top:20px;display:flex;gap:10px;">
     <button type="button" onclick="window.print()" class="btn btn-primary btn-sm">

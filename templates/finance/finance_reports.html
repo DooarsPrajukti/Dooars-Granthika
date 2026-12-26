@@ -137,33 +137,33 @@
   ══════════════════════════════════════════════════════ #} {% endcomment %}
   <div class="fin-quick-row">
 
-    <a href="{% url 'finance:process_payment' %}" class="fin-quick-link">
+    {% if admin_feature_access.payment_management %}<a href="{% url 'finance:process_payment' %}" class="fin-quick-link">
       <div class="fin-quick-link__icon fin-quick-link__icon--green">
         <i class="fas fa-hand-holding-dollar"></i>
       </div>
       <span class="fin-quick-link__label">Process Payment</span>
-    </a>
+    </a>{% endif %}
 
-    <a href="{% url 'finance:add_expense' %}" class="fin-quick-link">
+    {% if admin_feature_access.expense_management %}<a href="{% url 'finance:add_expense' %}" class="fin-quick-link">
       <div class="fin-quick-link__icon fin-quick-link__icon--amber">
         <i class="fas fa-receipt"></i>
       </div>
       <span class="fin-quick-link__label">Add Expense</span>
-    </a>
+    </a>{% endif %}
 
-    <a href="{% url 'finance:income_list' %}" class="fin-quick-link">
+    {% if admin_feature_access.income_management %}<a href="{% url 'finance:income_list' %}" class="fin-quick-link">
       <div class="fin-quick-link__icon fin-quick-link__icon--blue">
         <i class="fas fa-list-check"></i>
       </div>
       <span class="fin-quick-link__label">Income List</span>
-    </a>
+    </a>{% endif %}
 
-    <a href="{% url 'finance:audit_log' %}" class="fin-quick-link">
+    {% if admin_feature_access.finance_audit_log %}<a href="{% url 'finance:audit_log' %}" class="fin-quick-link">
       <div class="fin-quick-link__icon fin-quick-link__icon--indigo">
         <i class="fas fa-shield-halved"></i>
       </div>
       <span class="fin-quick-link__label">Audit Log</span>
-    </a>
+    </a>{% endif %}
 
   </div><!-- /.fin-quick-row -->
 

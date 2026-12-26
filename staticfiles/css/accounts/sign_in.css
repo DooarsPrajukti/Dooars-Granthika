@@ -17,12 +17,12 @@
   --ink-glow: #42a5f5;
   --gold: #c9a84c;
   --gold-light: #f0d080;
-  --parchment: #faf7f0;
-  --paper: #ffffff;
-  --text-heading: #1a1a2e;
-  --text-body: #4a5568;
-  --text-muted: #8a9bb5;
-  --border-soft: rgba(180, 160, 120, 0.2);
+  --parchment: #FFFFFF;
+  --paper: #FFFFFF;
+  --text-heading: #273244;
+  --text-body: #475569;
+  --text-muted: #64748B;
+  --border-soft: #E5E7EB;
   --shadow-book: rgba(15, 52, 96, 0.25);
 }
 
@@ -259,7 +259,7 @@ body {
 .login-container,
 .register-container,
 .forgot-container {
-  background: var(--parchment);
+  background: #FFFFFF;
   border: none;
   border-radius: 0;
   padding: 0;

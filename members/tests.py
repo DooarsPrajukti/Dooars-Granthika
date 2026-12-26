@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import Library
@@ -12,6 +12,7 @@ from transactions.models import Transaction
 User = get_user_model()
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class MemberDetailTemplateTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="lib_admin", password="secret")
@@ -94,6 +95,7 @@ class MemberDetailTemplateTests(TestCase):
         self.assertIn("Legacy Author", html)
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class TeacherRetirementClearanceTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="ret_admin", password="secret")
@@ -214,6 +216,7 @@ class TeacherRetirementClearanceTests(TestCase):
         self.assertEqual(self.teacher.status, "retired")
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class Module1MemberIdCardImportPromoteTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="m1_admin", password="secret")
@@ -250,12 +253,159 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
         self.assertTrue(resp.content.startswith(b"%PDF"))
+        self.assertIn("membership_card_A5_", resp.get("Content-Disposition", ""))
+        # Verify A5 landscape dimensions (~595.3 x 419.5 pt), CMYK / TrimBox & Inside book-fold layout
+        self.assertRegex(resp.content.decode("latin1", errors="ignore"), r"/MediaBox\s*\[\s*0\s+0\s+595\.\d+\s+419\.\d+\s*\]")
+        from io import BytesIO
+        from pypdf import PdfReader
+        reader = PdfReader(BytesIO(resp.content))
+        self.assertEqual(len(reader.pages), 1)
+        pdf_text = reader.pages[0].extract_text() or ""
+        for expected in (
+            "CENTER FOLD LINE",
+            "MEMBER INFORMATION & CREDENTIALS",
+            "BARCODE, VERIFICATION QR & RULES",
+            "MEMBERSHIP VERIFICATION & INSTRUCTIONS",
+            "Verification QR",
+            "Member Photo",
+            "ISSUED DATE",
+            "JOINED DATE",
+            "AREA CLASSIFICATION",
+            "GOVERNMENT ID TYPE",
+            "GOVERNMENT ID NUMBER",
+            "REGISTERED ADDRESS",
+            "Authorized Librarian",
+            "OFFICIAL",
+            "LIBRARY SEAL",
+        ):
+            self.assertIn(expected, pdf_text)
+
+        # Verify Side A (Outside Front & Back Cover) PDF + Duplex + 3mm Bleed PDF
+        out_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=outside")
+        self.assertEqual(out_resp.status_code, 200)
+        out_reader = PdfReader(BytesIO(out_resp.content))
+        self.assertEqual(len(out_reader.pages), 1)
+        out_text = out_reader.pages[0].extract_text() or ""
+        self.assertIn("OFFICIAL LIBRARY CREDENTIAL", out_text)
+        self.assertIn("LIBRARY MEMBERSHIP CARD", out_text)
+        self.assertIn("Powered by Dooars Granthika", out_text)
+        self.assertIn("Developed by Dooars Prajukti", out_text)
+
+        duplex_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=duplex")
+        self.assertEqual(duplex_resp.status_code, 200)
+        duplex_reader = PdfReader(BytesIO(duplex_resp.content))
+        self.assertEqual(len(duplex_reader.pages), 2)
+
+        bleed_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=outside&bleed=1")
+        self.assertEqual(bleed_resp.status_code, 200)
+        bleed_reader = PdfReader(BytesIO(bleed_resp.content))
+        self.assertAlmostEqual(float(bleed_reader.pages[0].mediabox.width), 612.28, delta=1)
+        self.assertAlmostEqual(float(bleed_reader.pages[0].mediabox.height), 436.54, delta=1)
+
+        # Verify Admin Complete Preview Studio renders all preview panels & mockup
+        studio_resp = self.client.get(reverse("members:member_id_card_preview", args=[stu.pk]))
+        self.assertEqual(studio_resp.status_code, 200)
+        self.assertContains(studio_resp, "Folded Final Card Mockup")
+        self.assertContains(studio_resp, "Side A &mdash; Outside Design")
+        self.assertContains(studio_resp, "Side B &mdash; Inside Design")
 
         portal_user, _, _ = provision_portal_account(stu, library=self.library, send_email=False)
         self.client.force_login(portal_user)
-        p_resp = self.client.get(reverse("portal:id_card"))
+        p_page = self.client.get(reverse("portal:id_card"))
+        self.assertEqual(p_page.status_code, 200)
+        self.assertContains(p_page, "Folded Final Card Mockup")
+        p_resp = self.client.get(reverse("portal:id_card_download"))
         self.assertEqual(p_resp.status_code, 200)
         self.assertTrue(p_resp.content.startswith(b"%PDF"))
+        self.assertIn("membership_card_A5_", p_resp.get("Content-Disposition", ""))
+        self.assertRegex(p_resp.content.decode("latin1", errors="ignore"), r"/MediaBox\s*\[\s*0\s+0\s+595\.\d+\s+419\.\d+\s*\]")
+        p_duplex = self.client.get(reverse("portal:id_card_download") + "?side=duplex")
+        self.assertEqual(p_duplex.status_code, 200)
+        self.assertEqual(len(PdfReader(BytesIO(p_duplex.content)).pages), 2)
+
+    def test_onboarding_emails_include_confirmation_login_id_and_a5_card_for_all_roles(self):
+        from io import BytesIO
+        from django.core import mail
+        from pypdf import PdfReader
+        from members.models import Course, Department
+
+        dept = Department.objects.create(owner=self.owner, name="Computer Science")
+        course = Course.objects.create(owner=self.owner, name="B.Tech")
+        self.library.institute_type = "college_library"
+        self.library.save(update_fields=["institute_type", "updated_at"])
+
+        mail.outbox.clear()
+        resp_stu = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "student",
+                "first_name": "Aarav",
+                "last_name": "Das",
+                "email": "aarav.stu@example.com",
+                "phone": "9876543001",
+                "date_of_birth": "2004-06-15",
+                "gender": "M",
+                "department": str(dept.pk),
+                "course": str(course.pk),
+                "roll_number": "CS101",
+                "admission_year": "2024",
+                "status": "active",
+            },
+        )
+        self.assertEqual(resp_stu.status_code, 302)
+        stu = Member.objects.get(owner=self.owner, email="aarav.stu@example.com")
+
+        resp_tea = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "teacher",
+                "first_name": "Meera",
+                "last_name": "Sen",
+                "email": "meera.tea@example.com",
+                "phone": "9876543002",
+                "date_of_birth": "1985-03-20",
+                "gender": "F",
+                "department": str(dept.pk),
+                "specialization": "Assistant Professor",
+                "status": "active",
+            },
+        )
+        self.assertEqual(resp_tea.status_code, 302)
+        tea = Member.objects.get(owner=self.owner, email="meera.tea@example.com")
+
+        self.library.institute_type = "public_library"
+        self.library.save(update_fields=["institute_type", "updated_at"])
+        resp_gen = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "general",
+                "first_name": "Kunal",
+                "last_name": "Roy",
+                "email": "kunal.gen@example.com",
+                "phone": "9876543003",
+                "date_of_birth": "1995-11-10",
+                "gender": "M",
+                "area_type": "urban",
+                "occupation": "Writer",
+                "status": "active",
+            },
+        )
+        self.assertEqual(resp_gen.status_code, 302)
+        gen = Member.objects.get(owner=self.owner, email="kunal.gen@example.com")
+
+        self.assertEqual(len(mail.outbox), 3)
+        for member_obj, email_msg in zip((stu, tea, gen), mail.outbox):
+            self.assertEqual(email_msg.to, [member_obj.email])
+            self.assertIn(member_obj.member_id, email_msg.body)
+            self.assertIn("OTP", email_msg.body)
+            self.assertEqual(len(email_msg.attachments), 1)
+            att_name, att_bytes, att_mime = email_msg.attachments[0]
+            self.assertEqual(att_mime, "application/pdf")
+            self.assertTrue(att_name.startswith(f"membership_card_A5_{member_obj.member_id}"))
+            card_reader = PdfReader(BytesIO(att_bytes))
+            self.assertEqual(len(card_reader.pages), 1)
+            self.assertAlmostEqual(float(card_reader.pages[0].mediabox.width), 595.28, delta=1)
+            self.assertAlmostEqual(float(card_reader.pages[0].mediabox.height), 419.53, delta=1)
 
     def test_bulk_member_import_csv_and_template(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -286,7 +436,13 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             {"step": "confirm", "selected_rows": [valid_row]},
         )
         self.assertRedirects(conf_resp, reverse("members:members_list"))
-        self.assertTrue(Member.objects.filter(owner=self.owner, email="ankit.bulk@example.com").exists())
+        imported = Member.objects.get(owner=self.owner, email="ankit.bulk@example.com")
+        from django.core import mail
+        matching = [m for m in mail.outbox if imported.email in m.to]
+        self.assertEqual(len(matching), 1)
+        self.assertIn(imported.member_id, matching[0].body)
+        self.assertEqual(len(matching[0].attachments), 1)
+        self.assertTrue(matching[0].attachments[0][0].startswith("membership_card_A5_"))
 
     def test_batch_promote_and_passout_skips_dues(self):
         from members.models import AcademicYear, Semester
@@ -375,3 +531,43 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         for url_name in ("members:members_list", "members:member_add", "members:member_import_bulk", "members:member_batch_promote"):
             resp = self.client.get(reverse(url_name))
             self.assertRedirects(resp, reverse("portal:student_dashboard"))
+
+    def test_modernized_member_pages_render_for_public_and_institution_libraries(self):
+        gen = Member.objects.create(
+            owner=self.owner, role="general", member_id="DGDOOME12267777",
+            first_name="Kunal", last_name="Das", email="kunal.ui@example.com",
+            phone="9876543777", date_of_birth=date(1998, 2, 10), gender="M",
+            govt_id_type="passport", roll_number="PASS-1234",
+            govt_id_document=b"%PDF-1.4\n%fake", govt_id_document_mime="application/pdf",
+            govt_id_document_name="id_card_DG.pdf",
+        )
+        # Non-academic / Public Library view: hides academic filters, shows Occupation & Validity
+        self.library.institute_type = "public_library"
+        self.library.save(update_fields=["institute_type", "updated_at"])
+
+        for route in (
+            reverse("members:member_registrations"),
+            reverse("members:members_active"),
+            reverse("members:members_inactive"),
+            reverse("members:member_import_bulk"),
+            reverse("members:clearance_check"),
+            reverse("members:member_detail", args=[gen.pk]),
+        ):
+            r = self.client.get(route)
+            self.assertEqual(r.status_code, 200, f"{route} failed for public library")
+
+        active_resp = self.client.get(reverse("members:members_active"))
+        self.assertContains(active_resp, "Occupation &amp; Govt. ID")
+        self.assertNotContains(active_resp, "All Departments")
+
+        detail_resp = self.client.get(reverse("members:member_detail", args=[gen.pk]))
+        self.assertContains(detail_resp, "detail-row--stacked")
+        self.assertContains(detail_resp, "id_card_DG.pdf")
+
+        # Institution view: shows academic filters & Pass Out card
+        self.library.institute_type = "college_library"
+        self.library.save(update_fields=["institute_type", "updated_at"])
+        inst_active = self.client.get(reverse("members:members_active"))
+        self.assertContains(inst_active, "All Departments")
+        inst_clr = self.client.get(reverse("members:clearance_check"))
+        self.assertContains(inst_clr, "Pass Out Members")

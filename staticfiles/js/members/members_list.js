@@ -17,12 +17,35 @@
 
 document.addEventListener('DOMContentLoaded', () => {
 
+  // ── Filter Panel Toggle Button ─────────────────────────────────────────────
+  const toggleBtn = document.getElementById('toggleFiltersBtn');
+  const filterPanel = document.getElementById('membersFilterPanel');
+  const proxyButtons = document.querySelectorAll('[data-filter-proxy="#toggleFiltersBtn"]');
+
+  function toggleFilterPanel() {
+    if (!filterPanel || !toggleBtn) return;
+    const willOpen = filterPanel.hidden;
+    filterPanel.hidden = !willOpen;
+    toggleBtn.setAttribute('aria-expanded', String(willOpen));
+    proxyButtons.forEach((btn) => btn.setAttribute('aria-expanded', String(willOpen)));
+    if (willOpen) {
+      filterPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const firstControl = filterPanel.querySelector('select, input');
+      if (firstControl) firstControl.focus();
+    }
+  }
+
+  if (toggleBtn && filterPanel) {
+    toggleBtn.addEventListener('click', toggleFilterPanel);
+    proxyButtons.forEach((btn) => btn.addEventListener('click', toggleFilterPanel));
+  }
+
   // ── Row click → detail page (skip if user clicks an action button/link) ────
-  document.querySelectorAll('#membersTable tbody tr').forEach((row) => {
+  document.querySelectorAll('table.members-table tbody tr').forEach((row) => {
     row.style.cursor = 'pointer';
     row.addEventListener('click', (e) => {
-      // Don't navigate when clicking action icons
-      if (e.target.closest('.table-actions')) return;
+      // Don't navigate when clicking action icons or links (like ID Card pill)
+      if (e.target.closest('.table-actions') || e.target.closest('a') || e.target.closest('button')) return;
       const viewLink = row.querySelector('.action-icon.view');
       if (viewLink) window.location.href = viewLink.href;
     });

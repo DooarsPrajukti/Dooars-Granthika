@@ -5,7 +5,7 @@
 {% block nav_notifications %}active{% endblock %}
 
 {% block content %}
-<div class="dashboard-container" style="display:flex; flex-direction:column; gap:22px;">
+<div id="dg-notifications-page-live" class="dashboard-container" data-refresh-url="{{ request.get_full_path }}" style="display:flex; flex-direction:column; gap:22px;">
 
   <div class="notif-page-header">
     <div>
@@ -44,6 +44,9 @@
     <a href="{% url 'dashboard:notifications' %}?filter=prebookings" class="notif-tab {% if active_filter == 'prebookings' %}is-active{% endif %}">
       <i class="fas fa-bookmark"></i> Pre-Booking Alerts
     </a>
+    <a href="{% url 'dashboard:notifications' %}?filter=applications" class="notif-tab {% if active_filter == 'applications' %}is-active{% endif %}">
+      <i class="fas fa-id-card"></i> Registrations
+    </a>
   </div>
 
   <div class="prebookings-panel">
@@ -56,8 +59,8 @@
 
     {% for n in notifications %}
     <div class="notif-feed-row {% if not n.is_read %}notif-feed-row--unread{% endif %}">
-      <div class="notif-feed-icon {% if n.notif_type == 'prebooking_ready' %}notif-feed-icon--ready{% elif n.notif_type == 'prebooking_cancelled' %}notif-feed-icon--cancelled{% else %}notif-feed-icon--prebooking{% endif %}" aria-hidden="true">
-        <i class="fas {% if n.notif_type == 'prebooking_ready' %}fa-check-circle{% elif n.notif_type == 'prebooking_cancelled' %}fa-times-circle{% else %}fa-bookmark{% endif %}"></i>
+      <div class="notif-feed-icon {% if n.notif_type == 'clearance_request' %}notif-feed-icon--clearance{% elif n.notif_type == 'application' %}notif-feed-icon--application{% elif n.notif_type == 'prebooking_ready' %}notif-feed-icon--ready{% elif n.notif_type == 'prebooking_cancelled' %}notif-feed-icon--cancelled{% else %}notif-feed-icon--prebooking{% endif %}" aria-hidden="true">
+        <i class="fas {% if n.notif_type == 'clearance_request' %}fa-clipboard-check{% elif n.notif_type == 'application' %}fa-id-card{% elif n.notif_type == 'prebooking_ready' %}fa-check-circle{% elif n.notif_type == 'prebooking_cancelled' %}fa-times-circle{% elif n.notif_type == 'prebooking' %}fa-bookmark{% else %}fa-bell{% endif %}"></i>
       </div>
 
       <div class="notif-feed-content">
@@ -76,6 +79,7 @@
           {% endif %}
           {% if n.target_copy_id %}
             <span class="pb-pill pb-pill--neutral">Book ID: {{ n.target_copy_id }}</span>
+            {% if n.target_copy_number %}<span class="pb-pill pb-pill--neutral">Copy No. {{ n.target_copy_number|stringformat:"03d" }}</span>{% endif %}
           {% endif %}
         </div>
         {% endif %}
@@ -85,9 +89,9 @@
       </div>
 
       <div class="pb-actions">
-        {% if n.member and n.notif_type != 'prebooking_cancelled' %}
-        <a href="{% url 'transactions:issue_book' %}?member_id={{ n.member.member_id|urlencode }}{% if n.target_copy_id %}&book_id={{ n.target_copy_id|urlencode }}{% endif %}" class="pb-btn pb-btn--primary">
-          <i class="fas fa-hand-holding"></i> Issue Book
+        {% if n.has_direct_action %}
+        <a href="{% url 'dashboard:notification_open' n.pk %}" class="pb-btn pb-btn--primary">
+          <i class="fas {% if n.notif_type == 'clearance_request' %}fa-certificate{% elif n.notif_type == 'application' or '/registrations' in n.link_url %}fa-id-card{% else %}fa-external-link-alt{% endif %}"></i> {{ n.action_label }}
         </a>
         {% endif %}
         {% if not n.is_read %}
@@ -143,7 +147,10 @@
               <strong style="display:block; color:#0f172a;">{{ pb.book.title }}</strong>
               <small style="color:#64748b;">{{ pb.book.author }}</small>
               {% if pb.book_copy %}
-                <div style="margin-top:4px;"><span class="pb-pill pb-pill--neutral">Book ID: {{ pb.book_copy.copy_id }}</span></div>
+                <div style="margin-top:4px;">
+                  <span class="pb-pill pb-pill--neutral">Book ID: {{ pb.book_copy.copy_id }}</span>
+                  {% if pb.book_copy.copy_number %}<span class="pb-pill pb-pill--neutral">Copy No. {{ pb.book_copy.copy_number|stringformat:"03d" }}</span>{% endif %}
+                </div>
               {% endif %}
             </td>
             <td>
@@ -159,9 +166,6 @@
             <td>{{ pb.created_at|date:"d M Y, h:i A" }}</td>
             <td>
               <div class="pb-actions">
-                <a href="{% url 'transactions:issue_book' %}?member_id={{ pb.member.member_id|urlencode }}{% if pb.book_copy %}&book_id={{ pb.book_copy.copy_id|urlencode }}{% endif %}" class="pb-btn pb-btn--primary">
-                  <i class="fas fa-hand-holding"></i> Issue
-                </a>
                 {% if pb.status == 'pending' and pb.book.available_copy_count > 0 %}
                 <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
                   {% csrf_token %}

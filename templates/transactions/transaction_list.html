@@ -1,12 +1,14 @@
 {% extends "dashboard_base.html" %}
 {% load static %}
 
+{% block nav_transactions %}active{% endblock %}
+
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/transactions/transaction_list.css' %}">
+<link rel="stylesheet" href="{% static 'css/transactions/transaction_list.css' %}?v=20261224a">
 {% endblock %}
 
 {% block content %}
-<div class="page-wrapper">
+<div class="page-wrapper" id="dg-admin-transactions-live" data-refresh-url="{% url 'transactions:transaction_list' %}">
 
   <!-- Page Header -->
   <div class="page-header">
@@ -176,6 +178,7 @@
             </th>
             <th>Return Date</th>
             <th>Fine</th>
+            <th class="th-status">Status</th>
             <th class="th-actions">Actions</th>
           </tr>
         </thead>
@@ -239,12 +242,14 @@
                 <span class="fine-nil">—</span>
               {% endif %}
             </td>
+            <td class="td-status">
+              <span class="status-badge status-badge--{{ txn.status }}">
+                <span class="status-badge__dot"></span>
+                {{ txn.get_status_display }}
+              </span>
+            </td>
             <td class="td-actions">
               <div class="action-group">
-                <span class="status-badge status-badge--{{ txn.status }}">
-                  <span class="status-badge__dot"></span>
-                  {{ txn.get_status_display }}
-                </span>
                 <div class="action-group__buttons">
                   <a href="{% url 'transactions:transaction_detail' txn.id %}" class="action-btn action-btn--view" title="View Details">
                     <svg viewBox="0 0 20 20" fill="none"><path d="M10 4C5.5 4 2 10 2 10s3.5 6 8 6 8-6 8-6-3.5-6-8-6z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/></svg>
@@ -262,7 +267,7 @@
           </tr>
           {% empty %}
           <tr class="table-row--empty">
-            <td colspan="9">
+            <td colspan="10">
               <div class="empty-state">
                 <div class="empty-state__icon">
                   <svg viewBox="0 0 64 64" fill="none">
@@ -338,7 +343,7 @@
 
 {% block extra_js %}
 <script src="{% static 'js/core/qr_scanner.js' %}"></script>
-<script src="{% static 'js/transactions/transaction_list.js' %}"></script>
+<script src="{% static 'js/transactions/transaction_list.js' %}?v=20261222e"></script>
 <script>
 (function () {
   const modal = document.getElementById('quickScanModal');

@@ -45,6 +45,8 @@ class FullProjectDRFAPITests(APITestCase):
             tier=Plan.TIER_PRO,
             price=999,
             duration_days=30,
+            is_active=True,
+            is_draft=False,
             allow_student_portal=True,
             allow_teacher_portal=True,
             allow_advance_booking=True,
@@ -101,6 +103,32 @@ class FullProjectDRFAPITests(APITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         return resp.data["access"]
+
+    def test_member_api_cannot_create_or_reactivate_above_active_plan_limit(self):
+        self.pro_plan.max_members = 1
+        self.pro_plan.save(update_fields=["max_members", "updated_at"])
+        inactive = Member.objects.create(
+            owner=self.admin, role="student", first_name="Inactive", last_name="Applicant",
+            email="inactive.api@example.com", phone="9876543211", date_of_birth=date(2005, 1, 1),
+            status="inactive",
+        )
+        token = self._auth_jwt("api_admin", "Password123!")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        created = self.client.post(reverse("api:member-list"), {
+            "role": "student", "first_name": "Blocked", "last_name": "Member",
+            "email": "blocked.api@example.com", "phone": "9876543212",
+            "date_of_birth": "2005-02-02", "gender": "M",
+        }, format="json")
+        self.assertEqual(created.status_code, status.HTTP_403_FORBIDDEN)
+
+        reactivated = self.client.patch(
+            reverse("api:member-detail", args=[inactive.pk]), {"status": "active"}, format="json"
+        )
+        self.assertEqual(reactivated.status_code, status.HTTP_400_BAD_REQUEST)
+        inactive.refresh_from_db()
+        self.assertEqual(inactive.status, "inactive")
+        self.assertEqual(Member.objects.filter(owner=self.admin, status="active").count(), 1)
 
     def test_jwt_and_otp_login_plus_me_and_openapi_schema(self):
         # 1. Standard JWT login + /api/v1/auth/me/

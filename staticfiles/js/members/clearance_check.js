@@ -5,7 +5,7 @@
  *
  * Depends on: members.js  (getCsrfToken, postForm, showToast, applyStatusBadgeColors)
  *
- * "Issue Clearance Certificate" button flow:
+ * "Issue Clearance" button flow:
  *   1. Preflight POST { confirm: false }  →  blocking check (no DB write)
  *      If blocked: show red breakdown of what must be resolved.
  *      If clear:   show green confirmation modal.
@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
                padding:10px 20px;font-size:.9rem;font-weight:600;
                cursor:pointer;box-shadow:0 2px 8px rgba(16,185,129,.35);
                transition:opacity .15s;">
-        <i class="fas fa-file-certificate"></i> Issue Clearance Certificate
+        <i class="fas fa-file-certificate"></i> Issue Clearance
       </button>`;
 
     resultBox.innerHTML = `
@@ -180,7 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
       .then(({ ok, data }) => {
         if (btn) {
           btn.disabled  = false;
-          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance Certificate';
+          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance';
         }
 
         if (!ok || !data.success) {
@@ -192,13 +192,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // All clear — show confirmation modal
         _hideBlockingPanel();
-        _showConfirmModal(pk, name, data.message, data.current_status);
+        _showConfirmModal(pk, name, data.message, data.current_status, data.role_code || '');
       })
       .catch(() => {
         showToast('Network error. Please try again.', 'error');
         if (btn) {
           btn.disabled  = false;
-          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance Certificate';
+          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance';
         }
       });
   };
@@ -256,32 +256,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── Confirmation modal ────────────────────────────────────────────────────
 
-  function _showConfirmModal(pk, name, message, currentStatus) {
-    const modal   = document.getElementById('clearanceModal');
-    const msgEl   = document.getElementById('clearanceModalMsg');
-    const nameEl  = document.getElementById('clearanceModalName');
-    const noteEl  = document.getElementById('clearanceModalNote');
-    let   confBtn = document.getElementById('clearanceModalConfirm');
+  function _showConfirmModal(pk, name, message, currentStatus, roleCode) {
+    const modal       = document.getElementById('clearanceModal');
+    const msgEl       = document.getElementById('clearanceModalMsg');
+    const nameEl      = document.getElementById('clearanceModalName');
+    const noteEl      = document.getElementById('clearanceModalNote');
+    const teacherWrap = document.getElementById('clearanceTeacherTargetWrap');
+    let   confBtn     = document.getElementById('clearanceModalConfirm');
 
     if (nameEl) nameEl.textContent = name;
     if (msgEl)  msgEl.textContent  = message;
-    if (noteEl) noteEl.textContent = currentStatus !== 'passout'
-      ? 'The member will be moved to Passout status and a PDF certificate will be downloaded.'
-      : 'The member is already Passout. The PDF certificate will be downloaded again.';
+    if (teacherWrap) {
+      teacherWrap.style.display = roleCode === 'teacher' ? 'block' : 'none';
+    }
+    if (noteEl) {
+      if (roleCode === 'teacher') {
+        noteEl.textContent = 'Library clearance will be recorded and the Faculty Clearance Certificate PDF will download.';
+      } else if (roleCode === 'general') {
+        noteEl.textContent = 'The Library Clearance Certificate will be issued. The General Member status will remain unchanged.';
+      } else {
+        noteEl.textContent = currentStatus !== 'passout'
+          ? 'The member will be moved to Passout status and a PDF certificate will be downloaded.'
+          : 'The member is already Passout. The PDF certificate will be downloaded again.';
+      }
+    }
 
     // Replace button to clear any previous listener
     const newBtn = confBtn.cloneNode(true);
     confBtn.parentNode.replaceChild(newBtn, confBtn);
-    newBtn.addEventListener('click', () => { _closeModal(); _doIssue(pk, name); });
+    newBtn.addEventListener('click', () => {
+      let targetStatus = '';
+      if (roleCode === 'teacher') {
+        const picked = document.querySelector('input[name="teacherClearanceTarget"]:checked');
+        targetStatus = picked ? picked.value : 'transferred';
+      }
+      _closeModal();
+      _doIssue(pk, name, targetStatus);
+    });
 
     modal.style.display = 'flex';
   }
 
 
-  function _doIssue(pk, name) {
+  function _doIssue(pk, name, targetStatus = '') {
     showToast('Processing certificate…', 'info');
 
-    _apiPost(`/members/${pk}/issue-clearance/`, { confirm: true })
+    const payload = { confirm: true };
+    if (targetStatus) payload.target_status = targetStatus;
+
+    _apiPost(`/members/${pk}/issue-clearance/`, payload)
       .then(({ ok, data }) => {
         if (!ok || !data.success) {
           showToast(data.message || 'Failed to issue certificate.', 'error');
@@ -293,23 +316,23 @@ document.addEventListener('DOMContentLoaded', () => {
         // Trigger PDF download in new tab
         if (data.certificate_url) window.open(data.certificate_url, '_blank');
 
-        // Update result card badge to PASSOUT without full re-search
-        _patchCardToPassout();
+        // Update result card badge without full re-search
+        _patchCardStatus(data.new_status || 'passout');
       })
       .catch(() => showToast('Network error. Please try again.', 'error'));
   }
 
 
-  function _patchCardToPassout() {
+  function _patchCardStatus(newStatus) {
     const card  = document.getElementById('resultCard');
     if (!card) return;
-    const color = '#6366f1';
+    const color = newStatus === 'retired' ? '#6366f1' : (newStatus === 'inactive' ? '#ef4444' : '#10b981');
     card.style.borderLeftColor = color;
 
     const badge = document.getElementById('statusBadge');
     if (badge) {
-      badge.style.background = color;
-      badge.innerHTML = '<i class="fas fa-user-graduate"></i> PASSOUT';
+      badge.style.background = '#10b981';
+      badge.innerHTML = '<i class="fas fa-check-circle"></i> CLEARED';
     }
 
     const certBtn = document.getElementById('issueCertBtn');
@@ -320,8 +343,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     card.querySelectorAll('.status-badge').forEach(el => {
-      el.className = 'status-badge passout';
-      el.innerHTML = '<i class="fas fa-circle"></i> passout';
+      el.className = `status-badge ${newStatus}`;
+      el.innerHTML = `<i class="fas fa-circle"></i> ${esc(newStatus)}`;
     });
     applyStatusBadgeColors();
   }
@@ -354,6 +377,21 @@ document.addEventListener('DOMContentLoaded', () => {
                      font-weight:700;color:#1f2937;"></h3>
           <p id="clearanceModalMsg"
              style="text-align:center;color:#6b7280;font-size:.95rem;margin:0 0 1rem;"></p>
+          <div id="clearanceTeacherTargetWrap" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:.85rem 1rem;margin-bottom:1rem;">
+            <div style="font-size:.82rem;font-weight:700;color:#334155;margin-bottom:.5rem;">Update Teacher Status After Clearance:</div>
+            <label style="display:flex;align-items:center;gap:.5rem;font-size:.88rem;color:#1e293b;margin-bottom:.35rem;cursor:pointer;">
+              <input type="radio" name="teacherClearanceTarget" value="transferred" checked />
+              <span>Mark Inactive — Transferred</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:.5rem;font-size:.88rem;color:#1e293b;margin-bottom:.35rem;cursor:pointer;">
+              <input type="radio" name="teacherClearanceTarget" value="retired" />
+              <span>Mark Retired</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:.5rem;font-size:.88rem;color:#1e293b;cursor:pointer;">
+              <input type="radio" name="teacherClearanceTarget" value="cleared_only" />
+              <span>Grant Clearance Only (Keep Current Status)</span>
+            </label>
+          </div>
           <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;
                       padding:.85rem 1rem;margin-bottom:1.5rem;">
             <p id="clearanceModalNote" style="margin:0;font-size:.875rem;color:#166534;"></p>

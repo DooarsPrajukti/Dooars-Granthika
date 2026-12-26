@@ -1,0 +1,36 @@
+<div class="dg-scanner-panel" role="region" aria-label="{{ scanner_heading|default:'Barcode and QR Scanner' }}"
+     style="background:#FFFFFF;border:1px solid var(--border-color,#E5E7EB);border-left:4px solid var(--sidebar-bg,#06B6D4);border-radius:12px;padding:14px 16px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm,0 1px 3px rgba(0,0,0,0.05));">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span style="width:34px;height:34px;border-radius:9px;background:#ECFEFF;color:#0E7490;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+        <i class="fas fa-qrcode" aria-hidden="true"></i>
+      </span>
+      <div>
+        <div style="font-size:13.5px;font-weight:700;color:#273244;">{{ scanner_heading|default:"Barcode / QR Scanner" }}</div>
+        <div style="font-size:12px;color:#64748B;">Supports Code128 barcodes, QR codes, mobile cameras, and USB keyboard-emulating readers.</div>
+      </div>
+    </div>
+    {% if scanner_show_button %}
+    <button type="button" id="{{ scanner_button_id|default:'dgSharedCamScanBtn' }}" class="dg-scanner-trigger">
+      <i class="fas fa-camera" aria-hidden="true"></i> {{ scanner_button_label|default:"Open Camera Scanner" }}
+    </button>
+    {% endif %}
+  </div>
+
+  {% if scanner_mode == 'return_verify' %}
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    <input type="text"
+           id="returnVerifyScanInput"
+           class="form-control"
+           style="flex:1;min-width:210px;min-height:40px;padding:8px 12px;border:1px solid #E5E7EB;border-radius:8px;background:#FFFFFF;color:#273244;"
+           placeholder="Scan book copy Code128 / QR or USB reader (press Enter)..."
+           autocomplete="off"
+           spellcheck="false"
+           aria-label="Scan book copy barcode or QR code to verify return">
+    <button type="button" id="returnVerifyScanBtn" class="btn btn--ghost" style="min-height:40px;">
+      Verify Code
+    </button>
+  </div>
+  <div id="returnVerifyFeedback" class="dg-scanner-hint" role="status" aria-live="polite" style="display:none;"></div>
+  {% endif %}
+</div>

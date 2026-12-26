@@ -211,13 +211,13 @@
         Showing {{ staff_members.start_index }}–{{ staff_members.end_index }} of {{ staff_members.paginator.count }}
       </span>
       <div class="pagination" style="padding:0;">
-        {% if staff_members.has_previous %}<a href="?page={{ staff_members.previous_page_number }}&dept={{ dept_filter }}&status={{ status_filter }}&q={{ q }}" class="page-btn">‹</a>{% else %}<button class="page-btn" disabled>‹</button>{% endif %}
+        {% if staff_members.has_previous %}<a href="?page={{ staff_members.previous_page_number }}&dept={{ dept_filter }}&status={{ status_filter }}&q={{ q }}" class="page-btn">‹</a>{% else %}<button type="button" class="page-btn" disabled>‹</button>{% endif %}
         {% for i in staff_members.paginator.page_range %}
-          {% if staff_members.number == i %}<button class="page-btn active">{{ i }}</button>
+          {% if staff_members.number == i %}<button type="button" class="page-btn active">{{ i }}</button>
           {% elif i <= 3 or i >= staff_members.paginator.num_pages|add:"-2" %}<a href="?page={{ i }}&dept={{ dept_filter }}&status={{ status_filter }}&q={{ q }}" class="page-btn">{{ i }}</a>
           {% endif %}
         {% endfor %}
-        {% if staff_members.has_next %}<a href="?page={{ staff_members.next_page_number }}&dept={{ dept_filter }}&status={{ status_filter }}&q={{ q }}" class="page-btn">›</a>{% else %}<button class="page-btn" disabled>›</button>{% endif %}
+        {% if staff_members.has_next %}<a href="?page={{ staff_members.next_page_number }}&dept={{ dept_filter }}&status={{ status_filter }}&q={{ q }}" class="page-btn">›</a>{% else %}<button type="button" class="page-btn" disabled>›</button>{% endif %}
       </div>
     </div>
   </div>

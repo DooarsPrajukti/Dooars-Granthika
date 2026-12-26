@@ -1,0 +1,97 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}{{ preview_title }} — Dooars Granthika{% endblock %}
+{% block nav_books %}active{% endblock %}
+{% block page_heading %}Book Label Preview{% endblock %}
+{% block page_subheading %}Paired copy number and book information stickers, arranged for A4 at actual size{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/books/books.css' %}?v=20261224a" />
+<link rel="stylesheet" href="{% static 'css/books/label_preview.css' %}?v=20261224a" />
+{% endblock %}
+
+{% block content %}
+<div class="label-preview-page">
+  <header class="label-preview-hero">
+    <div class="label-preview-hero__main">
+      <span class="label-preview-hero__icon" aria-hidden="true"><i class="fas fa-tags"></i></span>
+      <div class="label-preview-hero__copy">
+        <p class="label-preview-eyebrow">PRINT WORKSPACE</p>
+        <h1>{{ preview_title }}</h1>
+        <p class="label-preview-hero__subtitle">Review each copy number and matching book information sticker before printing.</p>
+        <div class="label-preview-metrics" aria-label="Print job summary">
+          <span><i class="fas fa-book" aria-hidden="true"></i> {{ copy_count }} physical book{{ copy_count|pluralize }}</span>
+          <span><i class="fas fa-file-alt" aria-hidden="true"></i> {{ page_count }} A4 page{{ page_count|pluralize }}</span>
+          <span><i class="fas fa-layer-group" aria-hidden="true"></i> Up to {{ page_capacity }} per page</span>
+        </div>
+      </div>
+    </div>
+    <div class="label-preview-hero__actions">
+      <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Books
+      </a>
+      {% if copy_count %}
+      <a href="{{ pdf_download_url }}" class="btn label-preview-download">
+        <i class="fas fa-file-pdf" aria-hidden="true"></i> Download print-ready PDF
+      </a>
+      {% endif %}
+    </div>
+  </header>
+
+  <section class="label-preview-specs" aria-labelledby="label-print-settings-title">
+    <div class="label-preview-section-heading">
+      <span class="label-preview-section-heading__icon" aria-hidden="true"><i class="fas fa-sliders-h"></i></span>
+      <div>
+        <h2 id="label-print-settings-title">Print setup</h2>
+        <p>Fixed sticker sizes and page layout for this print job</p>
+      </div>
+    </div>
+    <div class="label-preview-spec-grid">
+      <article class="label-preview-spec">
+        <span class="label-preview-spec__icon label-preview-spec__icon--blue" aria-hidden="true"><i class="fas fa-book-open"></i></span>
+        <div><span class="label-preview-spec__label">Copy number</span><strong>{{ copy_width }} × {{ copy_height }} mm</strong><small>Left sticker in each pair</small></div>
+      </article>
+      <article class="label-preview-spec">
+        <span class="label-preview-spec__icon label-preview-spec__icon--teal" aria-hidden="true"><i class="fas fa-grip-lines-vertical"></i></span>
+        <div><span class="label-preview-spec__label">Book information</span><strong>{{ book_width }} × {{ book_height }} mm</strong><small>Right sticker, with Code 128 barcode</small></div>
+      </article>
+      {% if selected_batch_id %}
+      <article class="label-preview-spec">
+        <span class="label-preview-spec__icon label-preview-spec__icon--amber" aria-hidden="true"><i class="fas fa-boxes-stacked"></i></span>
+        <div><span class="label-preview-spec__label">Registration batch</span><strong class="label-preview-spec__batch">{{ selected_batch_id }}</strong><small>Selected print batch</small></div>
+      </article>
+      {% endif %}
+    </div>
+    <div class="label-preview-print-note">
+      <span class="label-preview-print-note__icon" aria-hidden="true"><i class="fas fa-print"></i></span>
+      <p><strong>For accurate sticker sizing:</strong> print on A4 portrait at <b>100% / Actual size</b> and turn off “Fit to page”. Border lines are the cut guides.</p>
+    </div>
+  </section>
+
+  {% if empty_message %}
+  <section class="label-preview-empty" role="status">
+    <span class="label-preview-empty__icon" aria-hidden="true"><i class="fas fa-inbox"></i></span>
+    <h2>No labels to preview</h2>
+    <p>{{ empty_message }}</p>
+    <a href="{% url 'books:book_list' %}" class="btn btn-primary btn-sm"><i class="fas fa-arrow-left" aria-hidden="true"></i> Return to Books</a>
+  </section>
+  {% else %}
+  <section class="label-preview-document" aria-labelledby="label-document-title">
+    <div class="label-preview-document__header">
+      <div class="label-preview-section-heading label-preview-section-heading--compact">
+        <span class="label-preview-section-heading__icon label-preview-section-heading__icon--violet" aria-hidden="true"><i class="fas fa-file-pdf"></i></span>
+        <div>
+          <h2 id="label-document-title">Print preview</h2>
+          <p>Copy number and matching book information stickers in pairs</p>
+        </div>
+      </div>
+      <span class="label-preview-page-badge"><i class="fas fa-file-alt" aria-hidden="true"></i> A4 · Portrait</span>
+    </div>
+    <div class="label-preview-viewer">
+      <iframe src="{{ pdf_preview_url }}" title="A4 main and spine book label preview" class="label-preview-iframe"></iframe>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

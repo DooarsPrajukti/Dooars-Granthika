@@ -1,0 +1,79 @@
+<section class="feature-builder" id="feature-builder" data-common-count="{{ common_feature_count }}" data-common-feature-ids="{% for item in common_features %}{{ item.feature_id }}{% if not forloop.last %},{% endif %}{% endfor %}" aria-labelledby="feature-builder-title">
+  <div class="feature-builder__heading">
+    <div>
+      <h2 id="feature-builder-title">Plan-Specific Features</h2>
+      <p>Select individual capabilities for this plan. New plans start with no features selected.</p>
+    </div>
+    <div class="feature-builder__counts"><strong id="selected-feature-count">{{ selected_feature_ids|length }}</strong> selected · {{ catalog_features }} available</div>
+  </div>
+
+  {% if plan and not plan.feature_catalog_managed %}
+  <div class="alert alert-warning feature-builder__notice">
+    <span class="alert-icon">!</span>
+    <div class="alert-text"><strong>Existing access needs review.</strong> This plan is still using its saved legacy settings until you confirm and save these individual feature selections. No features have been assigned automatically.</div>
+  </div>
+  {% endif %}
+  <div class="alert alert-info feature-builder__notice">
+    <span class="alert-icon">i</span>
+    <div class="alert-text">{% if plan %}Saving changes updates the feature access for this plan. Review the confirmation below before saving.{% else %}Selected features define the access included when a library subscribes to this plan.{% endif %}</div>
+  </div>
+
+  <section class="common-feature-panel" aria-labelledby="common-feature-title">
+    <div><h3 id="common-feature-title">Common Features — Included in All Plans</h3><p>Managed centrally. These are inherited by every active plan and cannot be overridden here.</p></div>
+    <div class="common-feature-list">{% for item in common_features %}<span>{{ item.feature.name }}</span>{% empty %}<span class="text-muted">No common features are currently configured.</span>{% endfor %}</div>
+  </section>
+
+  <section class="plan-summary" id="plan-summary" aria-labelledby="plan-summary-title">
+    <h3 id="plan-summary-title">Live Plan Summary</h3>
+    <div class="plan-summary__grid"><span>Name <strong data-summary="name">{{ form.name.value|default:"Not set" }}</strong></span><span>Slug <strong data-summary="slug">{{ form.slug.value|default:"Not set" }}</strong></span><span>Description <strong data-summary="description">{{ form.description.value|default:"Not set" }}</strong></span><span>Price <strong data-summary="price">{{ form.price.value|default:"Not set" }}</strong></span><span>Billing / Duration <strong data-summary="billing">Not set</strong></span><span>Members <strong data-summary="members">Unlimited</strong></span><span>Books <strong data-summary="books">Unlimited</strong></span><span>Copies <strong data-summary="copies">Unlimited</strong></span><span>Common Features <strong>{{ common_feature_count }}</strong></span><span>Plan-specific selected <strong data-summary="selected">{{ selected_feature_ids|length }}</strong></span><span>Effective feature count <strong data-summary="effective">{{ effective_feature_count }}</strong></span></div>
+    <div class="plan-summary__features"><strong>Selected plan-specific features</strong><span data-summary="feature-names">{% for feature in selected_features %}{{ feature.name }}{% if not forloop.last %}, {% endif %}{% empty %}None selected{% endfor %}</span></div>
+    <div class="plan-summary__warning" id="feature-dependency-warning" role="status" aria-live="polite" hidden></div>
+  </section>
+
+  <div class="feature-builder__tools">
+    <label class="feature-builder__search"><span class="sr-only">Search features</span><input type="search" id="feature-search" placeholder="Search features or descriptions"></label>
+    <label class="feature-builder__filter">Group
+      <select id="feature-group-filter"><option value="all">All groups</option>{% for group in feature_groups %}<option value="{{ group.key }}">{{ group.name }}</option>{% endfor %}</select>
+    </label>
+    <label class="feature-builder__filter">Role
+      <select id="feature-role-filter"><option value="all">All roles</option><option value="administrator">Administrator</option><option value="staff">Staff</option><option value="student">Student</option><option value="teacher">Teacher</option><option value="member">Member</option></select>
+    </label>
+    <button type="button" class="btn btn-ghost btn-sm" id="feature-expand-all">Expand all</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="feature-collapse-all">Collapse all</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="feature-clear">Clear selection</button>
+  </div>
+
+  {% if form.selected_features.errors %}<div class="form-error feature-builder__errors">{{ form.selected_features.errors }}</div>{% endif %}
+  <div class="feature-builder__groups" id="feature-groups">
+    {% for group in feature_groups %}
+      {% with group_features=group.features.all %}
+      {% if group_features %}
+      <details class="feature-group" data-feature-group="{{ group.key }}" open>
+        <summary><span>{{ group.name }}</span><small>{{ group_features|length }} features</small></summary>
+        <div class="feature-group__items">
+          {% for feature in group_features %}
+          {% if feature.is_active %}
+          <label class="feature-choice" data-feature-id="{{ feature.pk }}" data-feature-name="{{ feature.name|lower }}" data-feature-description="{{ feature.description|lower }}" data-feature-status="{{ feature.implementation_status }}" data-feature-roles="{{ feature.applicable_roles|join:',' }}" data-feature-dependencies="{% for dependency in feature.dependencies.all %}{{ dependency.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
+            <input type="checkbox" name="selected_features" value="{{ feature.pk }}" {% if feature.pk|stringformat:'s' in selected_feature_ids %}checked{% endif %} {% if feature.implementation_status != 'implemented' and feature.implementation_status != 'partial' %}disabled{% endif %}>
+            <span class="feature-choice__body">
+              <span class="feature-choice__top"><strong>{{ feature.name }}</strong><span class="feature-type">{{ feature.get_feature_type_display }}</span><span class="feature-status feature-status--{{ feature.implementation_status }}">{{ feature.get_implementation_status_display }}</span></span>
+              <span class="feature-choice__description">{{ feature.description }}</span>
+              <span class="feature-choice__meta">Roles: {{ feature.applicable_roles|join:", " }} · Module: {{ feature.module }}</span>
+              {% if feature.dependencies.exists %}<span class="feature-choice__dependencies">Requires: {% for dependency in feature.dependencies.all %}{{ dependency.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+              {% if feature.configuration_options %}<span class="feature-choice__meta">Existing configuration: {% for option, value in feature.configuration_options.items %}{{ option }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+            </span>
+          </label>
+          {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      {% endwith %}
+    {% endfor %}
+  </div>
+  {% if form.confirm_entitlement_change %}
+  <label class="feature-confirm">{{ form.confirm_entitlement_change }}<span>{{ form.confirm_entitlement_change.label }}</span></label>
+  {% endif %}
+  {% if form.confirm_zero_price %}<label class="feature-confirm">{{ form.confirm_zero_price }}<span>{{ form.confirm_zero_price.label }}</span></label>{% endif %}
+  {% if form.confirm_publish %}<label class="feature-confirm">{{ form.confirm_publish }}<span>{{ form.confirm_publish.label }}</span></label>{% endif %}
+</section>

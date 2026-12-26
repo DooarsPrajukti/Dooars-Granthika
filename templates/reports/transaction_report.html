@@ -40,7 +40,7 @@
       <a href="?" class="rpt-filter-reset">Reset</a>
     </div>
     <div class="rpt-filter-end">
-      <a href="{% url 'reports:export_transactions' %}?date_from={{ date_from|date:'Y-m-d' }}&date_to={{ date_to|date:'Y-m-d' }}&status={{ status }}" class="rpt-btn-export"><i class="fas fa-download"></i> Export CSV</a>
+      {% if admin_feature_access.data_export %}<a href="{% url 'reports:export_transactions' %}?date_from={{ date_from|date:'Y-m-d' }}&date_to={{ date_to|date:'Y-m-d' }}&status={{ status }}" class="rpt-btn-export"><i class="fas fa-download"></i> Export CSV</a>{% endif %}
     </div>
   </form>
 

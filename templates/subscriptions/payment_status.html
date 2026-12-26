@@ -57,6 +57,9 @@
             {{ payment.payment_id }}
           </span>
         </div>
+        <div class="rr"><span>Razorpay Order ID</span><span class="rr-val mono">{{ payment.gateway_order_id|default:"—" }}</span></div>
+        <div class="rr"><span>Razorpay Payment ID</span><span class="rr-val mono">{{ payment.gateway_payment_id|default:"—" }}</span></div>
+        <div class="rr"><span>Library</span><span class="rr-val">{{ payment.library.library_name }}</span></div>
         <div class="rr"><span>Plan</span><span class="rr-val">{{ plan.name }}</span></div>
         <div class="rr">
           <span>Amount</span>
@@ -102,11 +105,27 @@
       </svg>
     </div>
 
-    <h1 class="ps-title">Payment Failed</h1>
+    <h1 class="ps-title">{% if is_cancelled %}Payment Cancelled{% else %}Payment Failed{% endif %}</h1>
     <p class="ps-sub">
-      Your payment for <strong>{{ plan.name }}</strong> could not be processed.
-      No amount has been charged. Please try again.
+      <strong>Test Mode — No Real Money Will Be Charged.</strong>
     </p>
+    <p class="ps-sub">
+      {% if is_cancelled %}
+        You cancelled checkout for <strong>{{ purpose }}</strong>. No amount has been charged.
+      {% else %}
+        Your payment for <strong>{{ purpose }}</strong> could not be processed.
+        No amount has been charged. Please try again.
+      {% endif %}
+    </p>
+
+    <div class="ps-receipt" style="margin-bottom:1rem;">
+      <div class="ps-receipt-rows">
+        <div class="rr"><span>Razorpay Order ID</span><span class="rr-val mono">{{ payment.gateway_order_id|default:"—" }}</span></div>
+        <div class="rr"><span>Razorpay Payment ID</span><span class="rr-val mono">{{ payment.gateway_payment_id|default:"—" }}</span></div>
+        <div class="rr"><span>Library</span><span class="rr-val">{{ payment.library.library_name }}</span></div>
+        <div class="rr"><span>Purpose</span><span class="rr-val">{{ purpose }}</span></div>
+      </div>
+    </div>
 
     {% if payment.notes %}
     <div class="ps-error-note">
@@ -115,6 +134,12 @@
     {% endif %}
 
     <div class="ps-actions">
+      {% if payment.gateway_order_id %}
+      <form method="post" action="{% url 'subscriptions:payment_reconcile' payment.payment_id %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn-sec">Verify this payment with Razorpay</button>
+      </form>
+      {% endif %}
       <a href="{% url 'subscriptions:checkout' plan.slug %}" class="btn-prim">
         <i class="fas fa-rotate-right"></i> Try Again
       </a>
@@ -137,17 +162,37 @@
       </svg>
     </div>
 
-    <h1 class="ps-title">Payment Processing</h1>
+    <h1 class="ps-title">Verification Pending</h1>
+    <p class="ps-sub"><strong>Test Mode — No Real Money Will Be Charged.</strong></p>
     <p class="ps-sub">
       Your payment of <strong>₹{{ payment.amount }}</strong> for
-      <strong>{{ plan.name }}</strong> is being verified.
-      This page will refresh automatically.
+      <strong>{{ purpose }}</strong> has not been confirmed as captured yet.
+      Click <strong>Verify Payment Now</strong> to query Razorpay directly, or start a new test payment.
     </p>
-    <div class="ps-refresh-note" id="refreshNote">Refreshing in 10s…</div>
+
+    <div class="ps-receipt" style="margin-bottom:1rem;">
+      <div class="ps-receipt-rows">
+        <div class="rr"><span>Razorpay Order ID</span><span class="rr-val mono">{{ payment.gateway_order_id|default:"—" }}</span></div>
+        <div class="rr"><span>Razorpay Payment ID</span><span class="rr-val mono">{{ payment.gateway_payment_id|default:"—" }}</span></div>
+        <div class="rr"><span>Library</span><span class="rr-val">{{ payment.library.library_name }}</span></div>
+        <div class="rr"><span>Purpose</span><span class="rr-val">{{ purpose }}</span></div>
+      </div>
+    </div>
 
     <div class="ps-actions">
-      <a href="{% url 'subscriptions:my_subscription' %}" class="btn-prim">
-        Check Subscription
+      {% if payment.gateway_order_id %}
+      <form method="post" action="{% url 'subscriptions:payment_reconcile' payment.payment_id %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn-prim">
+          <i class="fas fa-arrows-rotate"></i> Verify Payment Now
+        </button>
+      </form>
+      {% endif %}
+      <a href="{% url 'subscriptions:checkout' plan.slug %}" class="btn-sec">
+        <i class="fas fa-rotate-right"></i> Start New Payment
+      </a>
+      <a href="{% url 'subscriptions:my_subscription' %}" class="btn-sec">
+        My Subscription
       </a>
     </div>
   </div>

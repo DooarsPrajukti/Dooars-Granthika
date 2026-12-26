@@ -352,21 +352,63 @@
 
       <div class="form-grid">
 
-        <!-- Roll Number / Employee ID / Govt ID — label and behaviour changes by institute type -->
+        <!-- Roll Number / Employee ID / Govt ID — label and behaviour changes by member role / institute type -->
         <div class="form-group" id="roll-wrapper">
-          {% if institute_type == "Institution" %}
+          {% if member.role == 'general' or institute_type != "Institution" %}
+            <label for="rollNumber" id="roll-label">Government ID Number</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control"
+                   placeholder="Aadhaar / Voter ID / PAN…"
+                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
+          {% else %}
             <label for="rollNumber" id="roll-label">Roll Number</label>
             <input type="text" id="rollNumber" name="roll_number" class="form-control"
                    placeholder="e.g. CS2024001"
                    value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
-          {% else %}
-            <label for="rollNumber" id="roll-label" class="required">Government ID</label>
-            <input type="text" id="rollNumber" name="roll_number" class="form-control" required
-                   placeholder="Aadhaar / Voter ID / PAN…"
-                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
           {% endif %}
           {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
         </div>
+
+        {% if member.role == 'general' or institute_type != "Institution" %}
+        <div class="form-group" id="govt-id-type-wrapper">
+          <label for="govtIdType">Government ID Type</label>
+          <select id="govtIdType" name="govt_id_type" class="form-control">
+            <option value="">— Select ID card type —</option>
+            <option value="aadhaar"  {% if form.govt_id_type.value == 'aadhaar'  %}selected{% endif %}>Aadhaar Card</option>
+            <option value="voter"    {% if form.govt_id_type.value == 'voter'    %}selected{% endif %}>Voter ID Card</option>
+            <option value="passport" {% if form.govt_id_type.value == 'passport' %}selected{% endif %}>Passport</option>
+            <option value="driving"  {% if form.govt_id_type.value == 'driving'  %}selected{% endif %}>Driving Licence</option>
+            <option value="other"    {% if form.govt_id_type.value == 'other'    %}selected{% endif %}>Other Government-Issued Photo ID</option>
+          </select>
+          {% if form.govt_id_type.errors %}<span class="error-message">{{ form.govt_id_type.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group full-width" id="govt-id-upload-wrapper">
+          <label for="govtIdUpload">Government ID Card Photo / PDF</label>
+          {% if govt_id_doc_available %}
+          <div style="margin-bottom:.75rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+            {% if govt_id_is_image %}
+            <img src="{% url 'members:member_govt_id_document' member.id %}"
+                 alt="Government ID Card"
+                 style="width:140px;height:90px;object-fit:contain;border-radius:8px;border:1px solid #e5e7eb;background:#f8fafc;" />
+            {% else %}
+            <span style="padding:6px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;font-size:12.5px;">
+              <i class="fas fa-file-pdf" style="color:#dc2626;"></i> {{ govt_id_doc_name }}
+            </span>
+            {% endif %}
+            {% if member.govt_id_document %}
+            <label style="display:flex;align-items:center;gap:.45rem;font-size:.85rem;color:#374151;cursor:pointer;">
+              <input type="checkbox" name="clear_govt_id" id="clearGovtId" style="width:16px;height:16px;" />
+              Remove stored Government ID card
+            </label>
+            {% endif %}
+          </div>
+          {% endif %}
+          <input type="file" id="govtIdUpload" name="govt_id_upload" class="form-control"
+                 accept="image/jpeg,image/png,image/webp,application/pdf" />
+          <small class="form-hint">Upload a JPG, PNG, WebP photo or PDF of the Government ID card (max 5 MB, encrypted at rest).</small>
+          {% if form.govt_id_upload.errors %}<span class="error-message">{{ form.govt_id_upload.errors.0 }}</span>{% endif %}
+        </div>
+        {% endif %}
 
         <!-- Admission Year — Institution type only -->
         {% if institute_type == "Institution" %}
@@ -388,47 +430,66 @@
             </span>
           </label>
           <select id="status" name="status" class="form-control" data-current-status="{{ member.status }}">
-            <option value="" {% if not form.status.value or form.status.value == member.status %}selected{% endif %} hidden>
-              {{ member.get_status_display }} (Current — leave unchanged)
-            </option>
-            {% if member.status != 'active' %}
-              <option value="active" {% if form.status.value == 'active' %}selected{% endif %}>Active</option>
-            {% endif %}
-            {% if member.status != 'inactive' %}
-              <option value="inactive" {% if form.status.value == 'inactive' %}selected{% endif %}>Inactive</option>
-            {% endif %}
-            {% if cur_role == 'teacher' %}
-              {% if member.status != 'retired' %}
-                <option value="retired" {% if form.status.value == 'retired' %}selected{% endif %}>Retired</option>
-              {% endif %}
-            {% else %}
-              {% if member.status != 'passout' %}
-                <option value="passout" {% if form.status.value == 'passout' %}selected{% endif %}>Pass Out</option>
-              {% endif %}
-            {% endif %}
+
+            
+            {% for status_value, status_label in form.status.field.choices %}
+              <option value="{{ status_value }}" {% if form.status.value == status_value %}selected{% endif %}>
+                {{ status_label }}
+              </option>
+            {% endfor %}
+          
+
           </select>
           <small class="form-hint" id="statusHint">
-            {% if cur_role == 'teacher' %}
-              {% if member.status == 'active' %}
-                Select Inactive (Transferred / On Leave) or Retired, or leave unchanged.
-              {% elif member.status == 'inactive' %}
-                Select Active or Retired to update status, or leave unchanged.
-              {% elif member.status == 'retired' %}
-                Retired is set. Admin can change status to Active or Inactive, or leave unchanged.
-              {% else %}
-                Select a new status or leave unchanged.
-              {% endif %}
+
+            
+            {% if cur_role == "general" %}
+              General Member status is managed automatically. It becomes Membership Closed when the clearance certificate is issued.
             {% else %}
+            {% if cur_role == 'teacher' %}
+
               {% if member.status == 'active' %}
-                Select Inactive or Pass Out to update status, or leave unchanged.
+
+                Select Inactive (Transferred / On Leave), Pass Out, or Retired, or leave unchanged.
+
               {% elif member.status == 'inactive' %}
-                Select Active or Pass Out to update status, or leave unchanged.
-              {% elif member.status == 'passout' %}
-                Pass Out is set. Admin can change status to Active or Inactive, or leave unchanged.
+
+                Select Active, Pass Out, or Retired to update status, or leave unchanged.
+
+              {% elif member.status == 'retired' %}
+
+                Retired is set. Admin can change status to Active, Inactive, or Pass Out, or leave unchanged.
+
               {% else %}
+
                 Select a new status or leave unchanged.
+
               {% endif %}
+
+            {% else %}
+
+              {% if member.status == 'active' %}
+
+                Select Inactive or Pass Out to update status, or leave unchanged.
+
+              {% elif member.status == 'inactive' %}
+
+                Select Active or Pass Out to update status, or leave unchanged.
+
+              {% elif member.status == 'passout' %}
+
+                Pass Out is set. Admin can change status to Active or Inactive{% if cur_role == 'teacher' %} or Retired{% endif %}, or leave unchanged.
+
+              {% else %}
+
+                Select a new status or leave unchanged.
+
+              {% endif %}
+
             {% endif %}
+            {% endif %}
+          
+
           </small>
           {% if form.status.errors %}<span class="error-message">{{ form.status.errors.0 }}</span>{% endif %}
         </div>

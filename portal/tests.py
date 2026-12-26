@@ -14,8 +14,13 @@ from subscriptions.features import library_has_feature, role_has_portal_access
 from subscriptions.models import Plan, Subscription
 from superuser.forms import PlanForm
 from transactions.models import Transaction
-from .models import BookPreBooking, Classroom, ClassroomEnrollment, PortalNotification, StudyMaterial
+from .models import BookPreBooking, Classroom, ClassroomEnrollment, PortalNotification, QRIssueDesk, StudyMaterial
 from .services import notify_next_prebooking_for_book, provision_portal_account
+from decimal import Decimal
+from django.utils import timezone
+from members.models import MemberRenewalRequest
+from members.renewal_service import add_calendar_months
+from members.renewal_service import approve_membership_renewal
 
 
 def _sync_send_basic_email(subject, plain_message, html_message, recipient):
@@ -24,7 +29,10 @@ def _sync_send_basic_email(subject, plain_message, html_message, recipient):
     return True
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    SECURE_SSL_REDIRECT=False,
+)
 class PortalAndSubscriptionWorkflowTests(TestCase):
     def setUp(self):
         self.basic_plan = Plan.objects.create(
@@ -33,6 +41,8 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
             tier=Plan.TIER_BASIC,
             price=499,
             duration_days=30,
+            is_active=True,
+            is_draft=False,
         )
         self.pro_plan = Plan.objects.create(
             name="Pro Campus",
@@ -40,6 +50,8 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
             tier=Plan.TIER_PRO,
             price=1499,
             duration_days=30,
+            is_active=True,
+            is_draft=False,
             allow_student_portal=True,
             allow_teacher_portal=True,
             allow_member_portal=True,
@@ -115,6 +127,10 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         self.assertFalse(self.basic_plan.allow_member_portal)
         self.assertFalse(library_has_feature(self.urban_lib, "member_portal"))
 
+        from subscriptions.models import Feature
+        selected = Feature.objects.filter(
+            key__in=["student_portal", "member_portal", "advance_booking", "reports"]
+        )
         form = PlanForm(
             data={
                 "name": "Silver",
@@ -126,13 +142,10 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
                 "max_books": 500,
                 "max_book_copies": 1000,
                 "max_members": 200,
-                "max_staff": 5,
-                "allow_student_portal": True,
-                "allow_teacher_portal": False,
-                "allow_member_portal": True,
-                "allow_advance_booking": True,
-                "allow_reports": True,
-                "is_active": True,
+                "plan_action": "publish",
+                "confirm_publish": "on",
+                "confirm_entitlement_change": "on",
+                "selected_features": [str(f.pk) for f in selected],
             }
         )
         self.assertTrue(form.is_valid(), form.errors)
@@ -430,7 +443,11 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         # Simulate book return -> copy becomes AVAILABLE -> notify_next_prebooking_for_book runs
         copy_rented.status = BookCopy.Status.AVAILABLE
         copy_rented.save(update_fields=["status"])
-        with patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email):
+        def _sync_tracked(subject, plain_message, html_message, recipient, **kwargs):
+            return _sync_send_basic_email(subject, plain_message, html_message, recipient)
+
+        with patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email), \
+             patch("core.email_service.send_tracked_email", side_effect=_sync_tracked):
             notified = notify_next_prebooking_for_book(self.rural_lib, book_rented)
 
         self.assertIsNotNone(notified)
@@ -446,7 +463,136 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Pather Panchali", mail.outbox[0].subject)
 
+    def test_member_qr_pickup_requires_librarian_approval_and_issues_once(self):
+        from portal.qr_issue import approve_mobile_pickup, start_mobile_pickup
 
+        student = Member.objects.create(
+            owner=self.inst_admin, role="student", member_id="QRSTU01",
+            first_name="Mita", last_name="Roy", email="mita.qr@example.com",
+            phone="9876500011", date_of_birth=date(2006, 1, 1), gender="F",
+        )
+        book = Book.objects.create(owner=self.inst_admin, title="QR Checkout Book", author="Author", isbn="QR-001")
+        copy = BookCopy.objects.create(book=book, copy_id="DGQR1BK1226001", status=BookCopy.Status.AVAILABLE)
+        booking = BookPreBooking.objects.create(
+            library=self.inst_lib, member=student, book=book, book_copy=copy,
+            status=BookPreBooking.STATUS_READY, expires_at=date.today() + timedelta(days=2),
+        )
+        order, error = start_mobile_pickup(self.inst_lib, student, copy.copy_id)
+        self.assertIsNone(error)
+        self.assertEqual(order["booking"].pk, booking.pk)
+        desk = QRIssueDesk.objects.get(library=self.inst_lib)
+        self.assertEqual(desk.pending_booking_id, booking.pk)
+        self.assertFalse(desk.challenge_token)
+        result, error = approve_mobile_pickup(self.inst_lib, booking.pk, self.inst_admin)
+        self.assertIsNone(error)
+        self.assertEqual(result["transaction"].book_copy_id, copy.pk)
+        self.assertEqual(result["transaction"].member_id, student.pk)
+        self.assertEqual(result["booking"].status, BookPreBooking.STATUS_FULFILLED)
+        self.assertEqual(BookCopy.objects.get(pk=copy.pk).status, BookCopy.Status.BORROWED)
+        desk.refresh_from_db()
+        self.assertIsNotNone(desk.consumed_at)
+        second_result, second_error = approve_mobile_pickup(self.inst_lib, booking.pk, self.inst_admin)
+        self.assertIsNone(second_result)
+        self.assertIn("no pickup", second_error.lower())
+
+    def test_qr_pickup_rescan_refreshes_version_for_reopened_popup(self):
+        import time
+        from pathlib import Path
+        from django.conf import settings
+
+        student = Member.objects.create(
+            owner=self.inst_admin, role="student", member_id="QRSTU09",
+            first_name="Koyel", last_name="Sen", email="koyel.qr@example.com",
+            phone="9876500099", date_of_birth=date(2006, 2, 1), gender="F",
+        )
+        st_user, _, _ = provision_portal_account(student, library=self.inst_lib, send_email=False)
+        book = Book.objects.create(owner=self.inst_admin, title="Reopen Popup Book", author="Author", isbn="QR-009")
+        copy = BookCopy.objects.create(book=book, copy_id="DGQR9BK1226001", status=BookCopy.Status.AVAILABLE)
+        BookPreBooking.objects.create(
+            library=self.inst_lib, member=student, book=book, book_copy=copy,
+            status=BookPreBooking.STATUS_READY, expires_at=date.today() + timedelta(days=2),
+        )
+
+        # 1. Student scans reserved copy QR
+        self.client.force_login(st_user)
+        scan_url = reverse("portal:student_scan_issue_qr")
+        first_scan = self.client.post(
+            scan_url,
+            data=f'{{"copy_id": "{copy.copy_id}"}}',
+            content_type="application/json",
+        )
+        self.assertEqual(first_scan.status_code, 200)
+
+        # 2. Admin sees pending pickup version V1
+        self.client.force_login(self.inst_admin)
+        pending_url = reverse("portal:pickup_approval_pending")
+        v1_data = self.client.get(pending_url).json()
+        v1 = v1_data["version"]
+        booking_id = v1_data["booking_id"]
+
+        # 3. Librarian clicks X (dismiss) without approving/rejecting; desk frees up cleanly
+        dismiss_resp = self.client.post(
+            reverse("portal:pickup_dismiss"),
+            {"booking_id": str(booking_id)},
+        )
+        self.assertEqual(dismiss_resp.status_code, 200)
+        self.assertFalse(self.client.get(pending_url).json()["pending"])
+
+        # 4. Clicking notification link (?booking_id=...) still re-arms popup, OR member re-scan works immediately
+        time.sleep(0.02)
+        self.client.force_login(st_user)
+        rescan = self.client.post(
+            scan_url,
+            data=f'{{"copy_id": "{copy.copy_id}"}}',
+            content_type="application/json",
+        )
+        self.assertEqual(rescan.status_code, 200)
+
+        # 5. Another pre-booked member is NOT blocked after dismiss either, and re-scan emits a new version V2
+        self.client.force_login(self.inst_admin)
+        v2 = self.client.get(pending_url).json()["version"]
+        self.assertNotEqual(v1, v2)
+
+        # Also verify another student scanning a different book after dismiss succeeds immediately
+        student2 = Member.objects.create(
+            owner=self.inst_admin, role="student", member_id="QRSTU10",
+            first_name="Nila", last_name="Das", email="nila.qr@example.com",
+            phone="9876500100", date_of_birth=date(2006, 3, 1), gender="F",
+        )
+        st_user2, _, _ = provision_portal_account(student2, library=self.inst_lib, send_email=False)
+        book2 = Book.objects.create(owner=self.inst_admin, title="Second QR Book", author="Author 2", isbn="QR-010")
+        copy2 = BookCopy.objects.create(book=book2, copy_id="DGQR10BK1226001", status=BookCopy.Status.AVAILABLE)
+        BookPreBooking.objects.create(
+            library=self.inst_lib, member=student2, book=book2, book_copy=copy2,
+            status=BookPreBooking.STATUS_READY, expires_at=date.today() + timedelta(days=2),
+        )
+        self.client.force_login(self.inst_admin)
+        self.assertEqual(self.client.post(reverse("portal:pickup_dismiss"), {"booking_id": str(booking_id)}).status_code, 200)
+        self.client.force_login(st_user2)
+        scan2 = self.client.post(scan_url, data=f'{{"copy_id": "{copy2.copy_id}"}}', content_type="application/json")
+        self.assertEqual(scan2.status_code, 200)
+
+        notif_js = (Path(settings.BASE_DIR) / "static/js/notifications.js").read_text(encoding="utf-8")
+        self.assertIn("dg-pickup-dismissed-v:", notif_js)
+        self.assertIn("notifyPickupDismissed", notif_js)
+        self.assertNotIn("dg-pickup-popup-dismissed-", notif_js)
+
+    def test_prebooking_active_unique_constraint_rejects_duplicate(self):
+        from django.db import IntegrityError, transaction
+
+        student = Member.objects.create(
+            owner=self.inst_admin, role="student", member_id="QRSTU02",
+            first_name="Arun", last_name="Das", email="arun.qr@example.com",
+            phone="9876500012", date_of_birth=date(2006, 1, 2), gender="M",
+        )
+        book = Book.objects.create(owner=self.inst_admin, title="Unique Hold Book", author="Author", isbn="QR-002")
+        BookPreBooking.objects.create(library=self.inst_lib, member=student, book=book, status=BookPreBooking.STATUS_PENDING)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                BookPreBooking.objects.create(library=self.inst_lib, member=student, book=book, status=BookPreBooking.STATUS_READY)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
 class Module2PortalClearanceReviewsRequestsTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user(username="m2_admin", password="secret")
@@ -571,8 +717,9 @@ class Module2PortalClearanceReviewsRequestsTests(TestCase):
             slug="basic-m2-lock",
             tier=Plan.TIER_BASIC,
             price=0,
-            duration_days=30,
             is_active=True,
+            is_draft=False,
+            duration_days=30,
             allow_teacher_portal=False,
             allow_student_portal=False,
         )
@@ -595,7 +742,10 @@ def _sync_send_email_with_attachments(subject, plain_message, html_message, reci
     return True
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    SECURE_SSL_REDIRECT=False,
+)
 class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
     def setUp(self):
         from decimal import Decimal
@@ -714,15 +864,84 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         self.assertEqual(member.membership_expires_at, date.today() + timedelta(days=180))
         self.assertIsNotNone(member.user)
 
-        # Email sent with Digital Card PDF attachment
-        self.assertEqual(len(mail.outbox), mail_before + 1)
+        # Two independent emails: Login Confirmation + A5 Membership Card.
+        from io import BytesIO
+        from pypdf import PdfReader
+        from members.models import Member
+
+        self.assertEqual(len(mail.outbox), mail_before + 2)
+
+        login_mail = mail.outbox[-2]
         card_mail = mail.outbox[-1]
+
+        # 1. Login confirmation email
+        self.assertEqual(login_mail.to, ["souvik.self@example.com"])
+        self.assertIn(member.member_id, login_mail.body)
+        self.assertIn("Member ID", login_mail.body)
+        self.assertIn("Email OTP", login_mail.body)
+        self.assertEqual(len(login_mail.attachments), 0)
+
+        # 2. A5 membership card PDF email
         self.assertEqual(card_mail.to, ["souvik.self@example.com"])
         self.assertEqual(len(card_mail.attachments), 1)
+
         att_name, att_bytes, att_mime = card_mail.attachments[0]
+        self.assertTrue(att_name.startswith("membership_card_A5_"))
         self.assertTrue(att_name.endswith(".pdf"))
         self.assertEqual(att_mime, "application/pdf")
         self.assertTrue(att_bytes.startswith(b"%PDF"))
+
+        card_reader = PdfReader(BytesIO(att_bytes))
+        self.assertEqual(len(card_reader.pages), 1)
+
+        card_page = card_reader.pages[0]
+        self.assertAlmostEqual(float(card_page.mediabox.width), 595.28, delta=1)
+        self.assertAlmostEqual(float(card_page.mediabox.height), 419.53, delta=1)
+
+        card_text = card_page.extract_text() or ""
+        self.assertIn(member.full_name, card_text)
+        self.assertIn(member.member_id, card_text)
+        self.assertIn("MEMBERSHIP VERIFICATION", card_text)
+        self.assertIn(self.pub_lib.library_name, card_text)
+
+        # Independent email delivery status must be persisted.
+        req.refresh_from_db()
+        self.assertTrue(req.credentials_email_sent)
+        self.assertTrue(req.membership_card_email_sent)
+        self.assertIsNotNone(req.credentials_email_sent_at)
+        self.assertIsNotNone(req.membership_card_email_sent_at)
+        self.assertEqual(req.credentials_email_error, "")
+        self.assertEqual(req.membership_card_email_error, "")
+
+        # 3. Retrying already successful emails must not send duplicates.
+        mail_after_approval = len(mail.outbox)
+        member_count_before_retry = Member.objects.filter(
+            owner=self.pub_admin,
+            email="souvik.self@example.com",
+        ).count()
+
+        retry_login = self.client.post(
+            reverse("members:member_registration_approve", args=[req.pk]),
+            {"delivery": "credentials"},
+        )
+        self.assertEqual(retry_login.status_code, 302)
+        self.assertEqual(len(mail.outbox), mail_after_approval)
+
+        retry_card = self.client.post(
+            reverse("members:member_registration_approve", args=[req.pk]),
+            {"delivery": "card"},
+        )
+        self.assertEqual(retry_card.status_code, 302)
+        self.assertEqual(len(mail.outbox), mail_after_approval)
+
+        self.assertEqual(
+            Member.objects.filter(
+                owner=self.pub_admin,
+                email="souvik.self@example.com",
+            ).count(),
+            member_count_before_retry,
+        )
+        self.assertEqual(member_count_before_retry, 1)
 
         # 5. Public QR Verification works for both admin and member, rejects tampered sig
         sig = compute_member_card_signature(member)
@@ -755,8 +974,88 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         exp_html = self.client.get(verify_url).content.decode("utf-8")
         self.assertIn("MEMBERSHIP EXPIRED", exp_html)
 
+        # General members must use the renewal request workflow.
+        # The legacy manual validity endpoint must not renew their membership.
+        expired_on = member.membership_expires_at
         self.client.force_login(self.pub_admin)
-        self.client.post(reverse("members:member_renew_validity", args=[member.pk]))
+        response = self.client.post(
+            reverse("members:member_renew_validity", args=[member.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+
         member.refresh_from_db()
-        self.assertFalse(member.is_membership_expired)
-        self.assertEqual(member.membership_expires_at, date.today() + timedelta(days=180))
+        self.assertEqual(member.membership_expires_at, expired_on)
+        self.assertTrue(member.is_membership_expired)
+
+    def test_renewal_requires_verified_payment_and_preserves_existing_account(self):
+        portal_user = User.objects.create_user(
+            username="renewal_existing_member",
+            password="test-password",
+            is_active=True,
+        )
+
+        member = Member.objects.create(
+            owner=self.pub_admin,
+            user=portal_user,
+            role="general",
+            status="membership_closed",
+            first_name="Souvik",
+            last_name="Renewal",
+            email="souvik.renewal@example.com",
+            phone="9876543210",
+            date_of_birth=date(2000, 1, 1),
+            gender="M",
+            membership_expires_at=timezone.localdate() - timedelta(days=1),
+        )
+
+        original_member_pk = member.pk
+        original_member_id = member.member_id
+        original_user_pk = portal_user.pk
+        today = timezone.localdate()
+
+        renewal = MemberRenewalRequest.objects.create(
+            library=self.pub_lib,
+            member=member,
+            fee_amount=Decimal("300.00"),
+            monthly_fee_rate=Decimal("150.00"),
+            billing_months=2,
+            payment_status=MemberRenewalRequest.PAY_SUBMITTED,
+            status=MemberRenewalRequest.STATUS_PENDING_APPROVAL,
+        )
+
+        with self.assertRaisesRegex(ValueError, "Payment must be separately verified"):
+            approve_membership_renewal(
+                renewal,
+                approved_by=self.pub_admin,
+            )
+
+        member.refresh_from_db()
+        renewal.refresh_from_db()
+        self.assertEqual(member.status, "membership_closed")
+        self.assertEqual(renewal.status, MemberRenewalRequest.STATUS_PENDING_APPROVAL)
+
+        renewal.payment_status = MemberRenewalRequest.PAY_PAID
+        renewal.save(update_fields=["payment_status"])
+
+        renewed_member = approve_membership_renewal(
+            renewal,
+            approved_by=self.pub_admin,
+        )
+
+        member.refresh_from_db()
+        portal_user.refresh_from_db()
+        renewal.refresh_from_db()
+
+        self.assertEqual(renewed_member.pk, original_member_pk)
+        self.assertEqual(member.member_id, original_member_id)
+        self.assertEqual(member.user_id, original_user_pk)
+        self.assertEqual(portal_user.pk, original_user_pk)
+        self.assertEqual(member.status, "active")
+        self.assertTrue(portal_user.is_active)
+        self.assertEqual(member.membership_valid_from, today)
+        self.assertEqual(
+            member.membership_expires_at,
+            add_calendar_months(today, 2),
+        )
+        self.assertEqual(renewal.status, MemberRenewalRequest.STATUS_APPROVED)
+        self.assertEqual(renewal.reviewed_by, self.pub_admin)

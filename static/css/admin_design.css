@@ -1,0 +1,437 @@
+/* Shared admin workspace styling — Light Beige Sidebar + White Canvas + Cyan/Teal Accents */
+:root {
+  --dg-admin-teal: #00A6A6;
+  --dg-admin-cyan: #009EAE;
+  --dg-admin-blue: #1677E8;
+  --dg-admin-ink: #263445;
+  --dg-admin-muted: #64748B;
+  --dg-admin-line: #E5E9EF;
+}
+
+/* Library dashboard shell — Light Beige Sidebar (#F8F5EF) + Pure White Content */
+.dashboard-wrapper .sidebar {
+  width: 264px;
+  background: #F8F5EF;
+  color: #263445;
+  border-right: 1px solid #E5E9EF;
+  box-shadow: none;
+}
+
+.dashboard-wrapper .sidebar-header {
+  min-height: 88px;
+  padding: 20px 18px 16px;
+  border-bottom: 1px solid #E5E9EF;
+}
+
+.dashboard-wrapper .sidebar .logo-container {
+  border-color: #E5E9EF;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+
+.dashboard-wrapper .sidebar .logo-text {
+  color: #263445;
+  font-size: 16.5px;
+  font-weight: 800;
+}
+
+.dashboard-wrapper .sidebar-nav { padding: 14px 12px; }
+.dashboard-wrapper .nav-item {
+  min-height: 42px;
+  gap: 11px;
+  padding: 10px 13px;
+  margin: 3px 0;
+  border-radius: 10px;
+  color: #263445;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dashboard-wrapper .nav-item:hover {
+  transform: none;
+  background: #EFE8D8;
+  color: #263445;
+}
+
+.dashboard-wrapper .nav-item.active {
+  background: #009EAE;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 158, 174, 0.22);
+}
+
+.dashboard-wrapper .nav-icon { color: #64748B; }
+.dashboard-wrapper .nav-item:hover .nav-icon { color: #009EAE; }
+.dashboard-wrapper .nav-item.active .nav-icon { color: #FFFFFF; }
+
+.dashboard-wrapper .nav-item.logout {
+  background: #FFFFFF;
+  border: 1px solid #FECACA;
+  color: #DC2626;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+}
+.dashboard-wrapper .nav-item.logout:hover {
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
+}
+.dashboard-wrapper .nav-item.logout .nav-icon { color: #DC2626; }
+.dashboard-wrapper .nav-item.logout:hover .nav-icon { color: #FFFFFF; }
+
+.dashboard-wrapper .sidebar-footer {
+  border-top-color: #E5E9EF;
+  background: #F5F1E8;
+  padding: 12px 14px 14px;
+}
+
+.dashboard-wrapper .main-content {
+  margin-left: 264px;
+  max-width: calc(100% - 264px);
+  padding: 0;
+  background: #FFFFFF;
+}
+
+/* Superuser dashboard shell — Light Beige Sidebar + Cyan Active + White Content */
+.app-shell { --sidebar-w: 264px; }
+.app-shell .sidebar {
+  background: #F8F5EF;
+  color: #263445;
+  border-right: 1px solid #E5E9EF;
+  box-shadow: none;
+}
+
+.app-shell .sidebar-logo { border-bottom-color: #E5E9EF; }
+.app-shell .sidebar-logo .logo-icon { border: 1px solid #E5E9EF; background: #FFFFFF; }
+.app-shell .sidebar-logo .logo-text { font-size: 16.5px; color: #263445; }
+.app-shell .sidebar-logo .logo-sub { color: #64748B; }
+.app-shell .sidebar-nav { padding: 14px 12px; }
+.app-shell .nav-section-label { color: #64748B; }
+
+.app-shell .nav-item {
+  min-height: 42px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  color: #263445;
+  border-left-color: transparent;
+}
+
+.app-shell .nav-item:hover {
+  background: #EFE8D8;
+  color: #263445;
+}
+
+.app-shell .nav-item.active {
+  background: #009EAE;
+  color: #FFFFFF;
+  border-left-color: transparent;
+}
+
+.app-shell .nav-item .nav-icon { color: #64748B; }
+.app-shell .nav-item:hover .nav-icon { color: #009EAE; }
+.app-shell .nav-item.active .nav-icon { color: #FFFFFF; }
+.app-shell .sidebar-footer {
+  background: #F5F1E8;
+  border-top-color: #E5E9EF;
+}
+.app-shell .user-info .user-name { color: #263445; }
+.app-shell .user-info .user-role { color: #64748B; }
+.app-shell .user-avatar { background: #009EAE; color: #FFFFFF; }
+
+/* Clean SaaS Page Header (Reference Image pattern — flat white, left cyan accent bar, dark text) */
+.dashboard-wrapper .content-area .page-header,
+.dashboard-wrapper .content-area .books-page-header,
+.dashboard-wrapper .content-area .fin-page-header,
+.dashboard-wrapper .content-area .al-page-header,
+.dashboard-wrapper .content-area .pp-page-header,
+.dashboard-wrapper .content-area .notif-page-header,
+.dashboard-wrapper .content-area .rpt-header,
+.dashboard-wrapper .content-area .rpt-hero,
+.dashboard-wrapper .main-content > .top-bar,
+.dashboard-wrapper .main-content > .topbar,
+.app-shell .page-content > .page-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 4px 0 18px 16px;
+  margin: 0 0 22px;
+  border: none;
+  border-bottom: 1px solid #E5E9EF;
+  border-radius: 0;
+  background: transparent;
+  color: #263445;
+  box-shadow: none;
+}
+
+.dashboard-wrapper .main-content > .top-bar,
+.dashboard-wrapper .main-content > .topbar {
+  margin: 22px 32px 0;
+}
+
+.dashboard-wrapper .content-area .page-header::before,
+.dashboard-wrapper .content-area .books-page-header::before,
+.dashboard-wrapper .content-area .fin-page-header::before,
+.dashboard-wrapper .content-area .al-page-header::before,
+.dashboard-wrapper .content-area .pp-page-header::before,
+.dashboard-wrapper .content-area .notif-page-header::before,
+.dashboard-wrapper .content-area .rpt-header::before,
+.dashboard-wrapper .content-area .rpt-hero::before,
+.dashboard-wrapper .main-content > .top-bar::before,
+.dashboard-wrapper .main-content > .topbar::before,
+.app-shell .page-content > .page-header::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 18px;
+  width: 4px;
+  border-radius: 999px;
+  background: #009EAE;
+}
+
+.dashboard-wrapper .content-area .page-header::after,
+.dashboard-wrapper .content-area .books-page-header::after,
+.dashboard-wrapper .content-area .fin-page-header::after,
+.dashboard-wrapper .content-area .al-page-header::after,
+.dashboard-wrapper .content-area .pp-page-header::after,
+.dashboard-wrapper .content-area .notif-page-header::after,
+.dashboard-wrapper .content-area .rpt-header::after,
+.dashboard-wrapper .content-area .rpt-hero::after,
+.app-shell .page-content > .page-header::after {
+  display: none;
+}
+
+.dashboard-wrapper .content-area .page-header h1,
+.dashboard-wrapper .content-area .books-page-header h1,
+.dashboard-wrapper .content-area .page-title,
+.dashboard-wrapper .content-area .fin-page-title,
+.dashboard-wrapper .content-area .rpt-title,
+.dashboard-wrapper .content-area .rpt-hero-title,
+.dashboard-wrapper .content-area .al-page-title,
+.dashboard-wrapper .content-area .pp-page-title,
+.dashboard-wrapper .content-area .notif-page-title,
+.app-shell .page-content > .page-header h1,
+.app-shell .page-content > .page-header .page-title {
+  color: #263445 !important;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.dashboard-wrapper .content-area .page-header h1 i,
+.dashboard-wrapper .content-area .books-page-header h1 i,
+.dashboard-wrapper .content-area .fin-page-title i,
+.dashboard-wrapper .content-area .al-page-title i,
+.dashboard-wrapper .content-area .notif-page-title i {
+  color: #009EAE;
+}
+
+.dashboard-wrapper .content-area .page-header p,
+.dashboard-wrapper .content-area .books-page-header p,
+.dashboard-wrapper .content-area .page-subtitle,
+.dashboard-wrapper .content-area .fin-page-subtitle,
+.dashboard-wrapper .content-area .fin-page-sub,
+.dashboard-wrapper .content-area .al-page-subtitle,
+.dashboard-wrapper .content-area .rpt-sub,
+.dashboard-wrapper .content-area .rpt-hero-sub,
+.dashboard-wrapper .content-area .rpt-hero-date,
+.app-shell .page-content > .page-header p,
+.app-shell .page-content > .page-header .page-subtitle {
+  color: #64748B !important;
+}
+
+.dashboard-wrapper .content-area .page-header__breadcrumb,
+.dashboard-wrapper .content-area .page-header__breadcrumb .breadcrumb-item,
+.dashboard-wrapper .content-area .page-header__breadcrumb .breadcrumb-sep {
+  color: #64748B;
+}
+
+.dashboard-wrapper .content-area .page-header__breadcrumb .breadcrumb-item--active {
+  color: #009EAE;
+  font-weight: 600;
+}
+
+.dashboard-wrapper .content-area .page-header__actions,
+.dashboard-wrapper .content-area .fin-page-header__actions,
+.dashboard-wrapper .content-area .al-page-header__actions,
+.dashboard-wrapper .content-area .rpt-actions,
+.dashboard-wrapper .content-area .header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dashboard-wrapper .content-area .page-header .btn--ghost,
+.dashboard-wrapper .content-area .books-page-header .btn-ghost,
+.dashboard-wrapper .content-area .fin-page-header .btn-ghost,
+.dashboard-wrapper .content-area .al-page-header .btn-ghost,
+.dashboard-wrapper .content-area .rpt-header .btn-ghost,
+.dashboard-wrapper .content-area .rpt-hero .btn-ghost {
+  border: 1px solid #E5E9EF;
+  background: #FFFFFF;
+  color: #263445;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+
+.dashboard-wrapper .content-area .page-header .btn--ghost:hover,
+.dashboard-wrapper .content-area .books-page-header .btn-ghost:hover,
+.dashboard-wrapper .content-area .fin-page-header .btn-ghost:hover,
+.dashboard-wrapper .content-area .al-page-header .btn-ghost:hover,
+.dashboard-wrapper .content-area .rpt-header .btn-ghost:hover,
+.dashboard-wrapper .content-area .rpt-hero .btn-ghost:hover {
+  background: #F4FAFC;
+  border-color: #009EAE;
+  color: #009EAE;
+}
+
+/* Cards, Filters & Surfaces — Clean White with #E5E9EF Borders */
+.dashboard-wrapper .content-area .card,
+.dashboard-wrapper .content-area .quick-actions,
+.dashboard-wrapper .content-area .members-table-container,
+.dashboard-wrapper .content-area .prebookings-panel,
+.app-shell .page-content .card {
+  border: 1px solid #E5E9EF;
+  border-radius: 14px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+}
+
+.dashboard-wrapper .content-area .card-header,
+.app-shell .page-content .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 20px;
+  border-bottom: 1px solid #E5E9EF;
+  background: #FFFFFF;
+  border-radius: 14px 14px 0 0;
+}
+
+.dashboard-wrapper .content-area .card-title,
+.app-shell .page-content .card-title {
+  color: #263445;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.dashboard-wrapper .content-area .card-body,
+.app-shell .page-content .card-body { padding: 20px; }
+
+.dashboard-wrapper .content-area .filters-section,
+.dashboard-wrapper .content-area .filters-bar,
+.dashboard-wrapper .content-area .filter-section,
+.app-shell .page-content .filters-section,
+.app-shell .page-content .filters-bar {
+  border: 1px solid #E5E9EF;
+  border-radius: 12px;
+  background: #F8FAFC;
+}
+
+.dashboard-wrapper .content-area input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="file"]):not(.id-field-input):not(.dg-bare-input),
+.dashboard-wrapper .content-area select,
+.dashboard-wrapper .content-area textarea,
+.app-shell .page-content input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="file"]):not(.id-field-input):not(.dg-bare-input),
+.app-shell .page-content select,
+.app-shell .page-content textarea {
+  border: 1px solid #E5E9EF;
+  border-radius: 8px;
+  color: #263445;
+  background-color: #FFFFFF;
+}
+
+.dashboard-wrapper .content-area input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="file"]):not(.id-field-input):not(.dg-bare-input):focus,
+.dashboard-wrapper .content-area select:focus,
+.dashboard-wrapper .content-area textarea:focus,
+.app-shell .page-content input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="file"]):not(.id-field-input):not(.dg-bare-input):focus,
+.app-shell .page-content select:focus,
+.app-shell .page-content textarea:focus {
+  border-color: #009EAE;
+  box-shadow: 0 0 0 3px rgba(0, 158, 174, 0.12);
+  outline: none;
+}
+
+.dashboard-wrapper .content-area .id-field-input,
+.dashboard-wrapper .content-area .id-field-input:focus {
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* Table styling is centralized in static/css/components/tables.css */
+.dashboard-wrapper .content-area table,
+.app-shell .page-content table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 11px;
+}
+
+.dashboard-wrapper .content-area .btn-primary,
+.app-shell .page-content .btn-primary,
+.dashboard-wrapper .content-area .btn--primary {
+  background: #009EAE;
+  border-color: #009EAE;
+  color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 158, 174, .2);
+}
+
+.dashboard-wrapper .content-area .btn-primary:hover,
+.app-shell .page-content .btn-primary:hover,
+.dashboard-wrapper .content-area .btn--primary:hover {
+  background: #008493;
+  border-color: #008493;
+  color: #FFFFFF;
+}
+
+.dashboard-wrapper .content-area .btn-secondary,
+.app-shell .page-content .btn-secondary {
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  color: #263445;
+}
+
+.dashboard-wrapper .content-area .btn-secondary:hover,
+.app-shell .page-content .btn-secondary:hover {
+  border-color: #1677E8;
+  color: #1677E8;
+  background: #EFF6FF;
+}
+
+@media (max-width: 1100px) {
+  .dashboard-wrapper .content-area { padding: 20px 22px 26px; }
+  .dg-topbar { padding: 10px 22px; }
+}
+
+@media (max-width: 968px) {
+  .dashboard-wrapper .sidebar { width: 264px; }
+  .dashboard-wrapper .main-content { margin-left: 0; max-width: 100%; padding: 0; }
+  .dg-topbar { padding: 10px 16px; }
+  .dg-topbar__search { max-width: none; }
+  .dashboard-wrapper .content-area { padding: 18px 16px 24px; }
+  .app-shell { --sidebar-w: 264px; }
+  .app-shell .sidebar { width: var(--sidebar-w); }
+  .app-shell .main-area { margin-left: 0; }
+}
+
+@media (max-width: 640px) {
+  .dashboard-wrapper .sidebar { width: 260px; }
+  .dg-profile-menu__meta { display: none; }
+  .dg-topbar__search-scope { display: none; }
+  .dashboard-wrapper .content-area .page-header,
+  .dashboard-wrapper .content-area .books-page-header,
+  .dashboard-wrapper .content-area .fin-page-header,
+  .dashboard-wrapper .content-area .al-page-header,
+  .dashboard-wrapper .content-area .pp-page-header,
+  .dashboard-wrapper .content-area .notif-page-header,
+  .app-shell .page-content > .page-header {
+    align-items: stretch;
+  }
+  .dashboard-wrapper .content-area .page-header__actions,
+  .dashboard-wrapper .content-area .fin-page-header__actions,
+  .dashboard-wrapper .content-area .al-page-header__actions { width: 100%; flex-wrap: wrap; }
+  .dashboard-wrapper .content-area .card-body,
+  .app-shell .page-content .card-body { padding: 15px; }
+}

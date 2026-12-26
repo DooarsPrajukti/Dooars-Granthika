@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.urls import reverse
+from core.realtime import publish_live_update
 
 from .models import LibraryNotification
 
@@ -27,7 +28,7 @@ def create_library_notification(
             link_url = reverse("dashboard:notifications")
         except Exception:
             link_url = ""
-    return LibraryNotification.objects.create(
+    notification = LibraryNotification.objects.create(
         library=library,
         member=member,
         book=book,
@@ -38,3 +39,11 @@ def create_library_notification(
         notif_type=notif_type,
         link_url=link_url[:255] if link_url else "",
     )
+
+    publish_live_update(
+        library.pk,
+        "notifications",
+        "created",
+    )
+
+    return notification

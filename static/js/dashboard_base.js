@@ -43,13 +43,146 @@ document.addEventListener('DOMContentLoaded', function() {
   if (collapseBtn) {
     collapseBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      // Only works on desktop — mobile uses the overlay pattern
       if (window.innerWidth > 968) {
         const isCollapsed = sidebarEl && sidebarEl.classList.contains('collapsed');
         setSidebarCollapsed(!isCollapsed);
+      } else if (sidebarEl && sidebarEl.classList.contains('open')) {
+        closeSidebar();
+      } else {
+        openSidebar();
       }
     });
   }
+
+  // Global Topbar Search Scope + Clear
+  const globalSearchForm = document.getElementById('dgGlobalSearchForm');
+  const globalSearchInput = document.getElementById('globalSearch');
+  const globalSearchScope = document.getElementById('dgGlobalSearchTarget');
+  const globalSearchClear = document.getElementById('searchClear');
+
+  if (globalSearchScope && globalSearchForm) {
+    const path = window.location.pathname;
+    if (path.startsWith('/members/')) {
+      globalSearchScope.selectedIndex = 1;
+    } else if (path.startsWith('/transactions/')) {
+      globalSearchScope.selectedIndex = 2;
+    }
+    globalSearchForm.setAttribute('action', globalSearchScope.value);
+    globalSearchScope.addEventListener('change', function () {
+      globalSearchForm.setAttribute('action', globalSearchScope.value);
+    });
+  }
+
+  if (globalSearchInput && globalSearchClear) {
+    const syncClearBtn = () => {
+      globalSearchClear.hidden = !globalSearchInput.value.trim();
+    };
+    syncClearBtn();
+    globalSearchInput.addEventListener('input', syncClearBtn);
+    globalSearchClear.addEventListener('click', function () {
+      globalSearchInput.value = '';
+      syncClearBtn();
+      globalSearchInput.focus();
+    });
+  }
+
+  // Global Topbar Profile Menu Dropdown
+  const profileBtn = document.getElementById('dgProfileMenuBtn');
+  const profileDropdown = document.getElementById('dgProfileDropdown');
+  if (profileBtn && profileDropdown) {
+    profileBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const willOpen = profileDropdown.hidden;
+      profileDropdown.hidden = !willOpen;
+      profileBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', function (e) {
+      if (!profileDropdown.hidden && !profileDropdown.contains(e.target) && e.target !== profileBtn) {
+        profileDropdown.hidden = true;
+        profileBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !profileDropdown.hidden) {
+        profileDropdown.hidden = true;
+        profileBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // ═══════════════════════════════════════════════
+  // 2. ACTIVE NAV ITEM HIGHLIGHTING & COLLAPSIBLE SUBMENUS
+  // ═══════════════════════════════════════════════
+
+  const navItems = document.querySelectorAll('.sidebar-nav .nav-item');
+  const hasActiveNav = Array.from(navItems).some(item => item.classList.contains('active'));
+  if (!hasActiveNav) {
+    const currentPath = window.location.pathname;
+    let bestMatch = null;
+    navItems.forEach(item => {
+      const href = item.getAttribute('href');
+      if (href && href !== '/' && currentPath.startsWith(href)) {
+        if (!bestMatch || href.length > (bestMatch.getAttribute('href') || '').length) {
+          bestMatch = item;
+        }
+      }
+    });
+    if (bestMatch) {
+      bestMatch.classList.add('active');
+    }
+  }
+
+  document.querySelectorAll('[data-submenu-toggle]').forEach(function (toggleBtn) {
+    const targetId = toggleBtn.getAttribute('data-submenu-toggle');
+    const submenu = targetId ? document.getElementById(targetId) : null;
+    const group = toggleBtn.closest('.nav-group');
+    if (!submenu) return;
+
+    const currentPath = window.location.pathname;
+    const currentFull = window.location.pathname + window.location.search;
+    const groupLink = group ? group.querySelector('.nav-group__link') : null;
+    const rootHref = groupLink ? (groupLink.getAttribute('href') || '') : '';
+    const prefixes = (group && group.getAttribute('data-nav-prefixes') || '')
+      .split(',')
+      .map(function (p) { return p.trim(); })
+      .filter(Boolean);
+
+    let hasActiveChild = false;
+    submenu.querySelectorAll('.nav-subitem').forEach(function (subLink) {
+      const rawHref = subLink.getAttribute('href') || '';
+      if (!rawHref) return;
+      const hasQuery = rawHref.indexOf('?') !== -1;
+      const isMatch = hasQuery
+        ? currentFull === rawHref
+        : (!window.location.search && currentPath === rawHref) ||
+          (currentPath === rawHref) ||
+          (rawHref !== rootHref && rawHref.length > 1 && currentPath.startsWith(rawHref + '/'));
+      if (isMatch) {
+        subLink.classList.add('active');
+        hasActiveChild = true;
+      }
+    });
+
+    const matchesPrefix = prefixes.some(function (prefix) {
+      return currentPath.startsWith(prefix);
+    });
+    const hasActiveParent = Boolean(groupLink && groupLink.classList.contains('active'));
+
+    if (hasActiveChild || hasActiveParent || matchesPrefix) {
+      submenu.hidden = false;
+      if (group) group.classList.add('is-open');
+      toggleBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    toggleBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = submenu.hidden;
+      submenu.hidden = !willOpen;
+      if (group) group.classList.toggle('is-open', willOpen);
+      toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+  });
 
   // Reset collapse state on resize to mobile
   window.addEventListener('resize', function () {
@@ -117,8 +250,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   
   // Close sidebar when clicking nav links (mobile)
-  const navItems = document.querySelectorAll('.sidebar-nav .nav-item');
-  navItems.forEach(item => {
+  document.querySelectorAll('.sidebar-nav .nav-item, .sidebar-nav .nav-subitem').forEach(item => {
     item.addEventListener('click', function() {
       if (window.innerWidth <= 968) {
         setTimeout(closeSidebar, 150);
@@ -151,28 +283,6 @@ document.addEventListener('DOMContentLoaded', function() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(initializeSidebarState, 250);
   });
-
-  // ═══════════════════════════════════════════════
-  // 2. ACTIVE NAV ITEM HIGHLIGHTING
-  //    Only runs when no server-side template marked an item active.
-  // ═══════════════════════════════════════════════
-
-  const hasActiveNav = Array.from(navItems).some(item => item.classList.contains('active'));
-  if (!hasActiveNav) {
-    const currentPath = window.location.pathname;
-    let bestMatch = null;
-    navItems.forEach(item => {
-      const href = item.getAttribute('href');
-      if (href && href !== '/' && currentPath.startsWith(href)) {
-        if (!bestMatch || href.length > (bestMatch.getAttribute('href') || '').length) {
-          bestMatch = item;
-        }
-      }
-    });
-    if (bestMatch) {
-      bestMatch.classList.add('active');
-    }
-  }
 
   // Messages and #siteNotifBar dismissal are handled centrally in notifications.js.
 
@@ -337,29 +447,7 @@ document.addEventListener('DOMContentLoaded', function() {
       
       if (!isValid) {
         e.preventDefault();
-        
-        // Show error message
-        const errorMsg = document.createElement('div');
-        errorMsg.className = 'message message--error';
-        errorMsg.innerHTML = `
-          <i class="fas fa-exclamation-circle"></i>
-          Please fill in all required fields
-          <button class="message-close" onclick="this.parentElement.remove()">
-            <i class="fas fa-times"></i>
-          </button>
-        `;
-        
-        const container = document.querySelector('.messages-container') || 
-                         document.querySelector('.content-area');
-        
-        if (container) {
-          container.insertBefore(errorMsg, container.firstChild);
-          
-          // Auto-remove after 5 seconds
-          setTimeout(() => {
-            errorMsg.remove();
-          }, 5000);
-        }
+        window.showToast?.('Please fill in all required fields', 'error');
       }
     });
   });
@@ -400,22 +488,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (connection && connection.effectiveType) {
       if (connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g') {
         console.warn('Slow connection detected - consider reducing image quality');
-        
-        // Optionally show a notification
-        const slowConnectionNotice = document.createElement('div');
-        slowConnectionNotice.className = 'message message--warning';
-        slowConnectionNotice.innerHTML = `
-          <i class="fas fa-wifi"></i>
-          Slow connection detected. Loading may take longer.
-          <button class="message-close" onclick="this.parentElement.remove()">
-            <i class="fas fa-times"></i>
-          </button>
-        `;
-        
-        const contentArea = document.querySelector('.content-area');
-        if (contentArea) {
-          contentArea.insertBefore(slowConnectionNotice, contentArea.firstChild);
-        }
+        window.showToast?.('Slow connection detected. Loading may take longer.', 'warning');
       }
     }
   }
@@ -489,13 +562,26 @@ window.hideLoading = function() {
 window.showToast = function(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = `message message--${type}`;
-  toast.innerHTML = `
-    <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
-    ${message}
-    <button class="message-close" onclick="this.parentElement.remove()">
-      <i class="fas fa-times"></i>
-    </button>
-  `;
+
+  const iconEl = document.createElement('i');
+  iconEl.className = `fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}`;
+  iconEl.setAttribute('aria-hidden', 'true');
+
+  const msgEl = document.createElement('span');
+  msgEl.className = 'message-text';
+  msgEl.textContent = String(message ?? '');
+
+  const closeEl = document.createElement('button');
+  closeEl.type = 'button';
+  closeEl.className = 'message-close';
+  closeEl.setAttribute('aria-label', 'Close notification');
+  const closeIcon = document.createElement('i');
+  closeIcon.className = 'fas fa-times';
+  closeIcon.setAttribute('aria-hidden', 'true');
+  closeEl.appendChild(closeIcon);
+  closeEl.addEventListener('click', () => toast.remove());
+
+  toast.append(iconEl, msgEl, closeEl);
   
   let container = document.querySelector('.messages-container');
   

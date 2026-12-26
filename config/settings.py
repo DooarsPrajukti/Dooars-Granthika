@@ -23,6 +23,9 @@ load_dotenv(os.path.join(BASE_DIR, '.env'), encoding='utf-8-sig')
 DEBUG = os.getenv("DEBUG", "False").strip().lower() in ("true", "1", "yes")
 OFFLINE_MODE = os.getenv("DG_OFFLINE_MODE", "False").strip().lower() in ("true", "1", "yes")
 ALLOW_DEMO_CHECKOUT = os.getenv("ALLOW_DEMO_CHECKOUT", "").strip().lower() in ("true", "1", "yes")
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
 
 SECRET_KEY = os.getenv("SECRET_KEY") or os.getenv("SK")
 if not SECRET_KEY:
@@ -47,16 +50,24 @@ if not SECRET_KEY:
 
 _raw_hosts = os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost")
 ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(",") if h.strip()] or ["127.0.0.1", "localhost"]
-
+_raw_csrf_origins = os.getenv("CSRF_TRUSTED_ORIGINS", "")
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in _raw_csrf_origins.split(",")
+    if origin.strip()
+]
 LOGIN_URL = "accounts:signin"
 LOGIN_REDIRECT_URL = "accounts:admin_dashboard"
 LOGOUT_REDIRECT_URL = "accounts:signin"
 
 FERNET_KEY = os.getenv("FERNET_KEY") or None
-
+LEGACY_SECRET_KEY = os.getenv("LEGACY_SECRET_KEY") or None
+X_FRAME_OPTIONS = "DENY"
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
+    'channels',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -88,6 +99,9 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.middleware.ErrorMonitoringMiddleware',
+    'subscriptions.middleware.SubscriptionEntitlementMiddleware',
+    'core.middleware.AuthenticatedPagesNoStoreMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     
@@ -117,6 +131,14 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
+
+
+ASGI_APPLICATION = 'config.asgi.application'
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels.layers.InMemoryChannelLayer',
+    },
+}
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
@@ -189,7 +211,8 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# Store aware timestamps in UTC, but render the application in Indian Standard Time.
+TIME_ZONE = 'Asia/Kolkata'
 
 USE_I18N = True
 
@@ -240,7 +263,7 @@ else:
 
 # Security hardening (baseline headers always active; TLS/HSTS active in production)
 SECURE_CONTENT_TYPE_NOSNIFF = True
-X_FRAME_OPTIONS = "SAMEORIGIN"
+X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -280,6 +303,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
     ),
+    "EXCEPTION_HANDLER": "api.exceptions.custom_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PAGINATION_CLASS": "api.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 25,

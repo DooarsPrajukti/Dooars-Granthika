@@ -1,0 +1,19 @@
+<div class="auth-timeline">
+  {% for event in history %}
+    <div class="auth-timeline-item">
+      <span class="auth-timeline-dot {% if event.new_status == 'approved' or event.new_status == 'account_activated' %}is-done{% elif event.new_status == 'information_required' or event.new_status == 'waiting_list' %}is-warn{% elif event.new_status == 'rejected' %}is-err{% endif %}" aria-hidden="true"></span>
+      <div class="auth-timeline-title">{{ event.get_new_status_display }}</div>
+      <div class="auth-timeline-time">{{ event.created_at|date:"d M Y, g:i A" }}</div>
+      {% if event.applicant_remarks and event.changed_by %}
+        <div class="auth-timeline-note">{{ event.applicant_remarks }}</div>
+      {% elif event.applicant_remarks and forloop.first %}
+        <div class="auth-timeline-note">{{ event.applicant_remarks }}</div>
+      {% endif %}
+    </div>
+  {% empty %}
+    <div class="auth-empty">
+      <div class="auth-empty-title">No status history recorded yet</div>
+      <p class="auth-empty-copy">Timeline milestones will appear here as the library team reviews your application.</p>
+    </div>
+  {% endfor %}
+</div>

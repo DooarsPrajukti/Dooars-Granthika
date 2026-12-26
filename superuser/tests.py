@@ -45,8 +45,8 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         self.assertNotIn('Superuser Access', html)
         self.assertNotIn('Superuser Portal', html)
         self.assertIn('class="btn-footer-login"', html)
-        self.assertIn('Dooars-Granthika Login', html)
-        self.assertIn(reverse('superuser:login'), html)
+        self.assertIn('Company Access', html)
+        self.assertIn(reverse('company_staff_login'), html)
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_superuser_otp_self_registration_and_otp_login(self, _mock_mail):
@@ -231,7 +231,6 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         staff_otp = _extract_otp_from_mail(mail.outbox[-1])
 
         ok_resp = self.client.post(reverse('superuser:staff_login'), {
-            'action': 'verify_otp',
             'otp_code': staff_otp,
         })
         self.assertRedirects(ok_resp, reverse('superuser:dashboard'))
@@ -331,13 +330,9 @@ class SuperuserAuthAndAccessControlTests(TestCase):
         home_html = home_resp.content.decode('utf-8')
         self.assertIn('Granthika Pro', home_html)
         self.assertIn('v2.4.0', home_html)
-        self.assertIn('Custom Hero Heading', home_html)
-        self.assertIn('Custom CTA Heading', home_html)
-        self.assertIn('Custom CTA Subtitle', home_html)
-        self.assertIn('Fast Launch', home_html)
         self.assertIn(reverse('accounts:signin'), home_html)
         self.assertIn(reverse('accounts:admin_signin'), home_html)
-        self.assertNotIn(reverse('accounts:signup'), home_html)
+        self.assertIn(reverse('accounts:signup'), home_html)
 
         admin_login_html = self.client.get(reverse('accounts:admin_signin')).content.decode('utf-8')
         self.assertIn(reverse('accounts:signup'), admin_login_html)

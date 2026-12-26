@@ -5,8 +5,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Dashboard{% endblock %} — SaaS Admin</title>
-  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}?v=3">
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}">
+  <link rel="stylesheet" href="{% static 'css/design_tokens.css' %}?v=20261225a">
+  <link rel="stylesheet" href="{% static 'css/superuser/admin.css' %}?v=20261225a">
   {% block extra_css %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'css/components/tables.css' %}?v=20261226c">
+  <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261226e">
 </head>
 <body data-superuser="{{ request.user.is_superuser|lower }}" data-manager="{% if not request.user.is_superuser and staff_perms.can_manage_staff %}true{% else %}false{% endif %}">
 
@@ -37,6 +41,16 @@
         </a>
       </div>
 
+      {% if request.user.is_superuser or staff_perms.can_view_enquiries %}
+      <div class="nav-section">
+        <div class="nav-section-label">Communications</div>
+        <a href="{% url 'superuser:enquiries' %}" class="nav-item {% block nav_enquiries %}{% endblock %}">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+          Enquiries
+        </a>
+      </div>
+      {% endif %}
+
       {% if request.user.is_superuser or staff_perms.can_view_subscriptions or staff_perms.can_manage_subscriptions %}
       <div class="nav-section">
         <div class="nav-section-label">Subscriptions</div>
@@ -54,10 +68,26 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
           Plans
         </a>
+        {% if request.user.is_superuser %}
+        <a href="{% url 'superuser:feature_catalog' %}" class="nav-item {% block nav_feature_catalog %}{% endblock %}">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+          Feature Catalog
+        </a>
+        <a href="{% url 'superuser:common_features' %}" class="nav-item {% block nav_common_features %}{% endblock %}">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+          Common Features
+        </a>
+        <a href="{% url 'superuser:plan_comparison' %}" class="nav-item {% block nav_plan_comparison %}{% endblock %}">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          Plan Comparison
+        </a>
+        {% endif %}
+        {% if request.user.is_superuser %}
         <a href="{% url 'superuser:plan_create' %}" class="nav-item {% block nav_plan_create %}{% endblock %}">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
           Create Plan
         </a>
+        {% endif %}
       </div>
       {% endif %}
 
@@ -136,6 +166,10 @@
       {% if request.user.is_superuser %}
       <div class="nav-section">
         <div class="nav-section-label">System</div>
+        <a href="{% url 'superuser:error_monitoring_list' %}" class="nav-item {% block nav_errors %}{% endblock %}">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Error Monitoring
+        </a>
         <a href="{% url 'superuser:branding_cms' %}" class="nav-item {% block nav_cms %}{% endblock %}">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           App &amp; Content
@@ -150,7 +184,13 @@
     </nav>
 
     <div class="sidebar-footer">
+      {% if request.user.is_superuser %}
+      <a href="{% url 'superuser:settings' %}" class="sidebar-user" title="Platform Settings">
+      {% elif requesting_staff %}
+      <a href="{% url 'superuser:staff_detail' requesting_staff.pk %}" class="sidebar-user" title="My Profile">
+      {% else %}
       <div class="sidebar-user">
+      {% endif %}
         <div class="user-avatar">{{ request.user.username|first|upper }}</div>
         <div class="user-info">
           <div class="user-name">{{ request.user.username }}</div>
@@ -158,7 +198,7 @@
             {% if request.user.is_superuser %}Superuser{% else %}{% with sp=request.user.staff_profile %}{% if sp %}{{ sp.primary_role.name }}{% else %}Staff{% endif %}{% endwith %}{% endif %}
           </div>
         </div>
-      </div>
+      {% if request.user.is_superuser or requesting_staff %}</a>{% else %}</div>{% endif %}
     </div>
   </aside>
 
@@ -167,7 +207,7 @@
 
     <!-- Topbar -->
     <header class="topbar">
-      <button id="sidebar-toggle" class="topbar-btn" aria-label="Toggle sidebar">
+      <button type="button" id="sidebar-toggle" class="topbar-btn" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
 
@@ -179,7 +219,7 @@
 
       <div class="topbar-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" placeholder="Search…" id="global-search">
+        <input type="text" placeholder="Search…" id="global-search" autocomplete="off" aria-label="Quick navigation search">
       </div>
 
       <div class="topbar-actions">
@@ -188,13 +228,19 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         </a>
         {% endif %}
-        <button class="topbar-btn" title="Notifications" id="notif-btn">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span class="dot"></span>
-        </button>
+        <div class="notification-menu" data-feed-url="{% url 'superuser:notifications_feed' %}">
+          <button type="button" class="topbar-btn" title="Notifications" id="notif-btn" aria-label="Notifications" aria-expanded="false" aria-controls="notif-panel">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="dot" hidden></span>
+          </button>
+          <div class="notification-panel" id="notif-panel" role="region" aria-label="Recent notifications" hidden>
+            <div class="notification-panel__heading">Notifications</div>
+            <div class="notification-panel__items" aria-live="polite"><div class="notification-empty">Loading notifications…</div></div>
+          </div>
+        </div>
         <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">
           {% csrf_token %}
-          <button type="submit" class="topbar-btn" title="Logout" aria-label="Logout">
+          <button type="submit" class="topbar-btn topbar-btn--logout" title="Logout" aria-label="Logout">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </form>
@@ -227,7 +273,8 @@
 <div class="toast-container"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/superuser/admin.js' %}"></script>
+<script src="{% static 'js/superuser/admin.js' %}?v=20261225a"></script>
 {% block extra_js %}{% endblock %}
+<script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
 </body>
 </html>

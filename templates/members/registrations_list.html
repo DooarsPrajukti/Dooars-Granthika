@@ -4,78 +4,295 @@
 {% block title %}Member Self-Registrations — {{ site_cfg.site_name }}{% endblock %}
 {% block nav_registrations %}active{% endblock %}
 
+{% block extra_css %}
+<style>
+  .dg-reg-page {
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 0.5rem 0 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .dg-reg-hero {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-left: 4px solid #009EAE;
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .dg-reg-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #0F172A;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .dg-reg-sub {
+    margin: 0.35rem 0 0;
+    font-size: 0.88rem;
+    color: #64748B;
+  }
+  .dg-reg-actions {
+    display: flex;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .dg-reg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem 0.95rem;
+    border-radius: 9px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid #E2E8F0;
+    background: #FFFFFF;
+    color: #1E293B;
+    transition: all 0.15s ease;
+  }
+  .dg-reg-btn:hover {
+    border-color: #009EAE;
+    color: #009EAE;
+    transform: translateY(-1px);
+  }
+  .dg-reg-btn--primary {
+    background: #009EAE;
+    border-color: #009EAE;
+    color: #FFFFFF;
+  }
+  .dg-reg-btn--primary:hover {
+    background: #087E8B;
+    border-color: #087E8B;
+    color: #FFFFFF;
+  }
+  .dg-reg-btn--blue {
+    background: #2563EB;
+    border-color: #2563EB;
+    color: #FFFFFF;
+  }
+  .dg-reg-btn--blue:hover {
+    background: #1D4ED8;
+    border-color: #1D4ED8;
+    color: #FFFFFF;
+  }
+  .dg-reg-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+  @media (max-width: 900px) {
+    .dg-reg-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .dg-reg-kpis { grid-template-columns: 1fr; }
+  }
+  .dg-kpi-tile {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 12px;
+    padding: 0.95rem 1.1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .dg-kpi-tile__lbl { font-size: 0.78rem; font-weight: 600; color: #64748B; }
+  .dg-kpi-tile__val { font-size: 1.45rem; font-weight: 800; color: #0F172A; margin-top: 2px; }
+  .dg-kpi-tile__ico {
+    width: 40px; height: 40px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1rem; flex-shrink: 0;
+  }
+  .dg-reg-tabs {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 12px;
+    padding: 0.65rem 0.85rem;
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .dg-reg-tab {
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #334155;
+    transition: all 0.15s ease;
+  }
+  .dg-reg-tab:hover { background: #E4F4FC; border-color: #009EAE; color: #0F172A; }
+  .dg-reg-tab.is-all.is-active { background: #0F172A; border-color: #0F172A; color: #FFFFFF; }
+  .dg-reg-tab.is-blue.is-active { background: #2563EB; border-color: #2563EB; color: #FFFFFF; }
+  .dg-reg-tab.is-amber.is-active { background: #D97706; border-color: #D97706; color: #FFFFFF; }
+  .dg-reg-tab.is-violet.is-active { background: #7C3AED; border-color: #7C3AED; color: #FFFFFF; }
+  .dg-reg-tab.is-green.is-active { background: #16A34A; border-color: #16A34A; color: #FFFFFF; }
+  .dg-reg-tab.is-red.is-active { background: #DC2626; border-color: #DC2626; color: #FFFFFF; }
+  .dg-empty-cell {
+    padding: 2.5rem 1.25rem !important;
+    text-align: center;
+    color: #64748B;
+  }
+  .dg-empty-badge {
+    width: 52px; height: 52px; border-radius: 50%;
+    background: #E4F4FC; color: #009EAE;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 1.25rem; margin-bottom: 0.65rem;
+  }
+  .dg-renewal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .dg-renewal-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .dg-rpill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div style="max-width:1240px;margin:0 auto;padding:1.5rem 1rem;">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:1.25rem;">
+<div id="dg-registrations-live" data-refresh-url="{{ request.get_full_path }}" class="dg-reg-page">
+  <div class="dg-reg-hero">
     <div>
-      <h1 style="margin:0;font-size:1.65rem;color:#0f172a;"><i class="fas fa-id-badge" style="color:#2563eb;"></i> Member Self-Registrations</h1>
-      <p style="margin:4px 0 0;color:#64748b;font-size:.9rem;">
-        Review applicants for <strong>{{ library.library_name }}</strong> ({{ library.library_code }}). Approving issues a permanent Member ID, sets validity, and emails the Digital QR Membership Card.
+      <h1 class="dg-reg-title">
+        <i class="fas fa-id-badge" style="color:#009EAE;"></i>
+        Member Self-Registrations
+      </h1>
+      <p class="dg-reg-sub">
+        Review applicants for <strong>{{ library.library_name }}</strong> (<code>{{ library.library_code }}</code>). Approving issues a permanent Member ID, sets validity, and emails the Foldable A5 Digital Library Card.
       </p>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <a href="{% url 'accounts:settings' %}" class="btn btn-secondary" style="padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;">
+    <div class="dg-reg-actions">
+      <a href="{% url 'accounts:settings' %}" class="dg-reg-btn">
         <i class="fas fa-cog"></i> Membership Fee &amp; Settings
       </a>
-      <a href="{% url 'portal:member_self_register_library' library.library_code %}" target="_blank" class="btn btn-primary" style="padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;background:#2563eb;color:#fff;">
+      <a href="{% url 'members:member_applications' %}" class="dg-reg-btn dg-reg-btn--blue">
+        <i class="fas fa-file-signature"></i> Registration Applications
+      </a>
+      <a href="{% url 'portal:member_self_register_library' library.library_code %}" target="_blank" class="dg-reg-btn dg-reg-btn--primary">
         <i class="fas fa-external-link-alt"></i> Public Self-Register Link
       </a>
     </div>
   </div>
 
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1.25rem;">
-    <a href="{% url 'members:member_registrations' %}" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;background:{% if not status_filter %}#0f172a;color:#fff{% else %}#fff;color:#334155{% endif %};">All</a>
-    <a href="?status=pending_approval" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;background:{% if status_filter == 'pending_approval' %}#2563eb;color:#fff{% else %}#fff;color:#334155{% endif %};">Pending Approval ({{ counts.pending_approval }})</a>
-    <a href="?status=pending_payment" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;background:{% if status_filter == 'pending_payment' %}#d97706;color:#fff{% else %}#fff;color:#334155{% endif %};">Pending Payment ({{ counts.pending_payment }})</a>
-    <a href="?status=approved" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;background:{% if status_filter == 'approved' %}#16a34a;color:#fff{% else %}#fff;color:#334155{% endif %};">Approved ({{ counts.approved }})</a>
-    <a href="?status=rejected" style="padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;background:{% if status_filter == 'rejected' %}#dc2626;color:#fff{% else %}#fff;color:#334155{% endif %};">Rejected ({{ counts.rejected }})</a>
+  <!-- Summary KPIs -->
+  <div class="dg-reg-kpis">
+    <div class="dg-kpi-tile">
+      <div>
+        <div class="dg-kpi-tile__lbl">Pending Approval</div>
+        <div class="dg-kpi-tile__val">{{ counts.pending_approval }}</div>
+      </div>
+      <div class="dg-kpi-tile__ico" style="background:#DBEAFE;color:#2563EB;"><i class="fas fa-hourglass-half"></i></div>
+    </div>
+    <div class="dg-kpi-tile">
+      <div>
+        <div class="dg-kpi-tile__lbl">Pending Payment</div>
+        <div class="dg-kpi-tile__val">{{ counts.pending_payment }}</div>
+      </div>
+      <div class="dg-kpi-tile__ico" style="background:#FEF3C7;color:#D97706;"><i class="fas fa-wallet"></i></div>
+    </div>
+    <div class="dg-kpi-tile">
+      <div>
+        <div class="dg-kpi-tile__lbl">Approved Members</div>
+        <div class="dg-kpi-tile__val">{{ counts.approved }}</div>
+      </div>
+      <div class="dg-kpi-tile__ico" style="background:#DCFCE7;color:#16A34A;"><i class="fas fa-check-circle"></i></div>
+    </div>
+    <div class="dg-kpi-tile">
+      <div>
+        <div class="dg-kpi-tile__lbl">Renewal Approvals</div>
+        <div class="dg-kpi-tile__val">{{ renewal_counts.pending_approval }}</div>
+      </div>
+      <div class="dg-kpi-tile__ico" style="background:#E4F4FC;color:#009EAE;"><i class="fas fa-sync-alt"></i></div>
+    </div>
   </div>
 
-  <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto;box-shadow:0 4px 12px rgba(15,23,42,.04);">
-    <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
-      <thead>
-        <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;text-align:left;color:#475569;font-size:12px;text-transform:uppercase;">
-          <th style="padding:12px 14px;">Application</th>
-          <th style="padding:12px 14px;">Applicant</th>
-          <th style="padding:12px 14px;">Payment</th>
-          <th style="padding:12px 14px;">Status</th>
-          <th style="padding:12px 14px;">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
+  <!-- Filter Tabs -->
+  <div class="dg-reg-tabs">
+    <a href="{% url 'members:member_registrations' %}" class="dg-reg-tab is-all {% if not status_filter %}is-active{% endif %}">All Applications</a>
+    <a href="?status=pending_approval" class="dg-reg-tab is-blue {% if status_filter == 'pending_approval' %}is-active{% endif %}">Pending Approval ({{ counts.pending_approval }})</a>
+    <a href="?status=pending_payment" class="dg-reg-tab is-amber {% if status_filter == 'pending_payment' %}is-active{% endif %}">Pending Payment ({{ counts.pending_payment }})</a>
+    <a href="?status=waiting_list" class="dg-reg-tab is-violet {% if status_filter == 'waiting_list' %}is-active{% endif %}">Waiting List ({{ counts.waiting_list }})</a>
+    <a href="?status=approved" class="dg-reg-tab is-green {% if status_filter == 'approved' %}is-active{% endif %}">Approved ({{ counts.approved }})</a>
+    <a href="?status=rejected" class="dg-reg-tab is-red {% if status_filter == 'rejected' %}is-active{% endif %}">Rejected ({{ counts.rejected }})</a>
+  </div>
+
+  <!-- Self-Registration Applications Table -->
+  <div class="dg-table-card">
+    <div class="dg-table-card__header">
+      <h2 class="dg-table-card__title"><i class="fas fa-user-check" style="color:#2563EB;"></i> Self-Registration Applications</h2>
+    </div>
+    <div class="table-wrap">
+      <table class="dg-table">
+        <thead>
+          <tr>
+            <th>Application</th>
+            <th>Applicant</th>
+            <th>Payment</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
         {% for req in registrations %}
-        <tr style="border-bottom:1px solid #f1f5f9;">
-          <td style="padding:12px 14px;">
+        <tr>
+          <td>
             <strong><code>{{ req.request_code }}</code></strong><br>
             <small style="color:#64748b;">{{ req.created_at|date:"d M Y, h:i A" }}</small><br>
             <small style="color:#64748b;">Validity: {{ req.validity_days }} days</small>
           </td>
-          <td style="padding:12px 14px;">
+          <td>
             <strong>{{ req.full_name }}</strong><br>
-            <small style="color:#475569;">{{ req.email }} · {{ req.phone }}</small><br>
-            <small style="color:#64748b;">DOB: {{ req.date_of_birth|date:"d M Y" }} · {{ req.address|truncatechars:45 }}</small>
+            <small style="color:#475569;">{{ req.email }} &middot; {{ req.phone }}</small><br>
+            <small style="color:#64748b;">DOB: {{ req.date_of_birth|date:"d M Y" }} &middot; {{ req.address|truncatechars:45 }}</small>
           </td>
-          <td style="padding:12px 14px;">
-            <strong>₹{{ req.fee_amount }}</strong><br>
+          <td>
+            <strong>&#8377;{{ req.fee_amount }}</strong><br>
             <small>{{ req.get_payment_status_display }}</small>
             {% if req.payment_reference %}<br><small style="color:#2563eb;">Ref: {{ req.payment_reference }}</small>{% endif %}
             {% if req.gateway_payment_id %}<br><small style="color:#16a34a;">Gateway: {{ req.gateway_payment_id }}</small>{% endif %}
           </td>
-          <td style="padding:12px 14px;">
-            <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:{% if req.status == 'approved' %}#dcfce7;color:#166534{% elif req.status == 'pending_approval' %}#dbeafe;color:#1d4ed8{% elif req.status == 'pending_payment' %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};">
+          <td>
+            <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:{% if req.status == 'approved' %}#dcfce7;color:#166534{% elif req.status == 'pending_approval' %}#dbeafe;color:#1d4ed8{% elif req.status == 'waiting_list' %}#ede9fe;color:#6d28d9{% elif req.status == 'pending_payment' %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};">
               {{ req.get_status_display }}
             </span>
             {% if req.member %}
-              <div style="margin-top:4px;font-size:12px;"><a href="{% url 'members:member_detail' req.member.pk %}" style="color:#2563eb;font-weight:600;">{{ req.member.member_id }} →</a></div>
+              <div style="margin-top:4px;font-size:12px;"><a href="{% url 'members:member_detail' req.member.pk %}" style="color:#2563eb;font-weight:600;">{{ req.member.member_id }} &rarr;</a></div>
             {% endif %}
           </td>
-          <td style="padding:12px 14px;">
-            {% if req.status == 'pending_approval' %}
+          <td>
+            {% if req.status == 'pending_approval' or req.status == 'waiting_list' and req.payment_status != 'pending' %}
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                 <form method="post" action="{% url 'members:member_registration_approve' req.pk %}" style="margin:0;">
                   {% csrf_token %}
                   <button type="submit" style="padding:6px 12px;border:none;border-radius:7px;background:#16a34a;color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;">
-                    <i class="fas fa-check"></i> Approve &amp; Email Card
+                    <i class="fas fa-check"></i> Approve &amp; Send Emails
                   </button>
                 </form>
                 <form method="post" action="{% url 'members:member_registration_reject' req.pk %}" style="margin:0;display:flex;gap:4px;">
@@ -88,22 +305,186 @@
               </div>
             {% elif req.status == 'pending_payment' %}
               <small style="color:#92400e;">Waiting for applicant payment</small>
+            {% elif req.status == 'waiting_list' %}
+              <small style="color:#6d28d9;">Waiting for payment before review</small>
             {% elif req.status == 'rejected' %}
               <small style="color:#991b1b;">{{ req.rejection_reason|default:"Rejected" }}</small>
+            {% elif req.status == 'approved' and req.member %}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <small style="color:#166534;">Approved {{ req.reviewed_at|date:"d M Y" }}</small>
+              </div>
+              <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+                {% if req.credentials_email_sent %}
+                  <span style="padding:5px 8px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;">Login Email: Sent</span>
+                {% else %}
+                  <span style="padding:5px 8px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700;">Login Email: Pending</span>
+                  <form method="post" action="{% url 'members:member_registration_approve' req.pk %}" style="margin:0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="delivery" value="credentials">
+                    <button type="submit" style="padding:6px 10px;border:none;border-radius:7px;background:#2563eb;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">
+                      <i class="fas fa-envelope"></i> Retry Login Email
+                    </button>
+                  </form>
+                {% endif %}
+                {% if req.membership_card_email_sent %}
+                  <span style="padding:5px 8px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;">A5 Card PDF: Sent</span>
+                {% else %}
+                  <span style="padding:5px 8px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700;">A5 Card PDF: Pending</span>
+                  <form method="post" action="{% url 'members:member_registration_approve' req.pk %}" style="margin:0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="delivery" value="card">
+                    <button type="submit" style="padding:6px 10px;border:none;border-radius:7px;background:#0f766e;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">
+                      <i class="fas fa-file-pdf"></i> Retry A5 Card PDF
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+              {% if req.credentials_email_error %}
+                <small style="display:block;margin-top:5px;color:#b45309;">Login email: {{ req.credentials_email_error|truncatechars:180 }}</small>
+              {% endif %}
+              {% if req.membership_card_email_error %}
+                <small style="display:block;margin-top:5px;color:#b45309;">A5 card email: {{ req.membership_card_email_error|truncatechars:180 }}</small>
+              {% endif %}
             {% else %}
-              <small style="color:#166534;">Approved {{ req.reviewed_at|date:"d M Y" }}</small>
+              <small style="color:#64748b;">{{ req.get_status_display }}</small>
             {% endif %}
           </td>
         </tr>
         {% empty %}
         <tr>
-          <td colspan="5" style="padding:2rem;text-align:center;color:#64748b;">
-            No self-registration applications found.
+          <td colspan="5" class="dg-empty-cell">
+            <div class="dg-empty-badge"><i class="fas fa-user-plus"></i></div>
+            <div style="font-weight:700;color:#1E293B;font-size:0.95rem;">No self-registration applications found</div>
+            <div style="font-size:0.84rem;color:#64748B;margin-top:3px;">Share the Public Self-Register Link above so applicants can apply online.</div>
           </td>
         </tr>
         {% endfor %}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Membership Renewals Table -->
+  <div class="dg-table-card">
+    <div class="dg-table-card__header">
+      <div class="dg-renewal-head">
+        <div>
+          <h2 class="dg-table-card__title"><i class="fas fa-sync-alt" style="color:#009EAE;"></i> Membership Renewals</h2>
+          <p style="margin:3px 0 0;color:#64748b;font-size:.82rem;">Existing General Members. Payment verification and membership approval are separate steps.</p>
+        </div>
+        <div class="dg-renewal-pills">
+          <span class="dg-rpill" style="background:#DBEAFE;color:#1D4ED8;">Approval: {{ renewal_counts.pending_approval }}</span>
+          <span class="dg-rpill" style="background:#FEF3C7;color:#92400E;">Payment: {{ renewal_counts.pending_payment }}</span>
+          <span class="dg-rpill" style="background:#DCFCE7;color:#166534;">Approved: {{ renewal_counts.approved }}</span>
+          <span class="dg-rpill" style="background:#FEE2E2;color:#991B1B;">Rejected: {{ renewal_counts.rejected }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="dg-table">
+        <thead>
+          <tr>
+            <th>Renewal / Member</th>
+            <th>Period / Fee</th>
+            <th>Payment Details</th>
+            <th>Status</th>
+            <th>Admin Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for req in renewal_requests %}
+        <tr style="vertical-align:top;">
+          <td>
+            <strong><code>{{ req.request_code }}</code></strong><br>
+            <strong>{{ req.member.full_name }}</strong><br>
+            <small style="color:#64748b;">Member ID: {{ req.member.member_id }}</small><br>
+            <small style="color:#64748b;">{{ req.created_at|date:"d M Y, h:i A" }}</small>
+          </td>
+          <td>
+            <strong>{{ req.billing_months }} month(s)</strong><br>
+            <small style="color:#64748b;">Monthly rate: &#8377;{{ req.monthly_fee_rate }}</small><br>
+            <strong style="color:#0f172a;">Total: &#8377;{{ req.fee_amount }}</strong>
+          </td>
+          <td>
+            <strong>{{ req.get_payment_status_display }}</strong><br>
+            <small style="color:#64748b;">Method: {{ req.payment_method|default:"—" }}</small>
+            {% if req.payment_reference %}<br><small style="color:#2563eb;">Reference: {{ req.payment_reference }}</small>{% endif %}
+            {% if req.gateway_payment_id %}<br><small style="color:#0f766e;">Gateway ID: {{ req.gateway_payment_id }}</small>{% endif %}
+            {% if req.gateway_order_id %}<br><small style="color:#64748b;">Order: {{ req.gateway_order_id }}</small>{% endif %}
+            {% if req.receipt_number %}<br><small style="color:#166534;">Receipt: {{ req.receipt_number }}</small>{% endif %}
+            {% if req.paid_at %}<br><small style="color:#64748b;">Paid: {{ req.paid_at|date:"d M Y, h:i A" }}</small>{% endif %}
+          </td>
+          <td>
+            <span style="display:inline-block;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700;background:{% if req.status == 'approved' %}#dcfce7;color:#166534{% elif req.status == 'pending_approval' %}#dbeafe;color:#1d4ed8{% elif req.status == 'pending_payment' %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};">
+              {{ req.get_status_display }}
+            </span>
+            {% if req.reviewed_at %}<br><small style="color:#64748b;">Reviewed: {{ req.reviewed_at|date:"d M Y" }}</small>{% endif %}
+            {% if req.status == 'rejected' %}<br><small style="color:#991b1b;">{{ req.rejection_reason|default:"Rejected" }}</small>{% endif %}
+          </td>
+          <td>
+            {% if req.status == 'pending_payment' %}
+              <small style="color:#92400e;">Waiting for member to submit payment.</small>
+              <form method="post" action="{% url 'members:member_renewal_reject' req.pk %}" style="margin-top:8px;">
+                {% csrf_token %}
+                <input name="reason" placeholder="Rejection reason (optional)" style="width:180px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">
+                <button type="submit" style="margin-top:5px;padding:6px 10px;border:0;border-radius:6px;background:#dc2626;color:white;font-size:11px;cursor:pointer;">Reject Request</button>
+              </form>
+            {% elif req.status == 'pending_approval' %}
+              {% if req.fee_amount > 0 and req.payment_status == 'submitted' %}
+                <form method="post" action="{% url 'members:member_renewal_verify_payment' req.pk %}" style="margin-bottom:7px;">
+                  {% csrf_token %}
+                  <button type="submit" style="padding:7px 10px;border:0;border-radius:7px;background:#d97706;color:white;font-size:11px;font-weight:700;cursor:pointer;">
+                    <i class="fas fa-check-circle"></i> Verify Payment
+                  </button>
+                </form>
+              {% elif req.fee_amount > 0 and req.payment_status != 'paid' %}
+                <small style="display:block;color:#92400e;margin-bottom:7px;">Payment must be submitted before verification.</small>
+              {% endif %}
+              {% if req.fee_amount == 0 or req.payment_status == 'paid' %}
+                <form method="post" action="{% url 'members:member_renewal_approve' req.pk %}" style="margin-bottom:7px;">
+                  {% csrf_token %}
+                  <button type="submit" style="padding:7px 10px;border:0;border-radius:7px;background:#16a34a;color:white;font-size:11px;font-weight:700;cursor:pointer;">
+                    <i class="fas fa-check"></i> Approve Renewal
+                  </button>
+                </form>
+              {% endif %}
+              <form method="post" action="{% url 'members:member_renewal_reject' req.pk %}">
+                {% csrf_token %}
+                <input name="reason" placeholder="Rejection reason (optional)" style="width:180px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">
+                <button type="submit" style="margin-top:5px;padding:6px 10px;border:0;border-radius:6px;background:#dc2626;color:white;font-size:11px;cursor:pointer;">Reject Request</button>
+              </form>
+            {% elif req.status == 'approved' %}
+              <span style="color:#166534;font-size:11px;font-weight:700;">Membership active</span>
+              {% if req.membership_card_email_sent %}
+                <br><small style="color:#166534;">Card email sent</small>
+              {% else %}
+                <br><small style="color:#92400e;">Card email pending/failed</small>
+                {% if req.membership_card_email_error %}<br><small style="color:#b45309;">{{ req.membership_card_email_error|truncatechars:140 }}</small>{% endif %}
+                <form method="post" action="{% url 'members:member_renewal_card_retry' req.pk %}" style="margin-top:7px;">
+                  {% csrf_token %}
+                  <button type="submit" style="padding:6px 9px;border:0;border-radius:6px;background:#0f766e;color:#fff;font-size:11px;cursor:pointer;">
+                    <i class="fas fa-envelope"></i> Retry Card Email
+                  </button>
+                </form>
+              {% endif %}
+              <br><a href="{% url 'members:member_detail' req.member.pk %}" style="display:inline-block;margin-top:6px;color:#2563eb;font-weight:600;">Open Member Record</a>
+            {% else %}
+              <small style="color:#991b1b;">Request rejected.</small>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5" class="dg-empty-cell">
+            <div class="dg-empty-badge"><i class="fas fa-sync-alt"></i></div>
+            <div style="font-weight:700;color:#1E293B;font-size:0.95rem;">No membership renewal requests found</div>
+            <div style="font-size:0.84rem;color:#64748B;margin-top:3px;">Renewal submissions from existing members will appear here.</div>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

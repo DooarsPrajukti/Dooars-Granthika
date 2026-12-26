@@ -22,7 +22,7 @@
   </p>
   <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;">
     {% csrf_token %}
-    <button type="submit" class="btn btn-primary">Return to Login</button>
+    <button type="submit" class="btn btn-logout">Return to Login</button>
   </form>
 </div>
 {% endblock %}

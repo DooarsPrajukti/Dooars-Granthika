@@ -10,7 +10,7 @@
     <p class="page-subtitle">All SaaS payment records across libraries.</p>
   </div>
   <div class="page-actions">
-    <button class="btn btn-secondary" onclick="exportTable('tx-table','transactions.csv')">
+    <button type="button" class="btn btn-secondary" onclick="exportTable('tx-table','transactions.csv')">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       Export CSV
     </button>
@@ -110,13 +110,13 @@
         Showing {{ transactions.start_index }}–{{ transactions.end_index }} of {{ transactions.paginator.count }}
       </span>
       <div class="pagination" style="padding:0;">
-        {% if transactions.has_previous %}<a href="?page={{ transactions.previous_page_number }}" class="page-btn">‹</a>{% else %}<button class="page-btn" disabled>‹</button>{% endif %}
+        {% if transactions.has_previous %}<a href="?page={{ transactions.previous_page_number }}" class="page-btn">‹</a>{% else %}<button type="button" class="page-btn" disabled>‹</button>{% endif %}
         {% for i in transactions.paginator.page_range %}
-          {% if transactions.number == i %}<button class="page-btn active">{{ i }}</button>
+          {% if transactions.number == i %}<button type="button" class="page-btn active">{{ i }}</button>
           {% elif i <= 3 or i >= transactions.paginator.num_pages|add:"-2" %}<a href="?page={{ i }}" class="page-btn">{{ i }}</a>
           {% endif %}
         {% endfor %}
-        {% if transactions.has_next %}<a href="?page={{ transactions.next_page_number }}" class="page-btn">›</a>{% else %}<button class="page-btn" disabled>›</button>{% endif %}
+        {% if transactions.has_next %}<a href="?page={{ transactions.next_page_number }}" class="page-btn">›</a>{% else %}<button type="button" class="page-btn" disabled>›</button>{% endif %}
       </div>
     </div>
   </div>

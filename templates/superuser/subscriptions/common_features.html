@@ -1,0 +1,61 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% load static %}
+{% block title %}Common Features{% endblock %}
+{% block breadcrumb %}Common Features{% endblock %}
+{% block nav_common_features %}active{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% get_static_prefix %}css/superuser/plan_builder.css?v=20261225b">{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Common Features</h1>
+    <p class="page-subtitle">Select capabilities shared by every active subscription. No common feature is selected by default.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{% url 'superuser:feature_catalog' %}">Feature Catalog</a>
+  </div>
+</div>
+
+<form method="post" class="card">
+  {% csrf_token %}
+  <div class="card-body">
+    <div class="alert alert-info">
+      <span class="alert-icon">i</span>
+      <div class="alert-text">Common features are inherited globally and cannot be individually disabled from a plan. Dependencies must also be selected here or provided by a plan-specific entitlement at runtime.</div>
+    </div>
+
+    <div class="feature-builder__groups">
+      {% for group in feature_groups %}
+      <details class="feature-group" {% if forloop.first %}open{% endif %}>
+        <summary><span>{{ group.name }}</span><small>{{ group.features.count }} features</small></summary>
+        <div class="feature-group__items">
+          {% for feature in group.features.all %}
+            {% if feature.is_active %}
+            <label class="feature-choice">
+              <input type="checkbox" name="common_features" value="{{ feature.pk }}" {% if feature.pk in selected_feature_ids %}checked{% endif %}>
+              <span class="feature-choice__body">
+                <span class="feature-choice__top">
+                  <strong>{{ feature.name }}</strong>
+                  <span class="feature-status feature-status--{{ feature.implementation_status }}">{{ feature.get_implementation_status_display }}</span>
+                </span>
+                <span class="feature-choice__description">{{ feature.description }}</span>
+                <span class="feature-choice__meta">Roles: {{ feature.applicable_roles|join:", " }} · Module: {{ feature.module }}</span>
+                {% if feature.dependencies.exists %}
+                <span class="feature-choice__dependencies">
+                  Requires: {% for dependency in feature.dependencies.all %}{{ dependency.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                </span>
+                {% endif %}
+              </span>
+            </label>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card-footer plan-actions">
+    <a class="btn btn-ghost" href="{% url 'superuser:plans_list' %}">Cancel</a>
+    <button class="btn btn-primary" type="submit">Save Common Features</button>
+  </div>
+</form>
+{% endblock %}

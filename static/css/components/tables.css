@@ -1,0 +1,289 @@
+/* ============================================================================
+   DOOARS GRANTHIKA — UNIFIED DATA TABLE DESIGN SYSTEM
+   Single authoritative source of truth for all tables across every module:
+   Books, Members, Registrations, Transactions, Notifications, Reports,
+   Finance, Subscription, Settings, Portal, and Superuser.
+   Guarantees:
+     - High-contrast dark-slate header text (#1E293B) on neutral header (#F1F5F9)
+     - Pure white card & row surfaces (#FFFFFF) with subtle zebra (#F8FAFC)
+     - Never allows white-on-white or transparent sticky cell bleed-through
+     - Consistent typography, borders, badges, pagination & responsive scroll
+   ============================================================================ */
+
+:root {
+  --dg-table-bg: #FFFFFF;
+  --dg-table-zebra: #FAFBFD;
+  --dg-table-hover: #F4FAFC;
+  --dg-table-header-bg: #E4F4FC;
+  --dg-table-header-hover: #D4ECF9;
+  --dg-table-header-text: #263445;
+  --dg-table-header-border: #BCE2F4;
+  --dg-table-text: #263445;
+  --dg-table-text-muted: #64748B;
+  --dg-table-border: #E5E9EF;
+  --dg-table-radius: 14px;
+}
+
+/* ── Outer Table Card Containers ────────────────────────────────────────── */
+.dg-table-card,
+.members-table-container,
+.table-card,
+.fin-panel,
+.al-table-card,
+.rpt-card,
+.prebookings-panel {
+  background: var(--dg-table-bg);
+  border: 1px solid var(--dg-table-border);
+  border-radius: var(--dg-table-radius);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.dg-table-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 15px 20px;
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--dg-table-border);
+  border-radius: var(--dg-table-radius) var(--dg-table-radius) 0 0;
+}
+
+.dg-table-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--dg-table-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Scrollable Viewport ────────────────────────────────────────────────── */
+.table-wrap,
+.table-responsive,
+.books-table-wrap,
+.members-table-wrapper,
+.fin-table-wrap,
+.al-table-responsive,
+.rpt-table-wrap,
+.pb-table-wrap,
+.overdue-table-wrapper,
+.table-wrapper,
+.scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--dg-table-bg);
+}
+
+/* ── Base Unified Table Styling ─────────────────────────────────────────── */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--dg-table-bg);
+  color: var(--dg-table-text);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Header — High contrast dark text on soft slate header (ZERO white-on-white) */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead tr {
+  background: var(--dg-table-header-bg) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th {
+  background: var(--dg-table-header-bg) !important;
+  color: var(--dg-table-header-text) !important;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 12px 15px;
+  border-top: 1px solid var(--dg-table-border);
+  border-bottom: 2px solid var(--dg-table-header-border);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th.th-sortable:hover,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th[data-sortable]:hover,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th[data-sort]:hover {
+  background: var(--dg-table-header-hover) !important;
+  color: #0E7490 !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th.sorted,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th.th-sortable.active {
+  background: #E0F2FE !important;
+  color: #0369A1 !important;
+}
+
+/* Body Rows — Crisp white / subtle zebra, clear borders, soft cyan hover */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td {
+  background-color: var(--dg-table-bg);
+  color: var(--dg-table-text);
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--dg-table-border);
+  vertical-align: middle;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody tr:nth-child(even) td {
+  background-color: var(--dg-table-zebra);
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody tr:hover td {
+  background-color: var(--dg-table-hover) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Text readability & semantic row highlights preserved over zebra striping */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td strong {
+  color: #0F172A;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td small,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td .text-muted {
+  color: var(--dg-table-text-muted);
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td code {
+  background: #F1F5F9;
+  color: #0F172A;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.8em;
+  border: 1px solid #E2E8F0;
+}
+
+/* Preserve semantic alert tints for overdue/lost/error/duplicate rows */
+table tbody tr.table-row--overdue td,
+table tbody tr.overdue-row--mild td,
+table tbody tr.row-dup td {
+  background-color: #FFFBEB !important;
+}
+table tbody tr.table-row--overdue:hover td,
+table tbody tr.overdue-row--mild:hover td {
+  background-color: #FEF3C7 !important;
+}
+table tbody tr.overdue-row--moderate td {
+  background-color: #FFF7ED !important;
+}
+table tbody tr.overdue-row--moderate:hover td {
+  background-color: #FFEDD5 !important;
+}
+table tbody tr.overdue-row--severe td,
+table tbody tr.row-error td {
+  background-color: #FEF2F2 !important;
+}
+table tbody tr.overdue-row--severe:hover td {
+  background-color: #FEE2E2 !important;
+}
+table tbody tr.table-row--lost td {
+  background-color: #FAF5FF !important;
+}
+table tbody tr.table-row--lost:hover td {
+  background-color: #F3E8FF !important;
+}
+
+/* Compact mini-tables & export preview */
+table.mini-table thead th,
+table.preview-table thead th {
+  padding: 9px 11px;
+  font-size: 0.68rem;
+}
+table.mini-table tbody td,
+table.preview-table tbody td {
+  padding: 8px 11px;
+  font-size: 0.78rem;
+}
+table.mini-table tr.mini-totals td {
+  background: #EFF6FF !important;
+  color: #1E3A8A !important;
+  font-weight: 700;
+  border-top: 2px solid #93C5FD;
+}
+
+/* ── Pinned / Sticky Check, Status & Actions Columns (guaranteed contrast) ─ */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table.dg-fixed-columns thead th.dg-sticky-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table.dg-fixed-columns thead th.dg-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table.dg-fixed-columns thead th.dg-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table .col-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table .col-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table thead th.th-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table thead th.th-actions {
+  background: var(--dg-table-header-bg) !important;
+  color: var(--dg-table-header-text) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody td.dg-sticky-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody td.dg-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody td.dg-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody td.col-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody td.col-sticky-actions {
+  background: #FFFFFF !important;
+  color: var(--dg-table-text) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:nth-child(even) td.dg-sticky-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:nth-child(even) td.dg-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:nth-child(even) td.dg-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:nth-child(even) td.col-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:nth-child(even) td.col-sticky-actions {
+  background: var(--dg-table-zebra) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:hover td.dg-sticky-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:hover td.dg-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:hover td.dg-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:hover td.col-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr:hover td.col-sticky-actions {
+  background: var(--dg-table-hover) !important;
+}
+
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td.dg-sticky-check,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td.dg-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td.dg-sticky-actions,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td.col-sticky-status,
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tbody tr.dg-row-selected td.col-sticky-actions {
+  background: #E0F2FE !important;
+}
+
+/* ── Footer / Totals Rows ───────────────────────────────────────────────── */
+:is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table tfoot td {
+  background: #F8FAFC;
+  color: var(--dg-table-text);
+  border-top: 2px solid var(--dg-table-header-border);
+  font-weight: 700;
+  padding: 12px 15px;
+}
+
+/* ── Empty State inside tables ──────────────────────────────────────────── */
+table .empty-state,
+table .rpt-table-empty,
+table .al-empty {
+  color: var(--dg-table-text-muted);
+  background: transparent;
+}
+table .empty-state h3,
+table .al-empty__title {
+  color: var(--dg-table-text);
+}
+
+/* ── Subtle long-text wrapping where tables fit comfortably ───────────────── */
+@media (max-width: 768px) {
+  :is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) thead th,
+  :is(.dashboard-wrapper .content-area, .portal-main, .app-shell .page-content) table:not(.no-dg-table) tbody td {
+    padding: 10px 11px;
+    font-size: 0.82rem;
+  }
+}

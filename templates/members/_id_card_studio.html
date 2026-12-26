@@ -1,0 +1,1114 @@
+{% comment %}
+Shared Complete Preview & Print Studio for the A5 Landscape Foldable Library Membership Card.
+Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) and `download_url`.
+{% endcomment %}
+<style>
+  .dg-studio {
+    --card-forest: {{ card_ctx.palette.hex_forest|default:"#14532D" }};
+    --card-dark: {{ card_ctx.palette.hex_dark|default:"#0B3B24" }};
+    --card-cream: {{ card_ctx.palette.hex_cream|default:"#FAF6EC" }};
+    --card-gold: {{ card_ctx.palette.hex_gold|default:"#C9A227" }};
+    --card-pale: {{ card_ctx.palette.hex_pale|default:"#ECF4EE" }};
+    --card-ink: {{ card_ctx.palette.hex_ink|default:"#132019" }};
+    --card-muted: {{ card_ctx.palette.hex_muted|default:"#4B5E53" }};
+    --card-border: {{ card_ctx.palette.hex_border|default:"#B3C2B8" }};
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .dg-studio-toolbar {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .dg-spec-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .dg-spec-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--card-dark);
+    background: var(--card-pale);
+    border: 1px solid var(--card-border);
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+  }
+
+  .dg-dl-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    align-items: center;
+  }
+
+  .dg-dl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.58rem 1rem;
+    border-radius: 9px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .dg-dl-btn:hover { transform: translateY(-1px); }
+  .dg-dl-primary {
+    background: var(--card-forest);
+    color: #FFFFFF;
+    box-shadow: 0 3px 10px rgba(20, 83, 45, 0.22);
+  }
+  .dg-dl-secondary {
+    background: #0F172A;
+    color: #FFFFFF;
+  }
+  .dg-dl-outline {
+    background: #FFFFFF;
+    color: var(--card-dark);
+    border-color: var(--card-border);
+  }
+  .dg-dl-bleed {
+    background: #FAF6EC;
+    color: #7C580B;
+    border-color: #D9B75E;
+    font-size: 0.78rem;
+    padding: 0.45rem 0.8rem;
+  }
+
+  .dg-studio-section {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+
+  .dg-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid #E2E8F0;
+  }
+  .dg-section-title {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #0F172A;
+  }
+  .dg-section-sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.82rem;
+    color: #64748B;
+  }
+
+  /* A5 Landscape 210:148 Spread Preview Sheet */
+  .dg-a5-sheet-wrap {
+    overflow-x: auto;
+    padding: 0.5rem 0;
+  }
+  .dg-a5-sheet {
+    min-width: 720px;
+    max-width: 880px;
+    aspect-ratio: 210 / 148;
+    margin: 0 auto;
+    background: var(--card-cream);
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 18px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.10);
+    display: grid;
+    grid-template-columns: 1fr 36px 1fr;
+    align-items: stretch;
+    box-sizing: border-box;
+    position: relative;
+  }
+
+  .dg-fold-spine {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .dg-fold-spine::before {
+    content: "";
+    position: absolute;
+    top: -12px;
+    bottom: -12px;
+    left: 50%;
+    border-left: 1.5px dashed #94A3B8;
+  }
+  .dg-fold-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #64748B;
+    background: var(--card-cream);
+    padding: 4px 2px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .dg-card-panel {
+    background: #FFFFFF;
+    border: 2px solid var(--card-forest);
+    border-bottom: 3.5px solid var(--card-gold);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+  }
+  .dg-card-panel.is-cream {
+    background: var(--card-cream);
+  }
+
+  .dg-panel-banner {
+    background: var(--card-dark);
+    color: #FFFFFF;
+    border-bottom: 2px solid var(--card-gold);
+    text-align: center;
+    padding: 6px 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .dg-panel-banner small {
+    display: block;
+    color: #F2E9CF;
+    font-size: 9px;
+    margin-top: 1px;
+  }
+
+  /* Front Cover Typography & Crest */
+  .dg-front-hero {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 10px 6px;
+  }
+  .dg-cover-logo-box {
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    border: 2px solid var(--card-gold);
+    background: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    overflow: hidden;
+    box-shadow: 0 3px 10px rgba(11, 59, 36, 0.12);
+  }
+  .dg-cover-logo-box img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .dg-cover-monogram {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--card-forest);
+    color: #F2E9CF;
+    font-size: 26px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dg-front-libname {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: var(--card-dark);
+    letter-spacing: 0.02em;
+  }
+  .dg-front-inst {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--card-forest);
+  }
+  .dg-front-addr {
+    font-size: 10.5px;
+    color: var(--card-muted);
+    line-height: 1.4;
+    max-width: 280px;
+  }
+  .dg-front-rule {
+    width: 120px;
+    height: 1.5px;
+    background: var(--card-gold);
+    margin: 2px auto;
+  }
+  .dg-front-tagline {
+    font-size: 10.5px;
+    font-style: italic;
+    color: var(--card-forest);
+    margin: 0;
+  }
+  .dg-front-ribbon {
+    width: 100%;
+    background: var(--card-forest);
+    border: 1.5px solid var(--card-gold);
+    color: #FFFFFF;
+    padding: 8px 6px;
+    text-align: center;
+  }
+  .dg-front-ribbon strong {
+    display: block;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  .dg-front-ribbon span {
+    display: block;
+    font-size: 9px;
+    color: #F2E9CF;
+    margin-top: 2px;
+  }
+  .dg-subtle-credit {
+    text-align: center;
+    font-size: 8.5px;
+    color: var(--card-muted);
+  }
+
+  /* Back Cover Table & Attribution */
+  .dg-back-heading {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--card-forest);
+    letter-spacing: 0.04em;
+    margin: 8px 0 4px;
+  }
+  .dg-back-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.8px;
+    border: 1px solid var(--card-forest);
+  }
+  .dg-back-table td {
+    border: 1px solid var(--card-border);
+    padding: 4px 6px;
+    vertical-align: top;
+  }
+  .dg-back-table td.lbl {
+    width: 30%;
+    font-weight: 700;
+    color: var(--card-muted);
+    font-size: 8.5px;
+    text-transform: uppercase;
+  }
+  .dg-back-table td.val {
+    font-weight: 600;
+    color: var(--card-ink);
+    word-break: break-word;
+  }
+  .dg-care-box {
+    background: var(--card-pale);
+    border: 1px solid var(--card-border);
+    border-left: 3px solid var(--card-forest);
+    padding: 6px 8px;
+    font-size: 9.5px;
+    color: var(--card-ink);
+    line-height: 1.45;
+  }
+  .dg-app-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border: 1px solid var(--card-gold);
+    background: #FFFFFF;
+    padding: 6px 8px;
+  }
+  .dg-app-logo {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--card-forest);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #FFFFFF;
+    color: var(--card-forest);
+    font-weight: 800;
+    font-size: 11px;
+  }
+  .dg-app-logo img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #FFFFFF;
+  }
+  .dg-company-footer-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 3px 7px;
+    background: #FFFFFF;
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+  }
+  .dg-company-footer-strip img {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid var(--card-forest);
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+  .dg-company-footer-strip span {
+    font-size: 8.2px;
+    color: var(--card-muted);
+    line-height: 1.2;
+  }
+  .dg-banner-with-logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+  .dg-banner-mini-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid var(--card-gold);
+    background: #FFFFFF;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  /* Inside Left: 17-field Member Info Grid + Barcode */
+  .dg-info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 1px solid var(--card-forest);
+    background: #FFFFFF;
+  }
+  .dg-info-cell {
+    border-right: 1px solid var(--card-border);
+    border-bottom: 1px solid var(--card-border);
+    padding: 3.5px 5px;
+  }
+  .dg-info-cell.span-2 {
+    grid-column: span 2;
+    border-right: none;
+  }
+  .dg-info-cell:nth-child(2n):not(.span-2) {
+    border-right: none;
+  }
+  .dg-info-lbl {
+    display: block;
+    font-size: 7.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--card-muted);
+    line-height: 1.2;
+  }
+  .dg-info-val {
+    display: block;
+    font-size: 9.2px;
+    font-weight: 700;
+    color: var(--card-ink);
+    line-height: 1.25;
+    word-break: break-word;
+  }
+  .dg-info-val.is-active { color: #15803D; }
+  .dg-info-val.is-inactive { color: #B91C1C; }
+
+  .dg-barcode-box {
+    background: #FFFFFF;
+    border: 1px solid var(--card-forest);
+    border-top: 2.5px solid var(--card-gold);
+    text-align: center;
+    padding: 5px 8px;
+  }
+  .dg-barcode-box span {
+    display: block;
+    font-size: 8px;
+    font-weight: 700;
+    color: var(--card-forest);
+    margin-bottom: 3px;
+  }
+  .dg-barcode-box img {
+    max-width: 90%;
+    height: 34px;
+    object-fit: contain;
+  }
+  .dg-barcode-box code {
+    display: block;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--card-dark);
+    margin-top: 2px;
+  }
+
+  /* Inside Photo + Information Split & Right Verification */
+  .dg-photo-info-split {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .dg-qr-authority-split {
+    display: grid;
+    grid-template-columns: 118px 1fr;
+    gap: 8px;
+    align-items: end;
+  }
+  .dg-photo-qr-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .dg-media-box {
+    background: #FFFFFF;
+    border: 1px solid var(--card-forest);
+    padding: 6px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .dg-media-box img.photo-img {
+    width: 82px;
+    height: 98px;
+    object-fit: cover;
+    border: 1px solid var(--card-border);
+  }
+  .dg-media-box .photo-fallback {
+    width: 82px;
+    height: 98px;
+    background: var(--card-forest);
+    color: #FFFFFF;
+    font-size: 28px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dg-media-box img.qr-img {
+    width: 94px;
+    height: 94px;
+    object-fit: contain;
+  }
+  .dg-media-caption {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--card-dark);
+  }
+  .dg-rules-box {
+    background: #FFFFFF;
+    border: 1px solid var(--card-border);
+    border-left: 3px solid var(--card-forest);
+    padding: 6px 8px;
+    font-size: 9px;
+    color: var(--card-ink);
+    line-height: 1.42;
+  }
+  .dg-rules-box h4 {
+    margin: 0 0 3px;
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--card-forest);
+  }
+  .dg-rules-box ol {
+    margin: 0;
+    padding-left: 14px;
+  }
+  .dg-authority-row {
+    display: grid;
+    grid-template-columns: 105px 1fr;
+    gap: 10px;
+    align-items: end;
+  }
+  .dg-seal-box {
+    height: 46px;
+    border: 1.5px dashed var(--card-gold);
+    background: var(--card-cream);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 8.5px;
+    font-weight: 800;
+    color: var(--card-muted);
+    line-height: 1.2;
+  }
+  .dg-sig-area {
+    text-align: center;
+    padding-top: 16px;
+  }
+  .dg-sig-line {
+    border-top: 1.2px solid var(--card-dark);
+    padding-top: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    color: var(--card-dark);
+  }
+  .dg-sig-sub {
+    font-size: 8px;
+    color: var(--card-muted);
+  }
+
+  /* Folded Booklet Mockup */
+  .dg-mockup-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .dg-mock-tab {
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid #CBD5E1;
+    background: #F8FAFC;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dg-mock-tab.is-active {
+    background: var(--card-forest);
+    border-color: var(--card-forest);
+    color: #FFFFFF;
+  }
+  .dg-mockup-stage {
+    background: radial-gradient(circle at top, #F1F5F9, #E2E8F0);
+    border-radius: 12px;
+    padding: 1.75rem 1rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow-x: auto;
+  }
+  .dg-folded-single {
+    width: 340px;
+    max-width: 100%;
+    aspect-ratio: 105 / 148;
+    box-shadow: -8px 14px 28px rgba(15, 23, 42, 0.22), inset 10px 0 18px rgba(0, 0, 0, 0.05);
+    border-radius: 4px 10px 10px 4px;
+    overflow: hidden;
+    display: flex;
+  }
+  .dg-folded-single > .dg-card-panel {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .dg-mockup-panel-hidden {
+    display: none !important;
+  }
+  @media print {
+    @page {
+      size: A5 landscape;
+      margin: 0;
+    }
+    body * {
+      visibility: hidden;
+    }
+    .dg-a5-sheet, .dg-a5-sheet * {
+      visibility: visible;
+    }
+    .dg-a5-sheet {
+      position: fixed;
+      inset: 0;
+      width: 210mm;
+      height: 148mm;
+      margin: 0;
+      padding: 5mm;
+      border: none;
+      box-shadow: none;
+      grid-template-columns: 95mm 10mm 95mm;
+    }
+  }
+</style>
+
+<div class="dg-studio">
+  <!-- Print Controls & Specifications -->
+  <div class="dg-studio-toolbar">
+    <div class="dg-spec-row">
+      <span class="dg-spec-pill"><i class="fas fa-ruler-combined"></i> A5 Landscape (210 &times; 148 mm)</span>
+      <span class="dg-spec-pill"><i class="fas fa-palette"></i> CMYK Print-Ready</span>
+      <span class="dg-spec-pill"><i class="fas fa-crosshairs"></i> 300 DPI Assets &amp; Center Fold Guide</span>
+      <span class="dg-spec-pill"><i class="fas fa-crop-alt"></i> Optional 3 mm Press Bleed</span>
+      <span class="dg-spec-pill"><i class="fas fa-qrcode"></i> Live Dynamic QR &amp; Code128 Barcode</span>
+    </div>
+
+    <div class="dg-dl-grid">
+      <a class="dg-dl-btn dg-dl-primary" href="{{ download_url }}?side=duplex">
+        <i class="fas fa-book-open"></i> Complete Duplex PDF (Outside + Inside)
+      </a>
+      <a class="dg-dl-btn dg-dl-secondary" href="{{ download_url }}?side=outside">
+        <i class="fas fa-file-pdf"></i> Outside Design PDF (Side A)
+      </a>
+      <a class="dg-dl-btn dg-dl-secondary" href="{{ download_url }}?side=inside">
+        <i class="fas fa-id-card"></i> Inside Design PDF (Side B)
+      </a>
+    </div>
+
+    <div class="dg-dl-grid">
+      <a class="dg-dl-btn dg-dl-bleed" href="{{ download_url }}?side=outside&bleed=1">
+        <i class="fas fa-print"></i> Press Outside (+3mm Bleed &amp; Crop Marks)
+      </a>
+      <a class="dg-dl-btn dg-dl-bleed" href="{{ download_url }}?side=inside&bleed=1">
+        <i class="fas fa-print"></i> Press Inside (+3mm Bleed &amp; Crop Marks)
+      </a>
+      <a class="dg-dl-btn dg-dl-bleed" href="{{ download_url }}?side=duplex&bleed=1">
+        <i class="fas fa-print"></i> Press Duplex (+3mm Bleed &amp; Crop Marks)
+      </a>
+    </div>
+  </div>
+
+  <!-- 1. Folded Final Card Interactive Mockup -->
+  <div class="dg-studio-section">
+    <div class="dg-section-head">
+      <div>
+        <h3 class="dg-section-title">Folded Final Card Mockup (Pocket A6 Booklet Preview)</h3>
+        <p class="dg-section-sub">Switch between the folded Front Cover, unfolded Inside Spread, and Back Cover.</p>
+      </div>
+      <div class="dg-mockup-controls" role="tablist" aria-label="Mockup Views">
+        <button type="button" class="dg-mock-tab is-active" data-mockup-target="front">Front Cover (Folded)</button>
+        <button type="button" class="dg-mock-tab" data-mockup-target="inside">Open Booklet (Inside)</button>
+        <button type="button" class="dg-mock-tab" data-mockup-target="back">Back Cover (Folded)</button>
+      </div>
+    </div>
+
+    <div class="dg-mockup-stage">
+      <!-- Folded Front Cover -->
+      <div class="dg-folded-single" data-mockup-pane="front">
+        <div class="dg-card-panel is-cream">
+          <div class="dg-panel-banner" style="color: var(--card-gold);">OFFICIAL LIBRARY CREDENTIAL</div>
+          <div class="dg-front-hero">
+            <div class="dg-cover-logo-box">
+              {% if card_ctx.lib_logo_data_uri %}
+                <img src="{{ card_ctx.lib_logo_data_uri }}" alt="{{ card_ctx.lib_name }} Logo">
+              {% else %}
+                <div class="dg-cover-monogram">{{ card_ctx.lib_initials }}</div>
+              {% endif %}
+            </div>
+            <h4 class="dg-front-libname">{{ card_ctx.lib_name|upper }}</h4>
+            {% if card_ctx.institute_name and card_ctx.institute_name|lower != card_ctx.lib_name|lower %}
+              <div class="dg-front-inst">{{ card_ctx.institute_name }}</div>
+            {% endif %}
+            <div class="dg-front-addr">{{ card_ctx.lib_address }}</div>
+            <div class="dg-front-rule"></div>
+            <p class="dg-front-tagline">&ldquo;{{ card_ctx.lib_tagline }}&rdquo;</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="dg-front-ribbon">
+              <strong>LIBRARY MEMBERSHIP CARD</strong>
+              <span>MEMBER PASSBOOK &middot; {{ card_ctx.role_display|upper }} EDITION</span>
+            </div>
+            <div class="dg-company-footer-strip">
+              {% if card_ctx.app_logo_data_uri %}
+                <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+              {% endif %}
+              <span>Powered by <strong>{{ card_ctx.app_name }}</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Open Booklet Spread -->
+      <div class="dg-a5-sheet-wrap dg-mockup-panel-hidden" data-mockup-pane="inside" style="width:100%;">
+        <div class="dg-a5-sheet">
+          <!-- Inside Left Panel (Member Photo + 17 Member Info Fields) -->
+          <div class="dg-card-panel is-cream">
+            <div>
+              <div class="dg-panel-banner dg-banner-with-logo">
+                {% if card_ctx.lib_logo_data_uri %}
+                  <img class="dg-banner-mini-logo" src="{{ card_ctx.lib_logo_data_uri }}" alt="{{ card_ctx.lib_name }} Logo">
+                {% endif %}
+                <div style="flex:1;text-align:center;">
+                  MEMBER INFORMATION &amp; CREDENTIALS
+                  <small>{{ card_ctx.lib_name }}</small>
+                </div>
+              </div>
+              <div class="dg-photo-info-split" style="margin-top:7px;">
+                <div class="dg-media-box" style="padding:4px;">
+                  {% if card_ctx.photo_data_uri %}
+                    <img class="photo-img" style="width:74px;height:86px;" src="{{ card_ctx.photo_data_uri }}" alt="{{ card_ctx.member.full_name }}">
+                  {% else %}
+                    <div class="photo-fallback" style="width:74px;height:86px;font-size:24px;">{{ card_ctx.member_initial }}</div>
+                  {% endif %}
+                  <span class="dg-media-caption" style="font-size:8.5px;">Member Photo</span>
+                </div>
+                <div class="dg-info-grid">
+                  {% for label, value in card_ctx.member_fields_17|slice:":3" %}
+                    <div class="dg-info-cell">
+                      <span class="dg-info-lbl">{{ label }}</span>
+                      <span class="dg-info-val{% if label == 'Membership Status' %} {% if card_ctx.is_active_member %}is-active{% else %}is-inactive{% endif %}{% endif %}">{{ value }}</span>
+                    </div>
+                  {% endfor %}
+                  {% for label, value in card_ctx.member_fields_17|slice:"7:8" %}
+                    <div class="dg-info-cell">
+                      <span class="dg-info-lbl">{{ label }}</span>
+                      <span class="dg-info-val">{{ value }}</span>
+                    </div>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="dg-info-grid" style="margin-top:6px;">
+                {% for label, value in card_ctx.member_fields_17|slice:"3:7" %}
+                  <div class="dg-info-cell">
+                    <span class="dg-info-lbl">{{ label }}</span>
+                    <span class="dg-info-val">{{ value }}</span>
+                  </div>
+                {% endfor %}
+                {% for label, value in card_ctx.member_fields_17|slice:"8:" %}
+                  <div class="dg-info-cell{% if forloop.last %} span-2{% endif %}">
+                    <span class="dg-info-lbl">{{ label }}</span>
+                    <span class="dg-info-val">{{ value }}</span>
+                  </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <div class="dg-fold-spine"><span class="dg-fold-label">CENTER FOLD LINE</span></div>
+
+          <!-- Inside Right Panel (Barcode TOP + Rules + QR BOTTOM + Authority + Company Logo) -->
+          <div class="dg-card-panel is-cream">
+            <div>
+              <div class="dg-panel-banner">
+                BARCODE, VERIFICATION QR &amp; RULES
+                <small>VALIDATED DIGITAL MEMBERSHIP CREDENTIAL</small>
+              </div>
+              <div class="dg-barcode-box" style="margin-top:7px;">
+                <span>MEMBER IDENTIFICATION NUMBER &amp; CIRCULATION BARCODE</span>
+                <img src="{{ card_ctx.barcode_data_uri }}" alt="Barcode {{ card_ctx.member.member_id }}">
+                <code>{{ card_ctx.member.member_id }}</code>
+              </div>
+              <div class="dg-rules-box" style="margin-top:7px;">
+                <h4>MEMBERSHIP VERIFICATION &amp; INSTRUCTIONS</h4>
+                <ol>
+                  <li><strong>Online Verification:</strong> Scan the QR Code below to confirm card authenticity.</li>
+                  <li><strong>Circulation Desk:</strong> Present card / barcode whenever issuing or returning books.</li>
+                  <li><strong>Loss or Damage:</strong> Strictly non-transferable. Report loss immediately to Admin.</li>
+                  <li><strong>Card Care:</strong> Fold along center spine; alteration invalidates membership.</li>
+                </ol>
+              </div>
+            </div>
+            <div>
+              <div class="dg-qr-authority-split" style="margin-top:7px;">
+                <div class="dg-media-box" style="padding:4px;">
+                  <span class="dg-media-caption" style="font-size:8.5px;">Verification QR</span>
+                  <img class="qr-img" style="width:76px;height:76px;" src="{{ card_ctx.qr_data_uri }}" alt="Verification QR">
+                  <span style="font-size:7.8px;color:var(--card-muted);">Scan to verify online</span>
+                </div>
+                <div>
+                  <div class="dg-seal-box" style="height:36px;">OFFICIAL<br>LIBRARY SEAL</div>
+                  <div class="dg-sig-area" style="padding-top:14px;">
+                    <div class="dg-sig-line">Authorized Librarian</div>
+                    <div class="dg-sig-sub">Issuing Authority &middot; {{ card_ctx.lib_name }}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="dg-company-footer-strip">
+                {% if card_ctx.app_logo_data_uri %}
+                  <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+                {% endif %}
+                <span>Powered by <strong>{{ card_ctx.app_name }}</strong> &middot; {{ card_ctx.company_name }} &middot; Fold along center spine</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Folded Back Cover -->
+      <div class="dg-folded-single dg-mockup-panel-hidden" data-mockup-pane="back">
+        <div class="dg-card-panel">
+          <div>
+            <div class="dg-panel-banner">LIBRARY DIRECTORY &amp; CARD INFORMATION</div>
+            <div class="dg-back-heading">ISSUING LIBRARY DETAILS</div>
+            <table class="dg-back-table">
+              <tr><td class="lbl">Library Name</td><td class="val">{{ card_ctx.lib_name }}</td></tr>
+              <tr><td class="lbl">Library Code</td><td class="val">{{ card_ctx.lib_code|default:"Registered" }}</td></tr>
+              <tr><td class="lbl">Address</td><td class="val">{{ card_ctx.lib_address }}</td></tr>
+              <tr><td class="lbl">Contact No.</td><td class="val">{{ card_ctx.lib_phone }}</td></tr>
+              <tr><td class="lbl">Official Email</td><td class="val">{{ card_ctx.lib_email }}</td></tr>
+              <tr><td class="lbl">Website</td><td class="val">{{ card_ctx.lib_website }}</td></tr>
+            </table>
+            <div class="dg-care-box" style="margin-top:8px;">
+              <strong>Card Custody &amp; Return Instructions:</strong><br>
+              This credential remains property of the issuing library. If found, please return it to the Library Administrator at the address above.
+            </div>
+          </div>
+          <div>
+            <div class="dg-back-heading">DIGITAL PLATFORM ATTRIBUTION</div>
+            <div class="dg-app-card">
+              <div class="dg-app-logo">
+                {% if card_ctx.app_logo_data_uri %}
+                  <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+                {% else %}
+                  DG
+                {% endif %}
+              </div>
+              <div style="font-size:9px;line-height:1.38;color:var(--card-ink);">
+                <strong>Powered by {{ card_ctx.app_name }}</strong><br>
+                <span style="color:var(--card-muted);">Developed by <strong>{{ card_ctx.company_name }}</strong></span><br>
+                <span style="color:var(--card-muted);word-break:break-all;">{{ card_ctx.app_website }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. SIDE A — OUTSIDE DESIGN SPREAD (Back Cover + Front Cover) -->
+  <div class="dg-studio-section">
+    <div class="dg-section-head">
+      <div>
+        <h3 class="dg-section-title">Side A &mdash; Outside Design (210 &times; 148 mm A5 Landscape)</h3>
+        <p class="dg-section-sub">Left Half: Back Cover &middot; Center Spine Fold Line &middot; Right Half: Front Cover</p>
+      </div>
+      <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?side=outside">
+        <i class="fas fa-download"></i> Download Side A PDF
+      </a>
+    </div>
+    <div class="dg-a5-sheet-wrap">
+      <div class="dg-a5-sheet">
+        <!-- Back Cover -->
+        <div class="dg-card-panel">
+          <div>
+            <div class="dg-panel-banner">LIBRARY DIRECTORY &amp; CARD INFORMATION</div>
+            <div class="dg-back-heading">ISSUING LIBRARY DETAILS</div>
+            <table class="dg-back-table">
+              <tr><td class="lbl">Library Name</td><td class="val">{{ card_ctx.lib_name }}</td></tr>
+              <tr><td class="lbl">Library Code</td><td class="val">{{ card_ctx.lib_code|default:"Registered" }}</td></tr>
+              <tr><td class="lbl">Address</td><td class="val">{{ card_ctx.lib_address }}</td></tr>
+              <tr><td class="lbl">Contact No.</td><td class="val">{{ card_ctx.lib_phone }}</td></tr>
+              <tr><td class="lbl">Official Email</td><td class="val">{{ card_ctx.lib_email }}</td></tr>
+              <tr><td class="lbl">Website</td><td class="val">{{ card_ctx.lib_website }}</td></tr>
+            </table>
+            <div class="dg-care-box" style="margin-top:8px;">
+              <strong>Card Custody &amp; Return Instructions:</strong><br>
+              This credential remains property of the issuing library. If found, please return it to the Library Administrator at the address above.
+            </div>
+          </div>
+          <div>
+            <div class="dg-back-heading">DIGITAL PLATFORM ATTRIBUTION</div>
+            <div class="dg-app-card">
+              <div class="dg-app-logo">
+                {% if card_ctx.app_logo_data_uri %}
+                  <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+                {% else %}
+                  DG
+                {% endif %}
+              </div>
+              <div style="font-size:9px;line-height:1.38;color:var(--card-ink);">
+                <strong>Powered by {{ card_ctx.app_name }}</strong><br>
+                <span style="color:var(--card-muted);">Developed by <strong>{{ card_ctx.company_name }}</strong></span><br>
+                <span style="color:var(--card-muted);word-break:break-all;">{{ card_ctx.app_website }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dg-fold-spine"><span class="dg-fold-label">CENTER FOLD LINE</span></div>
+
+        <!-- Front Cover -->
+        <div class="dg-card-panel is-cream">
+          <div class="dg-panel-banner" style="color: var(--card-gold);">OFFICIAL LIBRARY CREDENTIAL</div>
+          <div class="dg-front-hero">
+            <div class="dg-cover-logo-box">
+              {% if card_ctx.lib_logo_data_uri %}
+                <img src="{{ card_ctx.lib_logo_data_uri }}" alt="{{ card_ctx.lib_name }} Logo">
+              {% else %}
+                <div class="dg-cover-monogram">{{ card_ctx.lib_initials }}</div>
+              {% endif %}
+            </div>
+            <h4 class="dg-front-libname">{{ card_ctx.lib_name|upper }}</h4>
+            {% if card_ctx.institute_name and card_ctx.institute_name|lower != card_ctx.lib_name|lower %}
+              <div class="dg-front-inst">{{ card_ctx.institute_name }}</div>
+            {% endif %}
+            <div class="dg-front-addr">{{ card_ctx.lib_address }}</div>
+            <div class="dg-front-rule"></div>
+            <p class="dg-front-tagline">&ldquo;{{ card_ctx.lib_tagline }}&rdquo;</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="dg-front-ribbon">
+              <strong>LIBRARY MEMBERSHIP CARD</strong>
+              <span>MEMBER PASSBOOK &middot; {{ card_ctx.role_display|upper }} EDITION</span>
+            </div>
+            <div class="dg-company-footer-strip">
+              {% if card_ctx.app_logo_data_uri %}
+                <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+              {% endif %}
+              <span>Powered by <strong>{{ card_ctx.app_name }}</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. SIDE B — INSIDE DESIGN SPREAD (Inside Left + Inside Right) -->
+  <div class="dg-studio-section">
+    <div class="dg-section-head">
+      <div>
+        <h3 class="dg-section-title">Side B &mdash; Inside Design (210 &times; 148 mm A5 Landscape)</h3>
+        <p class="dg-section-sub">Inside Left: Member Photo &amp; 17 Member Fields &middot; Inside Right: Top Barcode, Instructions, Bottom QR &amp; Authority</p>
+      </div>
+      <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?side=inside">
+        <i class="fas fa-download"></i> Download Side B PDF
+      </a>
+    </div>
+    <div class="dg-a5-sheet-wrap">
+      <div class="dg-a5-sheet">
+        <!-- Inside Left Panel (Member Photo + 17 Member Info Fields) -->
+        <div class="dg-card-panel is-cream">
+          <div>
+            <div class="dg-panel-banner dg-banner-with-logo">
+              {% if card_ctx.lib_logo_data_uri %}
+                <img class="dg-banner-mini-logo" src="{{ card_ctx.lib_logo_data_uri }}" alt="{{ card_ctx.lib_name }} Logo">
+              {% endif %}
+              <div style="flex:1;text-align:center;">
+                MEMBER INFORMATION &amp; CREDENTIALS
+                <small>{{ card_ctx.lib_name }}</small>
+              </div>
+            </div>
+            <div class="dg-photo-info-split" style="margin-top:7px;">
+              <div class="dg-media-box" style="padding:4px;">
+                {% if card_ctx.photo_data_uri %}
+                  <img class="photo-img" style="width:74px;height:86px;" src="{{ card_ctx.photo_data_uri }}" alt="{{ card_ctx.member.full_name }}">
+                {% else %}
+                  <div class="photo-fallback" style="width:74px;height:86px;font-size:24px;">{{ card_ctx.member_initial }}</div>
+                {% endif %}
+                <span class="dg-media-caption" style="font-size:8.5px;">Member Photo</span>
+              </div>
+              <div class="dg-info-grid">
+                {% for label, value in card_ctx.member_fields_17|slice:":3" %}
+                  <div class="dg-info-cell">
+                    <span class="dg-info-lbl">{{ label }}</span>
+                    <span class="dg-info-val{% if label == 'Membership Status' %} {% if card_ctx.is_active_member %}is-active{% else %}is-inactive{% endif %}{% endif %}">{{ value }}</span>
+                  </div>
+                {% endfor %}
+                {% for label, value in card_ctx.member_fields_17|slice:"7:8" %}
+                  <div class="dg-info-cell">
+                    <span class="dg-info-lbl">{{ label }}</span>
+                    <span class="dg-info-val">{{ value }}</span>
+                  </div>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="dg-info-grid" style="margin-top:6px;">
+              {% for label, value in card_ctx.member_fields_17|slice:"3:7" %}
+                <div class="dg-info-cell">
+                  <span class="dg-info-lbl">{{ label }}</span>
+                  <span class="dg-info-val">{{ value }}</span>
+                </div>
+              {% endfor %}
+              {% for label, value in card_ctx.member_fields_17|slice:"8:" %}
+                <div class="dg-info-cell{% if forloop.last %} span-2{% endif %}">
+                  <span class="dg-info-lbl">{{ label }}</span>
+                  <span class="dg-info-val">{{ value }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <div class="dg-fold-spine"><span class="dg-fold-label">CENTER FOLD LINE</span></div>
+
+        <!-- Inside Right Panel (Barcode TOP + Rules + QR BOTTOM + Authority + Company Logo) -->
+        <div class="dg-card-panel is-cream">
+          <div>
+            <div class="dg-panel-banner">
+              BARCODE, VERIFICATION QR &amp; RULES
+              <small>VALIDATED DIGITAL MEMBERSHIP CREDENTIAL</small>
+            </div>
+            <div class="dg-barcode-box" style="margin-top:7px;">
+              <span>MEMBER IDENTIFICATION NUMBER &amp; CIRCULATION BARCODE</span>
+              <img src="{{ card_ctx.barcode_data_uri }}" alt="Barcode {{ card_ctx.member.member_id }}">
+              <code>{{ card_ctx.member.member_id }}</code>
+            </div>
+            <div class="dg-rules-box" style="margin-top:7px;">
+              <h4>MEMBERSHIP VERIFICATION &amp; INSTRUCTIONS</h4>
+              <ol>
+                <li><strong>Online Verification:</strong> Scan the QR Code below to confirm card authenticity.</li>
+                <li><strong>Circulation Desk:</strong> Present card / barcode whenever issuing or returning books.</li>
+                <li><strong>Loss or Damage:</strong> Strictly non-transferable. Report loss immediately to Admin.</li>
+                <li><strong>Card Care:</strong> Fold along center spine; alteration invalidates membership.</li>
+              </ol>
+            </div>
+          </div>
+          <div>
+            <div class="dg-qr-authority-split" style="margin-top:7px;">
+              <div class="dg-media-box" style="padding:4px;">
+                <span class="dg-media-caption" style="font-size:8.5px;">Verification QR</span>
+                <img class="qr-img" style="width:76px;height:76px;" src="{{ card_ctx.qr_data_uri }}" alt="Verification QR">
+                <span style="font-size:7.8px;color:var(--card-muted);">Scan to verify online</span>
+              </div>
+              <div>
+                <div class="dg-seal-box" style="height:36px;">OFFICIAL<br>LIBRARY SEAL</div>
+                <div class="dg-sig-area" style="padding-top:14px;">
+                  <div class="dg-sig-line">Authorized Librarian</div>
+                  <div class="dg-sig-sub">Issuing Authority &middot; {{ card_ctx.lib_name }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="dg-company-footer-strip">
+              {% if card_ctx.app_logo_data_uri %}
+                <img src="{{ card_ctx.app_logo_data_uri }}" alt="{{ card_ctx.app_name }}">
+              {% endif %}
+              <span>Powered by <strong>{{ card_ctx.app_name }}</strong> &middot; {{ card_ctx.company_name }} &middot; Fold along center spine</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const tabs = document.querySelectorAll("[data-mockup-target]");
+    const panes = document.querySelectorAll("[data-mockup-pane]");
+    tabs.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const target = btn.getAttribute("data-mockup-target");
+        tabs.forEach(function (t) { t.classList.toggle("is-active", t === btn); });
+        panes.forEach(function (pane) {
+          pane.classList.toggle("dg-mockup-panel-hidden", pane.getAttribute("data-mockup-pane") !== target);
+        });
+      });
+    });
+  })();
+</script>

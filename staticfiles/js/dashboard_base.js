@@ -43,13 +43,146 @@ document.addEventListener('DOMContentLoaded', function() {
   if (collapseBtn) {
     collapseBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      // Only works on desktop — mobile uses the overlay pattern
       if (window.innerWidth > 968) {
         const isCollapsed = sidebarEl && sidebarEl.classList.contains('collapsed');
         setSidebarCollapsed(!isCollapsed);
+      } else if (sidebarEl && sidebarEl.classList.contains('open')) {
+        closeSidebar();
+      } else {
+        openSidebar();
       }
     });
   }
+
+  // Global Topbar Search Scope + Clear
+  const globalSearchForm = document.getElementById('dgGlobalSearchForm');
+  const globalSearchInput = document.getElementById('globalSearch');
+  const globalSearchScope = document.getElementById('dgGlobalSearchTarget');
+  const globalSearchClear = document.getElementById('searchClear');
+
+  if (globalSearchScope && globalSearchForm) {
+    const path = window.location.pathname;
+    if (path.startsWith('/members/')) {
+      globalSearchScope.selectedIndex = 1;
+    } else if (path.startsWith('/transactions/')) {
+      globalSearchScope.selectedIndex = 2;
+    }
+    globalSearchForm.setAttribute('action', globalSearchScope.value);
+    globalSearchScope.addEventListener('change', function () {
+      globalSearchForm.setAttribute('action', globalSearchScope.value);
+    });
+  }
+
+  if (globalSearchInput && globalSearchClear) {
+    const syncClearBtn = () => {
+      globalSearchClear.hidden = !globalSearchInput.value.trim();
+    };
+    syncClearBtn();
+    globalSearchInput.addEventListener('input', syncClearBtn);
+    globalSearchClear.addEventListener('click', function () {
+      globalSearchInput.value = '';
+      syncClearBtn();
+      globalSearchInput.focus();
+    });
+  }
+
+  // Global Topbar Profile Menu Dropdown
+  const profileBtn = document.getElementById('dgProfileMenuBtn');
+  const profileDropdown = document.getElementById('dgProfileDropdown');
+  if (profileBtn && profileDropdown) {
+    profileBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const willOpen = profileDropdown.hidden;
+      profileDropdown.hidden = !willOpen;
+      profileBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', function (e) {
+      if (!profileDropdown.hidden && !profileDropdown.contains(e.target) && e.target !== profileBtn) {
+        profileDropdown.hidden = true;
+        profileBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !profileDropdown.hidden) {
+        profileDropdown.hidden = true;
+        profileBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // ═══════════════════════════════════════════════
+  // 2. ACTIVE NAV ITEM HIGHLIGHTING & COLLAPSIBLE SUBMENUS
+  // ═══════════════════════════════════════════════
+
+  const navItems = document.querySelectorAll('.sidebar-nav .nav-item');
+  const hasActiveNav = Array.from(navItems).some(item => item.classList.contains('active'));
+  if (!hasActiveNav) {
+    const currentPath = window.location.pathname;
+    let bestMatch = null;
+    navItems.forEach(item => {
+      const href = item.getAttribute('href');
+      if (href && href !== '/' && currentPath.startsWith(href)) {
+        if (!bestMatch || href.length > (bestMatch.getAttribute('href') || '').length) {
+          bestMatch = item;
+        }
+      }
+    });
+    if (bestMatch) {
+      bestMatch.classList.add('active');
+    }
+  }
+
+  document.querySelectorAll('[data-submenu-toggle]').forEach(function (toggleBtn) {
+    const targetId = toggleBtn.getAttribute('data-submenu-toggle');
+    const submenu = targetId ? document.getElementById(targetId) : null;
+    const group = toggleBtn.closest('.nav-group');
+    if (!submenu) return;
+
+    const currentPath = window.location.pathname;
+    const currentFull = window.location.pathname + window.location.search;
+    const groupLink = group ? group.querySelector('.nav-group__link') : null;
+    const rootHref = groupLink ? (groupLink.getAttribute('href') || '') : '';
+    const prefixes = (group && group.getAttribute('data-nav-prefixes') || '')
+      .split(',')
+      .map(function (p) { return p.trim(); })
+      .filter(Boolean);
+
+    let hasActiveChild = false;
+    submenu.querySelectorAll('.nav-subitem').forEach(function (subLink) {
+      const rawHref = subLink.getAttribute('href') || '';
+      if (!rawHref) return;
+      const hasQuery = rawHref.indexOf('?') !== -1;
+      const isMatch = hasQuery
+        ? currentFull === rawHref
+        : (!window.location.search && currentPath === rawHref) ||
+          (currentPath === rawHref) ||
+          (rawHref !== rootHref && rawHref.length > 1 && currentPath.startsWith(rawHref + '/'));
+      if (isMatch) {
+        subLink.classList.add('active');
+        hasActiveChild = true;
+      }
+    });
+
+    const matchesPrefix = prefixes.some(function (prefix) {
+      return currentPath.startsWith(prefix);
+    });
+    const hasActiveParent = Boolean(groupLink && groupLink.classList.contains('active'));
+
+    if (hasActiveChild || hasActiveParent || matchesPrefix) {
+      submenu.hidden = false;
+      if (group) group.classList.add('is-open');
+      toggleBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    toggleBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = submenu.hidden;
+      submenu.hidden = !willOpen;
+      if (group) group.classList.toggle('is-open', willOpen);
+      toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+  });
 
   // Reset collapse state on resize to mobile
   window.addEventListener('resize', function () {
@@ -117,8 +250,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   
   // Close sidebar when clicking nav links (mobile)
-  const navItems = document.querySelectorAll('.sidebar-nav .nav-item');
-  navItems.forEach(item => {
+  document.querySelectorAll('.sidebar-nav .nav-item, .sidebar-nav .nav-subitem').forEach(item => {
     item.addEventListener('click', function() {
       if (window.innerWidth <= 968) {
         setTimeout(closeSidebar, 150);
@@ -152,154 +284,32 @@ document.addEventListener('DOMContentLoaded', function() {
     resizeTimer = setTimeout(initializeSidebarState, 250);
   });
 
-  // ═══════════════════════════════════════════════
-  // 2. ACTIVE NAV ITEM HIGHLIGHTING
-  // ═══════════════════════════════════════════════
-  
-  const currentPath = window.location.pathname;
-  
-  navItems.forEach(item => {
-    const href = item.getAttribute('href');
-    if (href && currentPath.includes(href)) {
-      item.classList.add('active');
-    }
-  });
+  // Messages and #siteNotifBar dismissal are handled centrally in notifications.js.
 
   // ═══════════════════════════════════════════════
-  // 3. AUTO-DISMISS MESSAGES
+  // 3. OPTIONAL SCROLL TO TOP (guarded safely)
   // ═══════════════════════════════════════════════
-  
-  const messages = document.querySelectorAll('.message');
-  
-  messages.forEach(message => {
-    const closeBtn = message.querySelector('.message-close');
-    
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function() {
-        message.style.animation = 'slideOutRight 0.3s ease-out';
-        setTimeout(() => {
-          message.remove();
-        }, 300);
-      });
-    }
-    
-    // Auto-dismiss after 8 seconds
-    setTimeout(() => {
-      if (message.parentElement) {
-        message.style.animation = 'slideOutRight 0.3s ease-out';
-        setTimeout(() => {
-          message.remove();
-        }, 300);
+
+  const scrollTopBtn = document.getElementById('scrollTopBtn');
+  if (scrollTopBtn) {
+    function toggleScrollTopButton() {
+      if (window.pageYOffset > 300) {
+        scrollTopBtn.classList.add('visible');
+      } else {
+        scrollTopBtn.classList.remove('visible');
       }
-    }, 8000);
-  });
+    }
 
-  // ═══════════════════════════════════════════════
-  // 4. NOTIFICATION BAR AUTO-DISMISS
-  // ═══════════════════════════════════════════════
-  
-  const notifBar = document.getElementById('siteNotifBar');
-  
-  if (notifBar) {
-    const closeBtn = notifBar.querySelector('.site-notif-bar__close');
-    
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function() {
-        notifBar.style.animation = 'slideOutTop 0.3s ease-out';
-        setTimeout(() => {
-          notifBar.remove();
-        }, 300);
+    scrollTopBtn.addEventListener('click', function() {
+      window.scrollTo({
+        top: 0,
+        behavior: 'smooth'
       });
-    }
-  }
-
-  // // ═══════════════════════════════════════════════
-  // // 5. SMOOTH SCROLL TO TOP
-  // // ═══════════════════════════════════════════════
-  
-  // // Create scroll-to-top button if it doesn't exist
-  // let scrollTopBtn = document.getElementById('scrollTopBtn');
-  
-  // if (!scrollTopBtn) {
-  //   scrollTopBtn = document.createElement('button');
-  //   scrollTopBtn.id = 'scrollTopBtn';
-  //   scrollTopBtn.className = 'scroll-top-btn';
-  //   scrollTopBtn.innerHTML = '<i class="fas fa-arrow-up"></i>';
-  //   scrollTopBtn.setAttribute('aria-label', 'Scroll to top');
-  //   document.body.appendChild(scrollTopBtn);
-    
-  //   // Add styles
-  //   const style = document.createElement('style');
-  //   style.textContent = `
-  //     .scroll-top-btn {
-  //       position: fixed;
-  //       bottom: 32px;
-  //       right: 32px;
-  //       width: 48px;
-  //       height: 48px;
-  //       border-radius: 50%;
-  //       background: var(--ink-accent);
-  //       color: white;
-  //       border: none;
-  //       font-size: 18px;
-  //       cursor: pointer;
-  //       opacity: 0;
-  //       visibility: hidden;
-  //       transform: translateY(20px);
-  //       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  //       box-shadow: 0 8px 16px rgba(26, 111, 212, 0.3);
-  //       z-index: 500;
-  //     }
-      
-  //     .scroll-top-btn.visible {
-  //       opacity: 1;
-  //       visibility: visible;
-  //       transform: translateY(0);
-  //     }
-      
-  //     .scroll-top-btn:hover {
-  //       background: var(--ink-deep);
-  //       transform: translateY(-3px);
-  //       box-shadow: 0 12px 24px rgba(26, 111, 212, 0.4);
-  //     }
-      
-  //     .scroll-top-btn:active {
-  //       transform: translateY(0);
-  //     }
-      
-  //     @media (max-width: 640px) {
-  //       .scroll-top-btn {
-  //         bottom: 24px;
-  //         right: 24px;
-  //         width: 44px;
-  //         height: 44px;
-  //         font-size: 16px;
-  //       }
-  //     }
-  //   `;
-  //   document.head.appendChild(style);
-  // }
-  
-  // Show/hide scroll-to-top button
-  function toggleScrollTopButton() {
-    if (window.pageYOffset > 300) {
-      scrollTopBtn.classList.add('visible');
-    } else {
-      scrollTopBtn.classList.remove('visible');
-    }
-  }
-  
-  // Scroll to top on click
-  scrollTopBtn.addEventListener('click', function() {
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
     });
-  });
-  
-  // Check on scroll
-  window.addEventListener('scroll', toggleScrollTopButton);
-  toggleScrollTopButton(); // Check initial state
+
+    window.addEventListener('scroll', toggleScrollTopButton);
+    toggleScrollTopButton();
+  }
 
   // ═══════════════════════════════════════════════
   // 6. LOADING ANIMATION FOR LINKS
@@ -437,29 +447,7 @@ document.addEventListener('DOMContentLoaded', function() {
       
       if (!isValid) {
         e.preventDefault();
-        
-        // Show error message
-        const errorMsg = document.createElement('div');
-        errorMsg.className = 'message message--error';
-        errorMsg.innerHTML = `
-          <i class="fas fa-exclamation-circle"></i>
-          Please fill in all required fields
-          <button class="message-close" onclick="this.parentElement.remove()">
-            <i class="fas fa-times"></i>
-          </button>
-        `;
-        
-        const container = document.querySelector('.messages-container') || 
-                         document.querySelector('.content-area');
-        
-        if (container) {
-          container.insertBefore(errorMsg, container.firstChild);
-          
-          // Auto-remove after 5 seconds
-          setTimeout(() => {
-            errorMsg.remove();
-          }, 5000);
-        }
+        window.showToast?.('Please fill in all required fields', 'error');
       }
     });
   });
@@ -500,22 +488,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (connection && connection.effectiveType) {
       if (connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g') {
         console.warn('Slow connection detected - consider reducing image quality');
-        
-        // Optionally show a notification
-        const slowConnectionNotice = document.createElement('div');
-        slowConnectionNotice.className = 'message message--warning';
-        slowConnectionNotice.innerHTML = `
-          <i class="fas fa-wifi"></i>
-          Slow connection detected. Loading may take longer.
-          <button class="message-close" onclick="this.parentElement.remove()">
-            <i class="fas fa-times"></i>
-          </button>
-        `;
-        
-        const contentArea = document.querySelector('.content-area');
-        if (contentArea) {
-          contentArea.insertBefore(slowConnectionNotice, contentArea.firstChild);
-        }
+        window.showToast?.('Slow connection detected. Loading may take longer.', 'warning');
       }
     }
   }
@@ -589,13 +562,26 @@ window.hideLoading = function() {
 window.showToast = function(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = `message message--${type}`;
-  toast.innerHTML = `
-    <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
-    ${message}
-    <button class="message-close" onclick="this.parentElement.remove()">
-      <i class="fas fa-times"></i>
-    </button>
-  `;
+
+  const iconEl = document.createElement('i');
+  iconEl.className = `fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}`;
+  iconEl.setAttribute('aria-hidden', 'true');
+
+  const msgEl = document.createElement('span');
+  msgEl.className = 'message-text';
+  msgEl.textContent = String(message ?? '');
+
+  const closeEl = document.createElement('button');
+  closeEl.type = 'button';
+  closeEl.className = 'message-close';
+  closeEl.setAttribute('aria-label', 'Close notification');
+  const closeIcon = document.createElement('i');
+  closeIcon.className = 'fas fa-times';
+  closeIcon.setAttribute('aria-hidden', 'true');
+  closeEl.appendChild(closeIcon);
+  closeEl.addEventListener('click', () => toast.remove());
+
+  toast.append(iconEl, msgEl, closeEl);
   
   let container = document.querySelector('.messages-container');
   

@@ -4,32 +4,218 @@
 {% block title %}Bulk Import Members - Dooars Granthika{% endblock %}
 {% block nav_members %}active{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/members.css' %}?v=20261226d" />
+<style>
+  .dg-import-shell {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0.35rem 0 2.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .dg-import-hero {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-left: 4px solid #009EAE;
+    border-radius: 14px;
+    padding: 1.25rem 1.45rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .dg-steps-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  @media (max-width: 720px) {
+    .dg-steps-bar { grid-template-columns: 1fr; }
+  }
+  .dg-step-pill {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .dg-step-pill.is-active {
+    border-color: #009EAE;
+    background: #F0FDFA;
+  }
+  .dg-step-num {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #E2E8F0;
+    color: #334155;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+  }
+  .dg-step-pill.is-active .dg-step-num {
+    background: #009EAE;
+    color: #FFFFFF;
+  }
+  .dg-import-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.25rem;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .dg-import-grid { grid-template-columns: 1fr; }
+  }
+  .dg-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 14px;
+    padding: 1.5rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+  .dg-dropzone {
+    position: relative;
+    border: 2px dashed #BAE6FD;
+    background: #F8FAFC;
+    border-radius: 14px;
+    padding: 2.25rem 1.25rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .dg-dropzone:hover,
+  .dg-dropzone.is-dragover {
+    border-color: #009EAE;
+    background: #ECFEFF;
+  }
+  .dg-dropzone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .dg-dropzone__icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: #E0F2FE;
+    color: #0284C7;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    margin-bottom: 0.75rem;
+  }
+  .dg-file-chosen {
+    display: none;
+    margin-top: 0.9rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 10px;
+    background: #ECFDF5;
+    border: 1px solid #A7F3D0;
+    color: #065F46;
+    font-size: 0.86rem;
+    font-weight: 600;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .dg-file-chosen.is-visible { display: flex; }
+  .dg-col-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.75rem;
+  }
+  .dg-col-tag {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    border: 1px solid #E2E8F0;
+    color: #1E293B;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .dg-col-tag--req {
+    background: #EFF6FF;
+    border-color: #BFDBFE;
+    color: #1D4ED8;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="members-list-page" style="max-width:1050px;margin:0 auto;">
-  <div class="page-header" style="margin-bottom:1.5rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+<div class="members-list-page dg-import-shell">
+
+  <!-- Header -->
+  <div class="dg-import-hero">
     <div>
-      <h1 style="font-size:1.75rem;font-weight:700;color:#1f2937;margin:0;">
-        <i class="fas fa-file-import" style="color:#2563eb;"></i> Bulk Import Members
+      <h1 style="font-size:1.5rem;font-weight:800;color:#0F172A;margin:0;display:flex;align-items:center;gap:0.55rem;">
+        <i class="fas fa-file-import" style="color:#009EAE;"></i> Bulk Import Members
       </h1>
-      <p style="color:#6b7280;margin:.35rem 0 0;">Upload an Excel (.xlsx) or CSV (.csv) sheet to add multiple members at once.</p>
+      <p style="color:#64748B;margin:0.3rem 0 0;font-size:0.9rem;">
+        Import multiple members from Excel (.xlsx) or CSV (.csv). Imported members automatically receive their Login ID &amp; Foldable A5 Digital Library Card PDF.
+      </p>
     </div>
-    <div style="display:flex;gap:.75rem;">
+    <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
       <a href="{% url 'members:download_member_import_template' %}" class="btn btn-secondary">
-        <i class="fas fa-download"></i> Download Template
+        <i class="fas fa-file-excel" style="color:#16A34A;"></i> Download Template
       </a>
       <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
-        <i class="fas fa-arrow-left"></i> Back
+        <i class="fas fa-arrow-left"></i> All Members
       </a>
     </div>
   </div>
 
-  {% if step == "preview" %}
-  <div style="background:#fff;border-radius:12px;padding:1.5rem;box-shadow:0 2px 8px rgba(0,0,0,.07);">
-    <div style="display:flex;gap:1rem;margin-bottom:1rem;flex-wrap:wrap;">
-      <span class="status-badge active">New: {{ new_count }}</span>
-      <span class="status-badge inactive">Duplicate Email: {{ dup_count }}</span>
-      <span class="status-badge blocked">Errors: {{ err_count }}</span>
+  <!-- 3-Step Indicator -->
+  <div class="dg-steps-bar">
+    <div class="dg-step-pill {% if step != 'preview' %}is-active{% endif %}">
+      <div class="dg-step-num">1</div>
+      <div>
+        <div style="font-weight:700;font-size:0.88rem;color:#0F172A;">Upload Sheet</div>
+        <div style="font-size:0.78rem;color:#64748B;">Select .xlsx or .csv file</div>
+      </div>
     </div>
+    <div class="dg-step-pill {% if step == 'preview' %}is-active{% endif %}">
+      <div class="dg-step-num">2</div>
+      <div>
+        <div style="font-weight:700;font-size:0.88rem;color:#0F172A;">Preview &amp; Validate</div>
+        <div style="font-size:0.78rem;color:#64748B;">Review duplicates &amp; errors</div>
+      </div>
+    </div>
+    <div class="dg-step-pill">
+      <div class="dg-step-num">3</div>
+      <div>
+        <div style="font-weight:700;font-size:0.88rem;color:#0F172A;">Create &amp; Email Cards</div>
+        <div style="font-size:0.78rem;color:#64748B;">Issue IDs &amp; A5 PDF cards</div>
+      </div>
+    </div>
+  </div>
+
+  {% if step == "preview" %}
+  <div class="dg-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:1.1rem;">
+      <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+        <span class="status-badge active"><i class="fas fa-check-circle"></i> Ready: {{ new_count }}</span>
+        <span class="status-badge inactive"><i class="fas fa-copy"></i> Duplicate Email: {{ dup_count }}</span>
+        <span class="status-badge blocked"><i class="fas fa-exclamation-triangle"></i> Errors: {{ err_count }}</span>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.85rem;font-weight:600;color:#334155;cursor:pointer;">
+        <input type="checkbox" id="toggleAllImportRows" checked /> Select / Deselect All Valid
+      </label>
+    </div>
+
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="step" value="confirm" />
@@ -48,14 +234,14 @@
           </thead>
           <tbody>
             {% for r in rows %}
-            <tr>
+            <tr class="{% if r.status == 'error' %}row-error{% elif r.status == 'duplicate' %}row-dup{% endif %}">
               <td>
                 {% if r.status == "new" %}
-                <input type="checkbox" name="selected_rows" value="{{ r.row }}" checked />
-                {% else %}—{% endif %}
+                <input type="checkbox" class="dg-import-cb" name="selected_rows" value="{{ r.row }}" checked />
+                {% else %}&mdash;{% endif %}
               </td>
               <td>{{ r.row }}</td>
-              <td>{{ r.data.first_name }} {{ r.data.last_name }}</td>
+              <td><strong>{{ r.data.first_name }} {{ r.data.last_name }}</strong></td>
               <td>{{ r.data.email }}</td>
               <td>{{ r.data.phone }}</td>
               <td>{{ r.data.role }}</td>
@@ -73,29 +259,104 @@
           </tbody>
         </table>
       </div>
-      <div style="margin-top:1.25rem;display:flex;gap:.75rem;justify-content:flex-end;">
-        <a href="{% url 'members:member_import_bulk' %}" class="btn btn-secondary">Cancel</a>
-        <button type="submit" class="btn btn-primary">
+      <div style="margin-top:1.35rem;display:flex;gap:0.75rem;justify-content:flex-end;flex-wrap:wrap;">
+        <a href="{% url 'members:member_import_bulk' %}" class="btn btn-secondary">Cancel &amp; Re-upload</a>
+        <button type="submit" class="btn btn-primary" style="background:#009EAE;">
           <i class="fas fa-check"></i> Confirm &amp; Import Selected
         </button>
       </div>
     </form>
   </div>
   {% else %}
-  <div style="background:#fff;border-radius:12px;padding:2rem;box-shadow:0 2px 8px rgba(0,0,0,.07);">
-    <form method="post" enctype="multipart/form-data">
-      {% csrf_token %}
-      <input type="hidden" name="step" value="upload" />
-      <div style="margin-bottom:1.25rem;">
-        <label style="display:block;font-weight:600;margin-bottom:.5rem;">{{ form.import_file.label }}</label>
-        {{ form.import_file }}
-        {% if form.import_file.errors %}<div class="error-message">{{ form.import_file.errors.0 }}</div>{% endif %}
+  <div class="dg-import-grid">
+    <!-- Left Upload Card -->
+    <div class="dg-card">
+      <h2 style="margin:0 0 0.35rem;font-size:1.15rem;font-weight:700;color:#0F172A;">Upload Member Spreadsheet</h2>
+      <p style="margin:0 0 1.2rem;font-size:0.86rem;color:#64748B;">Drag and drop your file below or click to browse from your computer.</p>
+
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="step" value="upload" />
+
+        <div class="dg-dropzone" id="importDropzone">
+          {{ form.import_file }}
+          <div class="dg-dropzone__icon"><i class="fas fa-cloud-upload-alt"></i></div>
+          <div style="font-weight:700;color:#0F172A;font-size:0.98rem;">Click to choose file or drag &amp; drop here</div>
+          <div style="font-size:0.82rem;color:#64748B;margin-top:4px;">Supports Excel (.xlsx) and CSV (.csv) spreadsheets</div>
+        </div>
+
+        <div class="dg-file-chosen" id="importFileChosen">
+          <span><i class="fas fa-file-alt"></i> <span id="importFileName"></span></span>
+          <span id="importFileSize" style="font-size:0.78rem;opacity:0.85;"></span>
+        </div>
+
+        {% if form.import_file.errors %}
+          <div class="error-message" style="margin-top:0.6rem;color:#DC2626;font-size:0.85rem;font-weight:600;">{{ form.import_file.errors.0 }}</div>
+        {% endif %}
+
+        <div style="margin-top:1.35rem;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary" style="background:#009EAE;padding:0.7rem 1.4rem;">
+            <i class="fas fa-upload"></i> Preview Import Rows
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Right Reference Guide -->
+    <div class="dg-card" style="background:#FAFBFD;">
+      <h3 style="margin:0 0 0.5rem;font-size:1.05rem;font-weight:700;color:#0F172A;">
+        <i class="fas fa-list-check" style="color:#009EAE;margin-right:6px;"></i> Column Reference
+      </h3>
+      <p style="margin:0;font-size:0.84rem;color:#64748B;line-height:1.5;">
+        Use our official template so headers match cleanly. Blue pills indicate required columns:
+      </p>
+      <div class="dg-col-tags">
+        <span class="dg-col-tag dg-col-tag--req">First Name *</span>
+        <span class="dg-col-tag">Last Name</span>
+        <span class="dg-col-tag dg-col-tag--req">Email *</span>
+        <span class="dg-col-tag dg-col-tag--req">Phone *</span>
+        <span class="dg-col-tag dg-col-tag--req">Date of Birth (YYYY-MM-DD) *</span>
+        <span class="dg-col-tag dg-col-tag--req">Gender (M/F/O) *</span>
+        <span class="dg-col-tag">Role</span>
+        <span class="dg-col-tag">Department</span>
+        <span class="dg-col-tag">Course</span>
+        <span class="dg-col-tag">Address</span>
       </div>
-      <button type="submit" class="btn btn-primary">
-        <i class="fas fa-upload"></i> Preview Import Rows
-      </button>
-    </form>
+      <div style="margin-top:1.15rem;padding:0.85rem 1rem;border-radius:10px;background:#ECFEFF;border:1px solid #A5F3FC;color:#0E7490;font-size:0.82rem;line-height:1.5;">
+        <i class="fas fa-envelope-open-text"></i>
+        <strong>Automated Onboarding:</strong> Every imported active member automatically gets their unique Member ID, OTP portal access, and an email with their Foldable A5 Library Card PDF.
+      </div>
+    </div>
   </div>
   {% endif %}
 </div>
+
+<script>
+  (function () {
+    const zone = document.getElementById("importDropzone");
+    const chosen = document.getElementById("importFileChosen");
+    const nameEl = document.getElementById("importFileName");
+    const sizeEl = document.getElementById("importFileSize");
+    if (zone) {
+      const input = zone.querySelector('input[type="file"]');
+      const updateFile = function () {
+        if (input && input.files && input.files.length) {
+          const f = input.files[0];
+          nameEl.textContent = f.name;
+          sizeEl.textContent = Math.max(1, Math.round(f.size / 1024)) + " KB";
+          chosen.classList.add("is-visible");
+        }
+      };
+      if (input) input.addEventListener("change", updateFile);
+      ["dragenter", "dragover"].forEach((ev) => zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("is-dragover"); }));
+      ["dragleave", "drop"].forEach((ev) => zone.addEventListener(ev, function () { zone.classList.remove("is-dragover"); }));
+    }
+    const selectAll = document.getElementById("toggleAllImportRows");
+    if (selectAll) {
+      selectAll.addEventListener("change", function () {
+        document.querySelectorAll(".dg-import-cb").forEach((cb) => { cb.checked = selectAll.checked; });
+      });
+    }
+  })();
+</script>
 {% endblock %}

@@ -29,8 +29,8 @@
       <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
         <i class="fas fa-arrow-left"></i> Back to List
       </a>
-      <a href="{% url 'books:book_labels_pdf' book.pk %}" class="btn btn-outline btn-sm">
-        <i class="fas fa-qrcode"></i> Print Labels (QR/Barcode)
+      <a href="{% url 'books:book_labels_preview' book.pk %}" class="btn btn-outline btn-sm">
+        <i class="fas fa-tags"></i> Preview Sticker Sheet
       </a>
       <a href="{% url 'books:book_update' book.pk %}" class="btn btn-primary btn-sm">
         <i class="fas fa-pen"></i> Edit Book
@@ -181,7 +181,7 @@
               </td>
               <td class="text-muted text-sm">{{ copy.created_at|date:"d M Y" }}</td>
               <td>
-                <a href="{% url 'books:book_labels_pdf' book.pk %}?copy_id={{ copy.copy_id|urlencode }}"
+                <a href="{% url 'books:book_labels_preview' book.pk %}?copy_id={{ copy.copy_id|urlencode }}"
                    class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:.75rem;">
                   <i class="fas fa-barcode"></i> Label
                 </a>
@@ -189,7 +189,7 @@
             </tr>
             {% empty %}
             <tr>
-              <td colspan="4">
+              <td colspan="5">
                 <div class="empty-state" style="padding:20px;">
                   <i class="fas fa-copy"></i>
                   <p class="text-sm">No physical copies registered yet.</p>

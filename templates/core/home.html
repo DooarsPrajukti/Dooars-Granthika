@@ -1,130 +1,69 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}{{ site_cfg.site_name }} - {{ site_cfg.site_tagline }}{% endblock %}
+{% block title %}{{ site_cfg.site_name }} | Library management, made clearer{% endblock %}
+{% block meta_description %}Dooars Granthika helps institutions manage library books, members, issue and return workflows, requests, and reports in one connected system.{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/core/home.css' %}" />
+<link rel="stylesheet" href="{% static 'css/core/home.css' %}?v=20261225b" />
 {% endblock %}
+
+
 
 {% block content %}
-<!-- Hero Section -->
-<section class="hero">
-  <div class="hero-content">
-    <h1 class="hero-title">{{ site_cfg.hero_title }}</h1>
-    <p class="hero-subtitle">
-      {{ site_cfg.hero_subtitle }}
-    </p>
-    <div class="hero-buttons">
-      {% if user.is_authenticated %}
-        {% if user.is_superuser or user.staff_profile %}
-          <a href="{% url 'about' %}" class="btn btn-outline-blue btn-lg">Learn More</a>
-        {% elif user.member_profile %}
-          <a href="{% url 'portal:portal_home' %}" class="btn btn-primary btn-lg">Open My Portal</a>
-        {% else %}
-          <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary btn-lg">Go to Dashboard</a>
-        {% endif %}
-      {% else %}
-        <a href="{% url 'accounts:signin' %}" class="btn btn-primary btn-lg">Sign In</a>
-        <a href="{% url 'accounts:admin_signin' %}" class="btn btn-outline-blue btn-lg">Admin</a>
-      {% endif %}
+<div class="home-page">
+  <section class="home-hero" aria-labelledby="hero-title">
+    <div class="home-container home-hero__grid">
+      <div class="home-hero__copy">
+        <div class="home-eyebrow"><span class="home-eyebrow__dot"></span> A calmer way to run your library</div>
+        <h1 id="hero-title">Your library,<br><span>thoughtfully connected.</span></h1>
+        <p class="home-hero__lead">Dooars Granthika brings book records, member services and everyday circulation into one clear workspace for your institution.</p>
+        <div class="home-hero__actions">
+          <a class="home-button home-button--primary" href="{% url 'accounts:signup' %}">Register your library <span aria-hidden="true">→</span></a>
+          <a class="home-button home-button--secondary" href="#features"><span class="home-play" aria-hidden="true">↓</span> Explore the platform</a>
+        </div>
+        <div class="home-hero__assurance"><span class="home-check" aria-hidden="true">✓</span> Built for institutions, librarians and readers</div>
+      </div>
+      <div class="home-hero__visual" aria-label="Illustration of an organized library workspace">
+        <div class="home-visual__halo"></div>
+        <div class="home-visual__image"><img src="{% static 'assets/img/Library.png' %}" alt="Illustrated library with readers and bookshelves" fetchpriority="high"></div>
+        <div class="home-float home-float--catalog"><span class="home-float__icon home-float__icon--blue" aria-hidden="true">▤</span><span><strong>Book catalogue</strong><small>Records in one place</small></span></div>
+        <div class="home-float home-float--circulation"><span class="home-float__icon home-float__icon--teal" aria-hidden="true">↔</span><span><strong>Issue &amp; return</strong><small>Clear circulation flow</small></span></div>
+        <div class="home-visual__caption"><span class="home-caption__mark">DG</span><span><strong>One connected library</strong><small>From the catalogue to the counter</small></span></div>
+      </div>
     </div>
-  </div>
-  <div class="hero-image">
-    <img src="{% static 'assets/img/advertice.png' %}" alt="Library Management Illustration" />
-  </div>
-</section>
+    <div class="home-hero__bottom-line"></div>
+  </section>
 
-<!-- Features Section -->
-<section class="features-section">
-  <h2 class="section-title">{{ site_cfg.features_title }}</h2>
-  <div class="feature-grid">
-    {% for f in site_features %}
-    <div class="feature-item" style="--item-index: {{ forloop.counter0 }}">
-      <div class="feature-icon">{{ f.icon }}</div>
-      <h3 class="feature-title">{{ f.title }}</h3>
-      <p class="feature-description">{{ f.description }}</p>
+  <section class="home-proof" aria-label="Designed around your library's daily work">
+    <div class="home-container home-proof__inner">
+      <p>Made for the work that keeps a library moving</p>
+      <div class="home-proof__items"><span><i aria-hidden="true">01</i> Organize collections</span><span><i aria-hidden="true">02</i> Support members</span><span><i aria-hidden="true">03</i> Track circulation</span></div>
     </div>
-    {% empty %}
-    <div class="feature-item" style="--item-index: 0">
-      <div class="feature-icon">🎯</div>
-      <h3 class="feature-title">All-in-One Platform</h3>
-      <p class="feature-description">Manage issuing, returns, student records, payments, and certificates in one unified system.</p>
-    </div>
-    {% endfor %}
-  </div>
-</section>
+  </section>
 
-<!-- Stats Section -->
-<section class="stats-section">
-  <div class="stat-box" style="--stat-index: 0">
-    <div class="stat-number">{{ stats.total_books }}</div>
-    <div class="stat-label">Books Managed</div>
-  </div>
-  <div class="stat-box" style="--stat-index: 1">
-    <div class="stat-number">{{ stats.total_libraries }}</div>
-    <div class="stat-label">Active Libraries</div>
-  </div>
-  <div class="stat-box" style="--stat-index: 2">
-    <div class="stat-number">{{ stats.total_members }}</div>
-    <div class="stat-label">Members Served</div>
-  </div>
-</section>
-
-<!-- Role Portals Section -->
-<section class="features-section" style="border-top:none;">
-  <h2 class="section-title">{{ site_cfg.portals_title }}</h2>
-  <div class="feature-grid">
-    <div class="feature-item" style="--item-index: 0">
-      <div class="feature-icon">🎓</div>
-      <h3 class="feature-title">Student Workspace (Institutions)</h3>
-      <p class="feature-description">
-        View borrowed books, due dates, teacher classroom notes &amp; study materials, and pre-book books with instant alerts — accessed directly via Sign In using your Student User ID.
-      </p>
+  <section class="home-section home-features" id="features" aria-labelledby="features-title">
+    <div class="home-container">
+      <div class="home-section-heading"><div><span class="home-kicker">A better day at the library</span><h2 id="features-title">Everything has its place.</h2></div><p>Purposeful tools for the everyday details, so your team can spend less time searching and more time helping readers.</p></div>
+      <div class="home-feature-grid">
+        <article class="home-feature-card home-feature-card--large"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5zM4 5.5v16M8 7h8M8 10h8"/></svg></span><span class="home-feature-index">01</span></div><h3>Books &amp; copies</h3><p>Keep bibliographic records and physical copies organized, with useful details your team can find when they need them.</p><div class="home-mini-catalog" aria-hidden="true"><span class="home-mini-catalog__book book-a"></span><span class="home-mini-catalog__book book-b"></span><span class="home-mini-catalog__book book-c"></span><span class="home-mini-catalog__lines"><i></i><i></i><i></i></span><span class="home-mini-catalog__tag">CATALOGUE</span></div></article>
+        <article class="home-feature-card"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--teal" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M3.5 20v-1.5A5.5 5.5 0 0 1 9 13h1a5.5 5.5 0 0 1 5.5 5.5V20M16 5a3.2 3.2 0 0 1 0 6.2M17 13.5a5.2 5.2 0 0 1 3.5 5V20"/></svg></span><span class="home-feature-index">02</span></div><h3>Members</h3><p>Maintain member records and support student, teacher and general member experiences.</p></article>
+        <article class="home-feature-card"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--cyan" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h13M14 4l3 3-3 3M20 17H7m3-3-3 3 3 3"/></svg></span><span class="home-feature-index">03</span></div><h3>Issue &amp; return</h3><p>Record circulation transactions and keep current book and member activity visible.</p></article>
+        <article class="home-feature-card"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h2v2h-2zM19 15v5M15 19h2"/></svg></span><span class="home-feature-index">04</span></div><h3>Barcode &amp; QR tools</h3><p>Create book labels and member cards that help identify records at the library.</p></article>
+        <article class="home-feature-card"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19V5m0 14h15M8 15l3-4 3 2 5-6M16 7h3v3"/></svg></span><span class="home-feature-index">05</span></div><h3>Reports &amp; finance</h3><p>Review operational reports and manage the finance records available to your library.</p></article>
+        <article class="home-feature-card"><div class="home-feature-card__top"><span class="home-feature-icon home-feature-icon--rose" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/><path d="m16 16 1.5 1.5L20 15"/></svg></span><span class="home-feature-index">06</span></div><h3>Requests &amp; pre-booking</h3><p>Let members submit book acquisition requests and pre-book eligible copies through the portal.</p></article>
+      </div>
     </div>
+  </section>
 
-    <div class="feature-item" style="--item-index: 1">
-      <div class="feature-icon">👩‍🏫</div>
-      <h3 class="feature-title">Teacher &amp; Classroom Workspace</h3>
-      <p class="feature-description">
-        Create classrooms, enroll institution students, and upload lecture notes &amp; study materials from a single Sign In portal.
-      </p>
-    </div>
+  <section class="home-workflow" aria-labelledby="workflow-title"><div class="home-container home-workflow__grid"><div class="home-workflow__intro"><span class="home-kicker">A clear, connected flow</span><h2 id="workflow-title">From a book record<br>to a reader’s hands.</h2><p>Bring the common steps of library service together in one workflow your team can follow.</p><a class="home-text-link" href="{% url 'about' %}">Learn about Dooars Granthika <span aria-hidden="true">→</span></a></div><div class="home-steps"><article class="home-step"><span class="home-step__number">01</span><div><h3>Build your catalogue</h3><p>Add books and their copies with the details your library uses.</p></div><span class="home-step__symbol" aria-hidden="true">▤</span></article><article class="home-step"><span class="home-step__number">02</span><div><h3>Connect your members</h3><p>Manage member records and provide access to supported portals.</p></div><span class="home-step__symbol" aria-hidden="true">◎</span></article><article class="home-step"><span class="home-step__number">03</span><div><h3>Record each exchange</h3><p>Handle issue and return activity while keeping records up to date.</p></div><span class="home-step__symbol" aria-hidden="true">↔</span></article></div></div></section>
 
-    <div class="feature-item" style="--item-index: 2">
-      <div class="feature-icon">🏛️</div>
-      <h3 class="feature-title">Library Member Workspace (Rural/Urban)</h3>
-      <p class="feature-description">
-        Check which library has which book, view stock vs on-rent copies, track loan period, and pre-book books via Sign In.
-      </p>
-    </div>
+  <section class="home-audience home-section" aria-labelledby="audience-title"><div class="home-container"><div class="home-section-heading home-section-heading--center"><span class="home-kicker">One library, connected experiences</span><h2 id="audience-title">Support the people around your collection.</h2><p>Give library teams and readers the tools that fit their role.</p></div><div class="home-audience-grid"><article class="home-audience-card"><span class="home-audience-card__icon home-audience-card__icon--blue" aria-hidden="true">⌂</span><h3>Library administrators</h3><p>Manage library operations, members, catalogue records and staff access from the administrative workspace.</p></article><article class="home-audience-card"><span class="home-audience-card__icon home-audience-card__icon--teal" aria-hidden="true">▣</span><h3>Students &amp; teachers</h3><p>Use the member portal to access available library services and submit supported requests.</p></article><article class="home-audience-card"><span class="home-audience-card__icon home-audience-card__icon--cyan" aria-hidden="true">◉</span><h3>Library members</h3><p>Stay connected to your library through the member experience made available by your institution.</p></article></div></div></section>
 
-    <div class="feature-item" style="--item-index: 3">
-      <div class="feature-icon">⚙️</div>
-      <h3 class="feature-title">Library Admin Workspace</h3>
-      <p class="feature-description">
-        Register libraries, onboard students, teachers &amp; members, and manage stock, issues, returns &amp; finance.
-      </p>
-    </div>
-  </div>
-</section>
-
-<!-- CTA Section -->
-<section class="cta-section">
-  <h2>{{ site_cfg.cta_title }}</h2>
-  <p>{{ site_cfg.cta_subtitle }}</p>
-  {% if not user.is_authenticated %}
-    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-      <a href="{% url 'accounts:signin' %}" class="btn btn-primary btn-lg">Sign In</a>
-      <a href="{% url 'accounts:admin_signin' %}" class="btn btn-outline-blue btn-lg">Admin</a>
-    </div>
-  {% endif %}
-</section>
+  <section class="home-cta" aria-labelledby="cta-title"><div class="home-container"><div class="home-cta__panel"><div class="home-cta__ornament home-cta__ornament--one"></div><div class="home-cta__ornament home-cta__ornament--two"></div><div class="home-cta__content"><span class="home-kicker home-kicker--light">Make room for better library work</span><h2 id="cta-title">Ready to bring your library online?</h2><p>Transform the way you manage your library with Dooars Granthika. Get started with a smarter, simpler and more efficient library management experience.</p><a class="home-button home-button--white" href="{% url 'accounts:signup' %}">Register your library <span aria-hidden="true">→</span></a></div><div class="home-cta__book" aria-hidden="true"><span class="home-cta__book-cover"></span><span class="home-cta__book-page"></span><span class="home-cta__spark">✳</span></div></div></div></section>
+</div>
 {% endblock %}
 
-{% block extra_js %}
-<script src="{% static 'js/core/home.js' %}"></script>
-{% endblock %}
 
-{% block inline_js %}
-{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/core/home.js' %}?v=20261225b" defer></script>{% endblock %}

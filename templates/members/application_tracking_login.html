@@ -1,0 +1,104 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Track Application — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
+</head>
+<body>
+  <div class="auth-split-page">
+    {% include "components/auth/_branding_panel.html" with panel_eyebrow="Public Application Tracker" panel_heading="Track your membership review in real time" panel_description="Check the live status of your submitted library membership application, view librarian feedback, and respond if extra details are requested." feat_1_title="No Login Required" feat_1_copy="Verify quickly using your Application Number and registered 10-digit mobile number." feat_2_title="Live Status Timeline" feat_2_copy="Follow every milestone from Submission through ID & Document Verification." feat_3_title="Direct Response Upload" feat_3_copy="If additional information is needed, reply and upload files right from your status page." %}
+
+    <main class="auth-form-panel">
+      <section class="auth-card" aria-labelledby="track-heading">
+        <div class="auth-card-head">
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+            {% include "components/auth/_brand_logo.html" %}
+            <div>
+              <div style="font-size:0.78rem; font-weight:700; color:var(--auth-cyan-active); text-transform:uppercase; letter-spacing:0.04em;">
+                Application Status
+              </div>
+              <div style="font-size:0.95rem; font-weight:700; color:var(--auth-text);">{{ site_cfg.site_name }}</div>
+            </div>
+          </div>
+
+          <h2 id="track-heading" class="auth-card-title">Track Application</h2>
+          <p class="auth-card-subtitle">Enter your Application Number and the 10-digit mobile number registered on your application.</p>
+        </div>
+
+        {% include "components/auth/_alerts.html" %}
+
+        <form method="post" id="trackForm" data-auth-form novalidate>
+          {% csrf_token %}
+
+          <div class="auth-field" style="margin-bottom:16px;">
+            <label class="auth-label" for="application_number">
+              Application Number <span class="auth-required">*</span>
+            </label>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </span>
+              <input
+                id="application_number"
+                name="application_number"
+                class="auth-input has-icon"
+                placeholder="DG-2026-XXXXXX"
+                autocomplete="off"
+                required
+                autofocus
+              />
+            </div>
+            <span class="auth-field-error">Please enter your Application Number.</span>
+          </div>
+
+          <div class="auth-field" style="margin-bottom:20px;">
+            <label class="auth-label" for="phone">
+              Registered Mobile Number <span class="auth-required">*</span>
+            </label>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              </span>
+              <input
+                id="phone"
+                name="phone"
+                type="tel"
+                class="auth-input has-icon"
+                inputmode="numeric"
+                pattern="[0-9+() -]{10,18}"
+                maxlength="18"
+                placeholder="10-digit mobile number"
+                autocomplete="tel"
+                required
+              />
+            </div>
+            <span class="auth-field-error">Enter your registered 10-digit mobile number.</span>
+          </div>
+
+          <button type="submit" class="auth-btn auth-btn-primary auth-btn-block" data-loading-text="Searching Application...">
+            <span class="auth-spinner" aria-hidden="true"></span>
+            <span data-btn-label>Track Application</span>
+          </button>
+        </form>
+
+        <div class="auth-card-links">
+          <div class="auth-link-row">
+            <span>Haven’t applied yet?</span>
+            <a class="auth-link-strong" href="{% url 'members:application_directory' %}">Apply for Membership</a>
+          </div>
+          <div class="auth-link-row">
+            <span>Already a library member?</span>
+            <a class="auth-link-strong" href="{% url 'accounts:signin' %}">Member Sign In →</a>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+</body>
+</html>

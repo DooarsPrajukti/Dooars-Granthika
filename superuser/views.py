@@ -30,7 +30,8 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.paginator import Paginator
 from django.db import transaction as dj_tx
-from django.db.models import Count, Sum, Q
+from django.db.models.deletion import ProtectedError
+from django.db.models import Count, Sum, Q, Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -46,7 +47,7 @@ from .models import (
     STAFF_PERMISSION_DEFINITIONS, STAFF_PERMISSION_KEYS, STAFF_ACCESS_PRESETS,
 )
 from .default_roles import DEFAULT_STAFF_ROLE_SLUGS, ensure_default_staff_roles
-from core.models import OTPVerification
+from core.models import ContactMessage, OTPVerification
 from core.otp_service import (
     issue_otp,
     verify_otp,
@@ -64,7 +65,7 @@ from core.security import (
     validate_uploaded_image,
     validate_uploaded_pdf,
 )
-from subscriptions.models import Plan
+from subscriptions.models import CommonFeature, Feature, FeatureGroup, Plan, PlanEntitlement, Subscription as PlanSubscription
 from .forms import (
     PlanForm, PlanDeleteForm,
     LibraryFilterForm, LibrarySuspendForm,
@@ -253,7 +254,9 @@ def superuser_login(request):
     pending = request.session.get(session_key)
 
     if request.method == 'POST':
-        action = request.POST.get('action', 'send_otp')
+        action = request.POST.get('action')
+        if not action:
+            action = 'verify_otp' if request.POST.get('otp_code') and pending else 'send_otp'
         client_ip = get_client_ip(request)
 
         if action == 'reset':
@@ -472,7 +475,9 @@ def superuser_register(request):
             )
             return redirect('superuser:login')
 
-        action = request.POST.get('action', 'send_otp')
+        action = request.POST.get('action')
+        if not action:
+            action = 'verify_otp' if request.POST.get('otp_code') and pending else 'send_otp'
 
         if action == 'reset':
             request.session.pop(session_key, None)
@@ -730,7 +735,9 @@ def staff_login(request):
     pending = request.session.get(session_key)
 
     if request.method == 'POST':
-        action = request.POST.get('action', 'send_otp')
+        action = request.POST.get('action')
+        if not action:
+            action = 'verify_otp' if request.POST.get('otp_code') and pending else 'send_otp'
         client_ip = get_client_ip(request)
         saved_next = request.POST.get('next', '')
 
@@ -912,15 +919,16 @@ def staff_login(request):
 
 
 @require_POST
+@never_cache
 def superuser_logout(request):
-    """Log out superuser or company staff and route to their respective login page."""
-    is_su = request.user.is_authenticated and request.user.is_superuser
-    is_company_staff = request.user.is_authenticated and hasattr(request.user, 'staff_profile')
+    """Log out superuser or company staff and return to the public home page."""
     logout(request)
     messages.success(request, 'Logged out successfully.')
-    if is_company_staff and not is_su:
-        return redirect('superuser:staff_login')
-    return redirect('superuser:login')
+    response = redirect('/?signed_out=1')
+    response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    response['Pragma'] = 'no-cache'
+    response['Expires'] = '0'
+    return response
 
 
 # ─────────────────────────────────────────────
@@ -958,6 +966,55 @@ def _assert_can_manage_staff(request, target_level=None):
 # ─────────────────────────────────────────────
 
 @superuser_view
+@staff_permission_required('can_view_enquiries')
+def enquiries(request):
+    queryset = ContactMessage.objects.all()
+
+    if request.method == 'POST':
+        try:
+            enquiry_id = int(request.POST.get('enquiry_id', ''))
+        except (TypeError, ValueError):
+            messages.error(request, 'That enquiry could not be found.')
+            return redirect('superuser:enquiries')
+        enquiry = get_object_or_404(ContactMessage, pk=enquiry_id)
+        action = request.POST.get('action')
+        if action == 'mark_read':
+            enquiry.is_read = True
+        elif action == 'mark_unread':
+            enquiry.is_read = False
+        else:
+            messages.error(request, 'That enquiry action is not valid.')
+            return redirect('superuser:enquiries')
+        enquiry.save(update_fields=['is_read'])
+        messages.success(request, 'Enquiry status updated.')
+        return redirect('superuser:enquiries')
+
+    search = request.GET.get('q', '').strip()
+    status = request.GET.get('status', 'all')
+    if search:
+        queryset = queryset.filter(
+            Q(name__icontains=search) | Q(email__icontains=search) |
+            Q(phone__icontains=search) | Q(organization__icontains=search) |
+            Q(subject__icontains=search) | Q(message__icontains=search)
+        )
+    if status == 'unread':
+        queryset = queryset.filter(is_read=False)
+    elif status == 'read':
+        queryset = queryset.filter(is_read=True)
+    elif status != 'all':
+        status = 'all'
+
+    page = Paginator(queryset, 20).get_page(request.GET.get('page'))
+    return render(request, 'superuser/enquiries.html', {
+        'enquiries': page,
+        'search': search,
+        'status': status,
+        'unread_count': ContactMessage.objects.filter(is_read=False).count(),
+        'total_count': ContactMessage.objects.count(),
+    })
+
+
+@superuser_view
 def dashboard(request):
     Library     = _get_library_model()
     AccSub      = _get_acc_subscription_model()
@@ -974,6 +1031,7 @@ def dashboard(request):
     can_reports = is_su or (requesting_staff and requesting_staff.has_perm_flag('can_view_reports'))
     can_manage_staff = is_su or (requesting_staff and requesting_staff.has_perm_flag('can_manage_staff'))
     can_view_tasks = is_su or (requesting_staff and requesting_staff.has_perm_flag('can_view_tasks'))
+    can_enquiries = is_su or (requesting_staff and requesting_staff.has_perm_flag('can_view_enquiries'))
 
     # ── Personal task stats (for any staff member) ────────────
     my_task_stats   = None
@@ -1007,30 +1065,68 @@ def dashboard(request):
         }
 
     # ── Permission-scoped platform KPIs ───────────────────────
-    total_libraries = active_subs = expired_subs = None
-    total_books = total_members = mrr = None
-    plan_dist = expiring_soon = recent_libraries = recent_transactions = None
+    total_libraries = active_libraries = inactive_libraries = pending_setup_libraries = None
+    active_subs = trial_subs = expired_subs = None
+    total_books = total_members = mrr = platform_revenue = None
+    paid_tx_count = failed_tx_count = unpaid_invoices_count = unread_enquiries_count = None
+    plan_dist = expiring_soon = recent_libraries = recent_transactions = recent_activities = None
     has_revenue_data = False
     revenue_labels_json = '[]'
     revenue_values_json = '[]'
+    has_growth_data = False
+    growth_labels_json = '[]'
+    growth_values_json = '[]'
+
+    if can_enquiries:
+        unread_enquiries_count = ContactMessage.objects.filter(is_read=False).count()
 
     if can_libs:
-        total_libraries = Library.objects.count()
-        _books          = BookCopy.objects.count() if BookCopy else 0
-        _members        = Member.objects.count() if Member else 0
-        total_books     = f'{_books:,}'
-        total_members   = f'{_members:,}'
+        total_libraries         = Library.objects.count()
+        active_libraries        = Library.objects.filter(user__is_active=True).count()
+        inactive_libraries      = Library.objects.filter(user__is_active=False).count()
+        pending_setup_libraries = Library.objects.filter(rules__is_setup_complete=False).count()
+        _books                  = BookCopy.objects.count() if BookCopy else 0
+        _members                = Member.objects.count() if Member else 0
+        total_books             = f'{_books:,}'
+        total_members           = f'{_members:,}'
         recent_libraries = (
-            Library.objects.select_related('subscription').order_by('-created_at')[:5]
+            Library.objects.select_related('subscription')
+            .annotate(member_count=Count('user__members', distinct=True))
+            .order_by('-created_at')[:5]
         )
 
+        growth_labels = []
+        growth_values = []
+        ref_date = now.date()
+        for offset in range(11, -1, -1):
+            m = ref_date.month - offset
+            y = ref_date.year
+            while m <= 0:
+                m += 12
+                y -= 1
+            cnt = Library.objects.filter(created_at__year=y, created_at__month=m).count()
+            if cnt > 0:
+                has_growth_data = True
+            growth_labels.append(f'{month_abbr[m]} {y}')
+            growth_values.append(cnt)
+        growth_labels_json = json.dumps(growth_labels)
+        growth_values_json = json.dumps(growth_values)
+
+    plan_labels_json = '[]'
+    plan_values_json = '[]'
     if can_subs:
         active_subs     = AccSub.objects.filter(is_active=True).count()
         expired_subs    = AccSub.objects.filter(is_active=False).count()
-        plan_dist = (
+        trial_subs      = PlanSubscription.objects.filter(
+            status=PlanSubscription.STATUS_TRIAL,
+            expiry_date__gte=now.date(),
+        ).count()
+        plan_dist = list(
             AccSub.objects.filter(is_active=True)
             .values('plan').annotate(count=Count('id')).order_by('-count')
         )
+        plan_labels_json = json.dumps([str(p['plan']).replace('_', ' ').title() for p in plan_dist])
+        plan_values_json = json.dumps([int(p['count']) for p in plan_dist])
         expiring_soon = (
             AccSub.objects.filter(
                 is_active=True,
@@ -1040,9 +1136,26 @@ def dashboard(request):
 
     if can_bill or can_reports or is_su:
         mrr_val = Decimal('0')
-        for plan in Plan.objects.filter(is_active=True):
+        for plan in Plan.objects.filter(is_active=True, is_draft=False):
             mrr_val += plan.mrr
         mrr = f'{mrr_val:,.2f}'
+
+        total_paid = (
+            BillingTransaction.objects
+            .filter(status=BillingTransaction.STATUS_PAID)
+            .aggregate(t=Sum('amount'))['t'] or Decimal('0')
+        )
+        total_refunded = (
+            BillingTransaction.objects
+            .filter(status=BillingTransaction.STATUS_REFUNDED)
+            .aggregate(t=Sum('amount'))['t'] or Decimal('0')
+        )
+        platform_revenue = f'{(total_paid - total_refunded):,.2f}'
+        paid_tx_count = BillingTransaction.objects.filter(status=BillingTransaction.STATUS_PAID).count()
+        failed_tx_count = BillingTransaction.objects.filter(status=BillingTransaction.STATUS_FAILED).count()
+        unpaid_invoices_count = Invoice.objects.filter(
+            status__in=[Invoice.STATUS_UNPAID, Invoice.STATUS_OVERDUE]
+        ).count()
 
         # Compute validated last-12-months net revenue from BillingTransaction
         rev_labels = []
@@ -1079,22 +1192,42 @@ def dashboard(request):
             BillingTransaction.objects.select_related('library').order_by('-created_at')[:5]
         )
 
+    if is_su:
+        recent_activities = (
+            ActivityLog.objects.select_related('user', 'library').order_by('-created_at')[:6]
+        )
+
     context = {
-        'requesting_staff':    requesting_staff,
-        # superuser
-        'total_libraries':     total_libraries,
-        'active_subs':         active_subs,
-        'expired_subs':        expired_subs,
-        'total_books':         total_books,
-        'total_members':       total_members,
-        'mrr':                 mrr,
-        'has_revenue_data':    has_revenue_data,
-        'revenue_labels_json': revenue_labels_json,
-        'revenue_values_json': revenue_values_json,
-        'plan_dist':           plan_dist,
-        'expiring_soon':       expiring_soon,
-        'recent_libraries':    recent_libraries,
-        'recent_transactions': recent_transactions,
+        'requesting_staff':        requesting_staff,
+        # superuser & permission-scoped platform metrics
+        'total_libraries':         total_libraries,
+        'active_libraries':        active_libraries,
+        'inactive_libraries':      inactive_libraries,
+        'pending_setup_libraries': pending_setup_libraries,
+        'active_subs':             active_subs,
+        'trial_subs':              trial_subs,
+        'expired_subs':            expired_subs,
+        'total_books':             total_books,
+        'total_members':           total_members,
+        'mrr':                     mrr,
+        'platform_revenue':        platform_revenue,
+        'paid_tx_count':           paid_tx_count,
+        'failed_tx_count':         failed_tx_count,
+        'unpaid_invoices_count':   unpaid_invoices_count,
+        'unread_enquiries_count':  unread_enquiries_count,
+        'has_revenue_data':        has_revenue_data,
+        'revenue_labels_json':     revenue_labels_json,
+        'revenue_values_json':     revenue_values_json,
+        'has_growth_data':         has_growth_data,
+        'growth_labels_json':      growth_labels_json,
+        'growth_values_json':      growth_values_json,
+        'plan_dist':               plan_dist,
+        'plan_labels_json':        plan_labels_json,
+        'plan_values_json':        plan_values_json,
+        'expiring_soon':           expiring_soon,
+        'recent_libraries':        recent_libraries,
+        'recent_transactions':     recent_transactions,
+        'recent_activities':       recent_activities,
         # personal tasks
         'my_task_stats':       my_task_stats,
         'my_recent_tasks':     my_recent_tasks,
@@ -1103,6 +1236,74 @@ def dashboard(request):
         'managed_task_stats':  managed_task_stats,
     }
     return render(request, 'superuser/dashboard/dashboard.html', context)
+
+
+@superuser_view
+def notifications_feed(request):
+    """Return current platform alerts for the company-admin notification menu."""
+    today = timezone.localdate()
+    week_ago = timezone.now() - timezone.timedelta(days=7)
+    staff = _get_requesting_staff(request)
+    is_su = request.user.is_superuser
+    can_libraries = is_su or (staff and staff.has_perm_flag('can_view_libraries'))
+    can_subscriptions = is_su or (staff and staff.has_perm_flag('can_view_subscriptions'))
+    can_billing = is_su or (staff and staff.has_perm_flag('can_view_billing'))
+    items = []
+
+    if can_libraries:
+        for library in _get_library_model().objects.filter(created_at__gte=week_ago).order_by('-created_at')[:5]:
+            items.append({
+                'title': 'New library registered',
+                'detail': library.library_name,
+                'url': reverse('superuser:library_detail', args=[library.pk]),
+                'timestamp': library.created_at.isoformat(),
+            })
+
+    if can_subscriptions:
+        Subscription = _get_acc_subscription_model()
+        for subscription in Subscription.objects.filter(
+            is_active=True,
+            expiry_date__gte=today,
+            expiry_date__lte=today + timezone.timedelta(days=7),
+        ).select_related('library').order_by('expiry_date')[:5]:
+            items.append({
+                'title': 'Subscription expiring soon',
+                'detail': f'{subscription.library.library_name} · {subscription.expiry_date:%d %b %Y}',
+                'url': reverse('superuser:subscription_detail', args=[subscription.pk]),
+                'timestamp': subscription.expiry_date.isoformat(),
+            })
+
+    if can_billing:
+        for payment in BillingTransaction.objects.filter(
+            status=BillingTransaction.STATUS_FAILED,
+            created_at__gte=week_ago,
+        ).select_related('library').order_by('-created_at')[:5]:
+            items.append({
+                'title': 'Payment failed',
+                'detail': f'{payment.library_name or payment.library.library_name} · {payment.reference}',
+                'url': reverse('superuser:transaction_detail', args=[payment.pk]),
+                'timestamp': payment.created_at.isoformat(),
+            })
+
+    if is_su:
+        try:
+            from core.models import SystemErrorLog
+            for err in SystemErrorLog.objects.filter(
+                severity=SystemErrorLog.SEVERITY_CRITICAL,
+                status__in=(SystemErrorLog.STATUS_NEW, SystemErrorLog.STATUS_INVESTIGATING),
+            ).order_by('-created_at')[:5]:
+                items.append({
+                    'title': f'Critical error ({err.status_code})',
+                    'detail': f'{err.error_id} · {err.error_type}',
+                    'url': reverse('superuser:error_monitoring_detail', args=[err.pk]),
+                    'timestamp': err.created_at.isoformat(),
+                })
+        except Exception:
+            pass
+
+    items.sort(key=lambda item: item['timestamp'], reverse=True)
+    items = items[:10]
+    return JsonResponse({'items': items, 'count': len(items)})
 
 
 
@@ -1115,7 +1316,11 @@ def libraries_list(request):
     Library = _get_library_model()
     AccSub  = _get_acc_subscription_model()
 
-    qs   = Library.objects.select_related('subscription', 'user').order_by('-created_at')
+    qs   = (
+        Library.objects.select_related('subscription', 'user')
+        .annotate(member_count=Count('user__members', distinct=True))
+        .order_by('-created_at')
+    )
     form = LibraryFilterForm(request.GET)
 
     if form.is_valid():
@@ -1142,7 +1347,7 @@ def libraries_list(request):
     return render(request, 'superuser/libraries/libraries_list.html', {
         'libraries': page,
         'form':      form,
-        'plans':     Plan.objects.filter(is_active=True),
+        'plans':     Plan.objects.filter(is_active=True, is_draft=False),
     })
 
 
@@ -1162,7 +1367,7 @@ def library_detail(request, pk):
 
     # Usage stats
     book_count   = BookCopy.objects.filter(book__owner=library.user).count() if BookCopy else 0
-    member_count = Member.objects.filter(owner=library.user).count() if Member else 0
+    member_count = library.user.members.count() if Member else 0
 
     # Activity logs for this library
     activity_logs = (
@@ -1302,7 +1507,7 @@ def subscriptions_list(request):
     context = {
         'subscriptions': page,
         'form':          form,
-        'plans':         Plan.objects.filter(is_active=True),
+        'plans':         Plan.objects.filter(is_active=True, is_draft=False),
         'today':         timezone.now().date(),
     }
     return render(request, 'superuser/subscriptions/subscriptions_list.html', context)
@@ -1447,11 +1652,46 @@ def plans_list(request):
     return render(request, 'superuser/subscriptions/plans_list.html', {'plans': plans})
 
 
-@staff_permission_required('can_manage_plans')
+def _plan_builder_context(form, plan=None):
+    plan_features = Feature.objects.filter(
+        is_active=True,
+        feature_type__in=(Feature.TYPE_BOOLEAN, Feature.TYPE_CONFIGURABLE),
+        implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+    ).exclude(key='staff_limit').exclude(common_configuration__is_enabled=True)
+    groups = FeatureGroup.objects.filter(is_active=True).prefetch_related(
+        Prefetch('features', queryset=plan_features.order_by('sort_order', 'name'))
+    )
+    selected = form['selected_features'].value() or []
+    selected_features = plan_features.filter(pk__in=selected)
+    common_features = CommonFeature.objects.filter(
+        is_enabled=True,
+        feature__is_active=True,
+        feature__implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+    ).select_related('feature', 'feature__group')
+    common_ids = set(common_features.values_list('feature_id', flat=True))
+    effective_ids = {int(value) for value in selected if str(value).isdigit()} | common_ids
+    return {
+        'feature_groups': groups,
+        'selected_feature_ids': {str(value) for value in selected},
+        'selected_features': selected_features,
+        'catalog_features': plan_features.count(),
+        'common_features': common_features,
+        'common_feature_count': common_features.count(),
+        'effective_feature_count': len(effective_ids),
+        'plan': plan,
+    }
+
+
+@superuser_only
 def plan_create(request):
     form = PlanForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         plan = form.save()                          # ← removed bogus slug auto-gen
+        if plan.is_active and not plan.is_draft and (
+            plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
+        ):
+            from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
+            assign_free_plan_to_unsubscribed_libraries(plan)
         ActivityLog.log(
             action='plan_created',
             model_name='Plan',
@@ -1459,19 +1699,31 @@ def plan_create(request):
             user=request.user,
             notes=f'Plan "{plan.name}" created at ₹{plan.price}/mo',
         )
-        messages.success(request, f'Plan "{plan.name}" created successfully.')
-        return redirect('superuser:plans_list')
+        if form.plan_action == 'draft':
+            messages.success(request, f'Draft "{plan.name or "Untitled plan"}" saved. It is not available for subscriptions.')
+        elif form.plan_action == 'publish':
+            messages.success(request, f'Plan "{plan.name}" published and available for subscriptions.')
+        else:
+            messages.success(request, f'Plan "{plan.name or "Untitled plan"}" saved.')
+        return redirect('superuser:plan_edit', pk=plan.pk)
 
-    return render(request, 'superuser/subscriptions/plan_create.html', {'form': form})
+    context = _plan_builder_context(form)
+    context['form'] = form
+    return render(request, 'superuser/subscriptions/plan_create.html', context)
 
 
-@staff_permission_required('can_manage_plans')
+@superuser_only
 def plan_edit(request, pk):
     plan = get_object_or_404(Plan, pk=pk)
     form = PlanForm(request.POST or None, instance=plan)
 
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        plan = form.save()
+        if plan.is_active and not plan.is_draft and (
+            plan.is_free or plan.tier == Plan.TIER_FREE or (plan.price is not None and plan.price == 0)
+        ):
+            from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
+            assign_free_plan_to_unsubscribed_libraries(plan)
         ActivityLog.log(
             action='plan_updated',
             model_name='Plan',
@@ -1479,32 +1731,48 @@ def plan_edit(request, pk):
             user=request.user,
             notes=f'Plan "{plan.name}" updated',
         )
-        messages.success(request, f'Plan "{plan.name}" updated.')
-        return redirect('superuser:plans_list')
+        if form.plan_action == 'draft':
+            messages.success(request, f'Draft "{plan.name or "Untitled plan"}" saved.')
+        elif form.plan_action == 'publish':
+            messages.success(request, f'Plan "{plan.name}" published.')
+        else:
+            messages.success(request, f'Plan "{plan.name or "Untitled plan"}" updated.')
+        return redirect('superuser:plan_edit', pk=plan.pk)
 
-    return render(request, 'superuser/subscriptions/plan_edit.html', {'plan': plan, 'form': form})
+    context = _plan_builder_context(form, plan)
+    context['form'] = form
+    return render(request, 'superuser/subscriptions/plan_edit.html', context)
 
 
-@staff_permission_required('can_manage_plans')
+@superuser_only
 def plan_delete(request, pk):
     plan = get_object_or_404(Plan, pk=pk)
 
     if request.method == 'POST':
-        live_count = plan.active_subscription_count
-        if live_count > 0:
+        subscription_count = plan.subscriptions.count()
+        payment_count = plan.subscription_payments.count()
+        if subscription_count or payment_count:
             messages.error(
                 request,
-                f'Cannot delete "{plan.name}" — '
-                f'{live_count} active subscription(s) exist.'
+                f'Cannot delete "{plan.name}" because it is referenced by '
+                f'{subscription_count} subscription(s) and {payment_count} payment record(s). '
+                'Keep the plan to preserve billing history; deactivate it instead.'
             )
             return redirect('superuser:plan_delete', pk=pk)
 
-        # ← removed form.is_valid() guard — PlanDeleteForm.confirm is never
-        #   rendered in the template, so it would always fail validation and
-        #   make deletion unreachable. Safety is already guaranteed by the
-        #   live_count check above.
+        # The delete form confirmation is not rendered; related billing records
+        # are checked directly above.
         name = plan.name
-        plan.delete()
+        try:
+            plan.delete()
+        except ProtectedError:
+            # A subscription or payment may have been created after the checks above.
+            messages.error(
+                request,
+                f'Cannot delete "{name}" because billing records reference it. '
+                'The plan and its history were preserved.'
+            )
+            return redirect('superuser:plan_delete', pk=pk)
         ActivityLog.log(
             action='plan_deleted',
             model_name='Plan',
@@ -1515,7 +1783,192 @@ def plan_delete(request, pk):
         messages.success(request, f'Plan "{name}" deleted.')
         return redirect('superuser:plans_list')
 
-    return render(request, 'superuser/subscriptions/plan_delete.html', {'plan': plan})
+    return render(request, 'superuser/subscriptions/plan_delete.html', {
+        'plan': plan,
+        'subscription_count': plan.subscriptions.count(),
+        'payment_count': plan.subscription_payments.count(),
+    })
+
+
+@superuser_only
+def feature_catalog(request):
+    groups = FeatureGroup.objects.prefetch_related('features__dependencies', 'features__plan_entitlements').order_by('sort_order', 'name')
+    return render(request, 'superuser/subscriptions/feature_catalog.html', {
+        'feature_groups': groups,
+        'feature_count': Feature.objects.count(),
+        'active_feature_count': Feature.objects.filter(is_active=True).count(),
+    })
+
+
+@superuser_only
+def feature_catalog_edit(request, pk):
+    feature = get_object_or_404(Feature, pk=pk)
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        description = request.POST.get('description', '').strip()
+        status = request.POST.get('implementation_status', '')
+        is_active = request.POST.get('is_active') == 'on'
+        status_values = {value for value, label in Feature.STATUS_CHOICES}
+        affects_access = is_active != feature.is_active or status != feature.implementation_status
+        has_live_entitlements = feature.plan_entitlements.filter(
+            is_enabled=True, plan__is_active=True,
+            plan__subscriptions__status__in=(PlanSubscription.STATUS_ACTIVE, PlanSubscription.STATUS_TRIAL),
+            plan__subscriptions__expiry_date__gte=timezone.localdate(),
+        ).exists()
+        if not name or not description or status not in status_values:
+            messages.error(request, 'Enter a name, description, and valid implementation status.')
+        elif affects_access and has_live_entitlements and request.POST.get('confirm_access_impact') != 'on':
+            messages.error(request, 'This change affects active subscriptions. Confirm the access impact before saving.')
+        else:
+            feature.name = name
+            feature.description = description
+            feature.implementation_status = status
+            feature.is_active = is_active
+            feature.save(update_fields=['name', 'description', 'implementation_status', 'is_active', 'updated_at'])
+            messages.success(request, f'Feature "{feature.name}" updated.')
+            return redirect('superuser:feature_catalog')
+    return render(request, 'superuser/subscriptions/feature_catalog_edit.html', {'feature': feature})
+
+
+@superuser_only
+def common_features(request):
+    available = Feature.objects.filter(
+        is_active=True,
+        implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+        feature_type=Feature.TYPE_BOOLEAN,
+    ).exclude(key='staff_limit').order_by('group__sort_order', 'sort_order', 'name')
+    if request.method == 'POST':
+        selected_ids = {int(value) for value in request.POST.getlist('common_features') if value.isdigit()}
+        selected = list(available.filter(pk__in=selected_ids))
+        selected_set = {feature.pk for feature in selected}
+        common_ids = set(CommonFeature.objects.filter(
+            is_enabled=True,
+            feature__is_active=True,
+            feature__implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+        ).values_list('feature_id', flat=True))
+        provided_ids = selected_set | common_ids
+        problems = []
+        for feature in selected:
+            missing = list(feature.dependencies.exclude(pk__in=provided_ids).values_list('name', flat=True))
+            if missing:
+                problems.append(f'{feature.name} requires common features: {", ".join(missing)}.')
+        graph = {feature.pk: set(feature.dependencies.values_list('pk', flat=True)) for feature in available}
+        visiting, visited = set(), set()
+        def has_cycle(node):
+            if node in visiting:
+                return True
+            if node in visited:
+                return False
+            visiting.add(node)
+            if any(has_cycle(child) for child in graph.get(node, set())):
+                return True
+            visiting.remove(node)
+            visited.add(node)
+            return False
+        if any(has_cycle(node) for node in selected_set if node not in visited):
+            problems.append('The selected feature dependencies contain a circular requirement. Correct the catalog before saving.')
+        if problems:
+            for problem in problems:
+                messages.error(request, problem)
+        else:
+            from django.db import transaction
+            with transaction.atomic():
+                CommonFeature.objects.exclude(feature__in=selected).update(is_enabled=False)
+                for feature in available:
+                    CommonFeature.objects.update_or_create(
+                        feature=feature,
+                        defaults={'is_enabled': feature.pk in selected_set},
+                    )
+            messages.success(request, 'Common features updated. They are inherited by all active subscriptions.')
+            return redirect('superuser:common_features')
+    selected_ids = set(CommonFeature.objects.filter(is_enabled=True).values_list('feature_id', flat=True))
+    return render(request, 'superuser/subscriptions/common_features.html', {
+        'feature_groups': FeatureGroup.objects.filter(is_active=True).prefetch_related(
+            Prefetch('features', queryset=available)
+        ),
+        'selected_feature_ids': selected_ids,
+    })
+
+
+@superuser_only
+def plan_duplicate(request, pk):
+    source = get_object_or_404(Plan, pk=pk)
+    from django.utils.text import slugify
+    base = slugify(f'{source.name or "custom-plan"}-copy') or 'custom-plan-copy'
+    slug = base
+    suffix = 2
+    while Plan.objects.filter(slug=slug).exists():
+        slug = f'{base}-{suffix}'
+        suffix += 1
+    duplicate = Plan.objects.create(
+        name=f'{source.name} Copy'[:80] if source.name else '',
+        slug=slug,
+        tier=source.tier,
+        tagline=source.tagline,
+        description=source.description,
+        price=source.price,
+        billing_cycle=source.billing_cycle,
+        duration_days=source.duration_days,
+        is_free=source.is_free,
+        max_members=source.max_members,
+        max_books=source.max_books,
+        max_book_copies=source.max_book_copies,
+        allow_reports=source.allow_reports,
+        allow_export=source.allow_export,
+        allow_sms=source.allow_sms,
+        allow_email_reminders=source.allow_email_reminders,
+        allow_api_access=source.allow_api_access,
+        allow_custom_branding=source.allow_custom_branding,
+        allow_advance_booking=source.allow_advance_booking,
+        allow_student_portal=source.allow_student_portal,
+        allow_teacher_portal=source.allow_teacher_portal,
+        allow_member_portal=source.allow_member_portal,
+        priority_support=source.priority_support,
+        is_popular=False,
+        is_active=False,
+        is_draft=True,
+        feature_catalog_managed=source.feature_catalog_managed,
+        display_order=source.display_order,
+        created_by=request.user,
+    )
+    PlanEntitlement.objects.bulk_create([
+        PlanEntitlement(plan=duplicate, feature=entry.feature, is_enabled=entry.is_enabled, value=entry.value)
+        for entry in source.feature_entitlements.all()
+    ])
+    messages.success(request, f'A draft copy of "{source.name or "Untitled plan"}" was created.')
+    return redirect('superuser:plan_edit', pk=duplicate.pk)
+
+
+@superuser_only
+def plan_comparison(request):
+    plans = list(Plan.objects.filter(is_draft=False).order_by('display_order', 'price', 'name'))
+    features = list(Feature.objects.filter(is_active=True).select_related('group').order_by('group__sort_order', 'sort_order', 'name'))
+    entitlements = PlanEntitlement.objects.filter(plan__in=plans, feature__in=features).select_related('feature')
+    by_pair = {(entry.plan_id, entry.feature_id): entry for entry in entitlements}
+    for feature in features:
+        feature.plan_states = []
+        for plan in plans:
+            entry = by_pair.get((plan.pk, feature.pk))
+            if entry is not None:
+                state = 'included' if entry.is_enabled else 'excluded'
+                value = entry.value.get('limit') if feature.feature_type == Feature.TYPE_LIMIT and isinstance(entry.value, dict) else None
+            elif not plan.feature_catalog_managed:
+                if feature.legacy_plan_field and feature.legacy_plan_field.startswith('max_'):
+                    value = getattr(plan, feature.legacy_plan_field, None)
+                    state = 'included'
+                elif feature.legacy_plan_field:
+                    state = 'included' if bool(getattr(plan, feature.legacy_plan_field, False)) else 'excluded'
+                    value = None
+                else:
+                    state, value = 'included', None
+            else:
+                state, value = 'excluded', None
+            feature.plan_states.append({'state': state, 'value': value})
+    return render(request, 'superuser/subscriptions/plan_comparison.html', {
+        'plans': plans,
+        'feature_groups': FeatureGroup.objects.filter(is_active=True).order_by('sort_order', 'name'),
+        'features': features,
+    })
 
 
 # ─────────────────────────────────────────────
@@ -1725,7 +2178,7 @@ def revenue_report(request):
         })
 
     # Plan breakdown
-    plans = Plan.objects.filter(is_active=True).order_by('price')
+    plans = Plan.objects.filter(is_active=True, is_draft=False).order_by('price')
     total_mrr_val = sum(p.mrr for p in plans)
     total_mrr_div = total_mrr_val or Decimal('1')  # safe divisor — avoids ZeroDivisionError
     plan_revenue = []
@@ -2929,3 +3382,152 @@ def task_delete(request, pk):
     task.delete()
     messages.success(request, 'Task deleted.')
     return redirect('superuser:tasks_list')
+
+
+@superuser_only
+def error_monitoring_list(request):
+    """Centralized Superuser Error Monitoring Dashboard."""
+    from datetime import date as _date
+    from django.core.paginator import Paginator
+    from core.models import SystemErrorLog
+
+    Library = _get_library_model()
+    qs = SystemErrorLog.objects.select_related('library', 'user', 'resolved_by').all()
+
+    code_filter = (request.GET.get('code') or '').strip()
+    date_from = (request.GET.get('date_from') or '').strip()
+    date_to = (request.GET.get('date_to') or '').strip()
+    module_filter = (request.GET.get('module') or '').strip()
+    library_filter = (request.GET.get('library') or '').strip()
+    severity_filter = (request.GET.get('severity') or '').strip()
+    status_filter = (request.GET.get('status') or '').strip()
+    q = (request.GET.get('q') or '').strip()
+
+    if code_filter == '4xx':
+        qs = qs.filter(status_code__gte=400, status_code__lt=500)
+    elif code_filter == '5xx':
+        qs = qs.filter(status_code__gte=500, status_code__lt=600)
+    elif code_filter.isdigit():
+        qs = qs.filter(status_code=int(code_filter))
+
+    if date_from:
+        try:
+            qs = qs.filter(created_at__date__gte=_date.fromisoformat(date_from))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            qs = qs.filter(created_at__date__lte=_date.fromisoformat(date_to))
+        except ValueError:
+            pass
+    if module_filter:
+        qs = qs.filter(module=module_filter)
+    if library_filter.isdigit():
+        qs = qs.filter(library_id=int(library_filter))
+    if severity_filter:
+        qs = qs.filter(severity=severity_filter)
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+    if q:
+        qs = qs.filter(
+            Q(error_id__icontains=q)
+            | Q(error_type__icontains=q)
+            | Q(message__icontains=q)
+            | Q(url__icontains=q)
+            | Q(request_id__icontains=q)
+        )
+
+    today = timezone.localdate()
+    all_errors = SystemErrorLog.objects
+    stats = {
+        'total': all_errors.count(),
+        'errors_4xx': all_errors.filter(status_code__gte=400, status_code__lt=500).count(),
+        'errors_5xx': all_errors.filter(status_code__gte=500).count(),
+        'today': all_errors.filter(created_at__date=today).count(),
+        'unresolved': all_errors.filter(
+            status__in=(SystemErrorLog.STATUS_NEW, SystemErrorLog.STATUS_INVESTIGATING)
+        ).count(),
+        'critical': all_errors.filter(
+            severity=SystemErrorLog.SEVERITY_CRITICAL,
+            status__in=(SystemErrorLog.STATUS_NEW, SystemErrorLog.STATUS_INVESTIGATING),
+        ).count(),
+    }
+
+    paginator = Paginator(qs.order_by('-created_at'), 25)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+
+    modules = list(
+        SystemErrorLog.objects.exclude(module='')
+        .values_list('module', flat=True)
+        .distinct()
+        .order_by('module')
+    )
+    libraries = Library.objects.order_by('library_name').only('id', 'library_name')
+
+    return render(request, 'superuser/errors/list.html', {
+        'stats': stats,
+        'errors': page_obj,
+        'page_obj': page_obj,
+        'modules': modules,
+        'libraries': libraries,
+        'severity_choices': SystemErrorLog.SEVERITY_CHOICES,
+        'status_choices': SystemErrorLog.STATUS_CHOICES,
+        'filters': {
+            'code': code_filter,
+            'date_from': date_from,
+            'date_to': date_to,
+            'module': module_filter,
+            'library': library_filter,
+            'severity': severity_filter,
+            'status': status_filter,
+            'q': q,
+        },
+    })
+
+
+@superuser_only
+def error_monitoring_detail(request, pk):
+    """Inspect a logged error, related history, and update resolution status/notes."""
+    from core.models import SystemErrorLog
+
+    entry = get_object_or_404(
+        SystemErrorLog.objects.select_related('library', 'user', 'resolved_by'),
+        pk=pk,
+    )
+
+    if request.method == 'POST':
+        new_status = (request.POST.get('status') or '').strip()
+        notes = (request.POST.get('resolution_notes') or '').strip()
+        valid_statuses = dict(SystemErrorLog.STATUS_CHOICES)
+        if new_status in valid_statuses:
+            entry.status = new_status
+            entry.resolution_notes = notes
+            if new_status in (SystemErrorLog.STATUS_RESOLVED, SystemErrorLog.STATUS_IGNORED):
+                entry.resolved_by = request.user
+                entry.resolved_at = timezone.now()
+            else:
+                entry.resolved_by = None
+                entry.resolved_at = None
+            entry.save(update_fields=[
+                'status', 'resolution_notes', 'resolved_by', 'resolved_at', 'updated_at'
+            ])
+            ActivityLog.log(
+                action='error_status_updated',
+                model_name='SystemErrorLog',
+                object_id=entry.pk,
+                user=request.user,
+                notes=f'{entry.error_id} marked {new_status}',
+            )
+            messages.success(request, f'{entry.error_id} updated to {entry.get_status_display()}.')
+        return redirect('superuser:error_monitoring_detail', pk=entry.pk)
+
+    related_history = (
+        SystemErrorLog.objects.filter(error_type=entry.error_type, module=entry.module)
+        .exclude(pk=entry.pk)
+        .order_by('-created_at')[:10]
+    )
+    return render(request, 'superuser/errors/detail.html', {
+        'entry': entry,
+        'related_history': related_history,
+        'status_choices': SystemErrorLog.STATUS_CHOICES,
+    })

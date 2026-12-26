@@ -1,26 +1,26 @@
 """subscriptions/admin.py"""
 
 from django.contrib import admin
-from .models import Payment, Plan, Subscription
+from .models import LibraryFeatureSetting, Payment, Plan, Subscription
 
 
 @admin.register(Plan)
 class PlanAdmin(admin.ModelAdmin):
     list_display  = ("name", "tier", "price", "billing_cycle", "is_free", "is_popular", "is_active", "display_order")
-    list_editable = ("is_active", "is_popular", "display_order")
     list_filter   = ("tier", "billing_cycle", "is_free", "is_active")
-    prepopulated_fields = {"slug": ("name",)}
     search_fields = ("name", "tagline")
+    readonly_fields = tuple(field.name for field in Plan._meta.fields)
     fieldsets = (
-        ("Identity",  {"fields": ("name", "slug", "tier", "tagline", "description")}),
-        ("Pricing",   {"fields": ("price", "billing_cycle", "duration_days", "is_free")}),
-        ("Limits",    {"fields": ("max_members", "max_books", "max_book_copies", "max_staff")}),
-        ("Features",  {"fields": (
-            "allow_reports", "allow_export", "allow_sms",
-            "allow_email_reminders", "allow_api_access",
-            "allow_custom_branding", "allow_advance_booking", "priority_support",
+        ("Identity",  {"fields": ("name", "slug", "tier", "tagline", "description")} ),
+        ("Pricing",   {"fields": ("price", "billing_cycle", "duration_days", "is_free")} ),
+        ("Limits",    {"fields": ("max_members", "max_books", "max_book_copies")} ),
+        ("Features (configure in Company Access → Plans)", {"fields": (
+        "allow_reports", "allow_export", "allow_sms", "allow_email_reminders",
+        "allow_api_access", "allow_custom_branding", "allow_advance_booking",
+        "allow_student_portal", "allow_teacher_portal", "allow_member_portal",
+        "priority_support", "feature_catalog_managed", "is_draft",
         )}),
-        ("Display",   {"fields": ("is_popular", "is_active", "display_order")}),
+        ("Display",   {"fields": ("is_popular", "is_active", "display_order")} ),
     )
 
     def save_model(self, request, obj, form, change):
@@ -29,7 +29,8 @@ class PlanAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
     def has_add_permission(self, request):
-        return request.user.is_superuser
+        # Plan creation must go through the validated Company Access builder.
+        return False
 
     def has_change_permission(self, request, obj=None):
         return request.user.is_superuser
@@ -56,3 +57,11 @@ class PaymentAdmin(admin.ModelAdmin):
     list_filter   = ("status", "payment_method", "plan")
     search_fields = ("library__library_name", "gateway_payment_id", "gateway_order_id")
     readonly_fields = ("payment_id", "created_at", "updated_at", "paid_at", "gateway_response")
+
+
+@admin.register(LibraryFeatureSetting)
+class LibraryFeatureSettingAdmin(admin.ModelAdmin):
+    list_display = ("library", "feature", "is_enabled", "effective_enabled", "plan_eligible", "is_locked", "updated_at")
+    list_filter = ("is_enabled", "effective_enabled", "plan_eligible", "is_locked", "feature__group")
+    search_fields = ("library__library_name", "feature__name", "feature__key")
+    readonly_fields = ("library", "feature", "effective_enabled", "plan_eligible", "is_locked", "updated_at")

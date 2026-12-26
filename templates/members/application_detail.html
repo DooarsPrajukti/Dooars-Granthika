@@ -1,0 +1,92 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Application {{ application.application_number }}{% endblock %}
+{% block nav_registrations %}active{% endblock %}
+{% block content %}
+<style>
+  .appdetail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .appdetail-card{background:#fff;border:1px solid #E5E9EF;border-radius:14px;padding:18px;box-shadow:0 1px 3px rgba(15,23,42,.05);min-width:0}
+  .appdetail-card h2{margin:0 0 10px;color:#263445;font-size:18px}.appdetail-card p{margin:8px 0}.appdetail-card small{color:#64748b}
+  .appactions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.appactions form{margin:0}
+  .appactions button,.appactions a{display:inline-flex;align-items:center;gap:6px;padding:9px 12px;border:0;border-radius:9px;background:#009EAE;color:white;font-weight:700;cursor:pointer;text-decoration:none}
+  .appactions .warn{background:#dc2626}.appactions .request{background:#00A6A6}.appactions button:hover,.appactions a:hover{filter:brightness(.93)}
+  .appremarks{width:100%;min-height:100px;box-sizing:border-box;border:1px solid #E5E9EF;border-radius:9px;padding:10px;font:inherit;resize:vertical}
+  .review-panel{display:none;background:#f8fafc;border:1px solid #E5E9EF;border-radius:12px;padding:14px;margin-top:14px}.review-panel.open{display:block}
+  .review-panel label{display:block;font-weight:650;margin:8px 0 5px}.review-panel small{color:#64748b}.review-submit{margin-top:10px;padding:10px 14px;border:0;border-radius:9px;background:#009EAE;color:white;font-weight:700;cursor:pointer}
+  .response-card{margin-top:12px;padding:14px;border:1px solid #BCE2F4;border-left:4px solid #009EAE;border-radius:11px;background:#F4FAFC;overflow-wrap:anywhere}.response-card p{white-space:pre-wrap}.response-file{display:inline-flex;margin-top:5px;padding:8px 11px;border-radius:8px;background:#E4F4FC;color:#008493;font-weight:650;text-decoration:none}
+  .apphistory{border-left:2px solid #BCE2F4;padding-left:15px;margin-left:4px}.apphistory article{margin:0 0 14px}.apphistory p{white-space:pre-wrap}
+  .app-back{display:inline-flex;padding:9px 13px;border:1px solid #E5E9EF;border-radius:9px;background:white;color:#263445;text-decoration:none;font-weight:650}
+  @media(max-width:720px){.appdetail-grid{grid-template-columns:1fr}.appactions button,.appactions a{min-height:40px}}
+</style>
+
+<div class="page-header"><div><h1>Application {{ application.application_number }}</h1><p>{{ application.get_status_display }} · Submitted {{ application.submitted_at|date:"d M Y, g:i A" }}</p></div><a class="app-back" href="{% url 'members:member_applications' %}">Back to applications</a></div>
+
+<div class="appdetail-grid">
+  <section class="appdetail-card"><h2>Applicant</h2><p><strong>Name:</strong> {{ application.full_name }}</p><p><strong>Category:</strong> {{ application.get_category_display }}</p><p><strong>Date of birth:</strong> {{ application.date_of_birth|date:"d M Y" }}</p><p><strong>Phone:</strong> {{ application.phone }}</p><p><strong>Email:</strong> {{ application.email }}</p><p><img src="{% url 'members:member_application_photo' application.pk %}" alt="Applicant profile photo" style="max-width:150px;max-height:180px;object-fit:cover;border-radius:12px"></p></section>
+
+  <section class="appdetail-card"><h2>Institution details</h2>{% if application.category == 'student' or application.category == 'teacher' %}<p><strong>Department:</strong> {{ application.department.name|default:"—" }}</p><p><strong>Class:</strong> {{ application.class_course.name|default:"—" }}</p>{% else %}<p>General Member application. No department or class is attached.</p>{% endif %}<p><strong>Current status:</strong> {{ application.get_status_display }}</p><p><strong>Last updated:</strong> {{ application.updated_at|date:"d M Y, g:i A" }}</p></section>
+
+  <section class="appdetail-card"><h2>Identity verification</h2><p><strong>ID type:</strong> {{ application.get_id_type_display }}</p><p><strong>Consent recorded:</strong> {{ application.identity_consent|yesno:"Yes,No" }}</p><p><a class="response-file" href="{% url 'members:member_application_identity' application.pk %}" target="_blank" rel="noopener">Open secure ID document</a></p><small>Only institution staff can open this tenant-scoped link.</small></section>
+
+  {% if application.category == 'general' and application.status == 'account_activated' and application.member_id %}
+    <section class="appdetail-card"><h2>Registration approved</h2><div class="appactions"><a href="{% url 'members:member_detail' application.member_id %}">Open member profile</a></div></section>
+  {% elif application.status == 'account_activated' or application.status == 'rejected' %}
+    <section class="appdetail-card"><h2>Application complete</h2><p>{{ application.get_status_display }}</p></section>
+  {% else %}
+    <section class="appdetail-card"><h2>Review actions</h2><p>Complete each review step to reveal the next action. Reject remains available until the application is closed.</p>
+      <div class="appactions">
+        {% if application.status == 'submitted' %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="review">Under Review</button></form>
+        {% elif application.status == 'under_review' %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="verify_id">Verify Identity</button></form>
+        {% elif application.status == 'id_verification' or application.status == 'response_received' %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="verify_documents">Verify Information</button></form>
+          <button type="button" class="request" id="openRequestInfo" aria-expanded="false" aria-controls="requestInfoPanel">Request Information</button>
+        {% elif application.status == 'information_required' %}
+          <span style="padding:9px 12px;color:#475569;">Waiting for the applicant to provide the requested information.</span>
+        {% elif application.status == 'document_verification' %}
+          <form method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<button type="submit" name="action" value="approve">Approve and Activate</button></form>
+        {% endif %}
+        <button type="button" class="warn" id="openReject" aria-expanded="false" aria-controls="rejectPanel">Reject</button>
+      </div>
+      <form id="requestInfoPanel" class="review-panel" method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="request_info"><h3>What information should the applicant provide?</h3><label for="information_request">Request details *</label><textarea id="information_request" class="appremarks" name="applicant_remarks" minlength="5" required placeholder="Explain exactly what needs clarification or correction.">{{ application.information_request }}</textarea><small>This request appears on the applicant’s verified tracking page.</small><label for="request_internal_notes">Internal notes (only library staff can see these)</label><textarea id="request_internal_notes" class="appremarks" name="internal_remarks">{{ application.internal_remarks }}</textarea><button type="submit" class="review-submit">Send information request</button></form>
+      <form id="rejectPanel" class="review-panel" method="post" action="{% url 'members:member_application_action' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="reject"><h3>Reject application</h3><label for="rejection_reason">Reason shown to the applicant *</label><textarea id="rejection_reason" class="appremarks" name="applicant_remarks" minlength="5" required placeholder="Explain why this application was rejected.">{{ application.rejection_reason }}</textarea><button type="submit" class="review-submit" style="background:#dc2626">Confirm rejection</button></form>
+    </section>
+  {% endif %}
+
+  <section class="appdetail-card"><h2>Applicant responses and documents</h2>
+    {% for response in responses %}
+      <article class="response-card"><small>{{ response.submitted_at|date:"d M Y, g:i A" }}</small>
+        {% if response.message %}<p>{{ response.message }}</p>{% endif %}
+        {% if response.attachment %}<a class="response-file" href="{% url 'members:member_application_response_attachment' application.pk response.pk %}"><i class="fas fa-download" aria-hidden="true"></i> {{ response.attachment_name }}</a>{% endif %}
+      </article>
+    {% empty %}<p>No applicant responses have been sent yet.</p>{% endfor %}
+  </section>
+</div>
+
+<section class="appdetail-card" style="margin-top:14px"><h2>Status history</h2><div class="apphistory">{% for event in history %}<article><strong>{{ event.get_new_status_display }}</strong> · {{ event.created_at|date:"d M Y, g:i A" }} {% if event.changed_by %}<span>by {{ event.changed_by.get_full_name|default:event.changed_by.username }}</span>{% endif %}{% if event.applicant_remarks %}<p>{{ event.applicant_remarks }}</p>{% endif %}{% if event.internal_remarks %}<small>Internal: {{ event.internal_remarks }}</small>{% endif %}</article>{% empty %}<p>No status changes recorded.</p>{% endfor %}</div></section>
+{% endblock %}
+
+{% block extra_js %}
+{% if application.status != 'account_activated' and application.status != 'rejected' %}
+<script>
+(() => {
+  const controls = [[document.getElementById('openRequestInfo'), document.getElementById('requestInfoPanel')], [document.getElementById('openReject'), document.getElementById('rejectPanel')]];
+  controls.forEach(([button, panel]) => {
+    if (!button || !panel) return;
+    button.addEventListener('click', () => {
+      const opening = !panel.classList.contains('open');
+      controls.forEach(([otherButton, otherPanel]) => {
+        otherPanel?.classList.remove('open');
+        otherButton?.setAttribute('aria-expanded', 'false');
+      });
+      if (opening) {
+        panel.classList.add('open');
+        button.setAttribute('aria-expanded', 'true');
+        panel.querySelector('textarea')?.focus();
+      }
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

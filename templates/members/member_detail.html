@@ -6,12 +6,13 @@
 {% block nav_members %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/members/member_detail.css' %}" />
+<link rel="stylesheet" href="{% static 'css/members/members.css' %}?v=20261226d" />
+<link rel="stylesheet" href="{% static 'css/members/member_detail.css' %}?v=20261226d" />
 <style>
 .role-badge{display:inline-block;padding:3px 12px;border-radius:12px;font-size:.8rem;font-weight:600;color:#fff}
-.role-badge.role-student{background:#3b82f6}
-.role-badge.role-teacher{background:#8b5cf6}
-.role-badge.role-general{background:#6b7280}
+.role-badge.role-student{background:#2563EB}
+.role-badge.role-teacher{background:#6D28D9}
+.role-badge.role-general{background:#009EAE}
 </style>
 {% endblock %}
 
@@ -60,6 +61,9 @@
           <a href="{% url 'members:member_edit' member.id %}" class="btn btn-outline-white">
             <i class="fas fa-edit"></i> Edit Profile
           </a>
+          <a href="{% url 'members:member_id_card_preview' member.id %}" class="btn btn-outline-white">
+            <i class="fas fa-book-open"></i> Card Studio
+          </a>
           <a href="{% url 'members:member_id_card' member.id %}" class="btn btn-outline-white">
             <i class="fas fa-id-card"></i> ID Card PDF
           </a>
@@ -67,7 +71,7 @@
             <i class="fas fa-qrcode"></i> Verify QR Card
           </a>
           {% if member.email %}
-          <form method="post" action="{% url 'members:member_email_id_card' member.id %}" style="display:inline;">
+          <form method="post" action="{% url 'members:member_email_id_card' member.id %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-outline-white">
               <i class="fas fa-paper-plane"></i> Email Digital Card
@@ -75,17 +79,22 @@
           </form>
           {% endif %}
           {% if portal_eligible and member.status == 'active' %}
-          <form method="post" action="{% url 'members:member_send_portal_credentials' member.id %}" style="display:inline;">
+          <form method="post" action="{% url 'members:member_send_portal_credentials' member.id %}">
             {% csrf_token %}
             <button type="submit" class="btn btn-outline-white">
               <i class="fas fa-key"></i> {% if member.user %}Reset Portal Login{% else %}Send Portal Login{% endif %}
             </button>
           </form>
           {% endif %}
-          <button class="btn btn-outline-white delete-member-btn"
+          <button type="button" class="btn btn-outline-white delete-member-btn"
                   data-member-name="{{ member.full_name }}"
+                  data-member-role="{{ member.role }}"
                   data-delete-url="{% url 'members:member_delete' member.id %}">
-            <i class="fas fa-trash"></i> Delete Member
+            {% if member.role == 'general' %}
+              <i class="fas fa-door-closed"></i> Close Membership
+            {% else %}
+              <i class="fas fa-trash"></i> Delete Member
+            {% endif %}
           </button>
           <a href="{% url 'members:members_list' %}" class="btn btn-outline-white">
             <i class="fas fa-arrow-left"></i> Back to List
@@ -144,13 +153,16 @@
         <span class="detail-label">Alternate Phone</span>
         <span class="detail-value">{{ member.alternate_phone|default:"Not provided" }}</span>
       </div>
+      {% if member.role == 'student' %}
       <div class="detail-row">
-        <span class="detail-label">Guardian Phone</span>
+        <span class="detail-label">Guardian / Parent Phone</span>
         <span class="detail-value">{{ member.guardian_phone|default:"Not provided" }}</span>
       </div>
+      {% endif %}
     </div>
 
-    <!-- Academic Information -->
+    {% if member.role == 'student' %}
+    <!-- Student Profile: Academic Information -->
     <div class="detail-card">
       <div class="detail-card-header">
         <div class="detail-card-icon academic">
@@ -167,8 +179,12 @@
         <span class="detail-value">{{ member.course.name|default:"N/A" }}</span>
       </div>
       <div class="detail-row">
-        <span class="detail-label">Year</span>
+        <span class="detail-label">Academic Year</span>
         <span class="detail-value">{{ member.year.name|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Semester</span>
+        <span class="detail-value">{{ member.semester.name|default:"N/A" }}</span>
       </div>
       <div class="detail-row">
         <span class="detail-label">Roll Number</span>
@@ -178,7 +194,136 @@
         <span class="detail-label">Admission Year</span>
         <span class="detail-value">{{ member.admission_year|default:"N/A" }}</span>
       </div>
+      {% if member.specialization %}
+      <div class="detail-row">
+        <span class="detail-label">Specialization / Elective</span>
+        <span class="detail-value">{{ member.specialization }}</span>
+      </div>
+      {% endif %}
+      {% if member.academic_notes %}
+      <div class="detail-row">
+        <span class="detail-label">Academic Notes</span>
+        <span class="detail-value">{{ member.academic_notes }}</span>
+      </div>
+      {% endif %}
     </div>
+
+    {% elif member.role == 'teacher' %}
+    <!-- Teacher Profile: Faculty & Employment Information -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon faculty">
+          <i class="fas fa-chalkboard-teacher"></i>
+        </div>
+        <h3>Faculty &amp; Employment Profile</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Department / Faculty</span>
+        <span class="detail-value">{{ member.department.name|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Designation / Post</span>
+        <span class="detail-value">{{ member.specialization|default:"Not specified" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Employee / Staff ID</span>
+        <span class="detail-value">{{ member.roll_number|default:"Not provided" }}</span>
+      </div>
+      {% if member.academic_notes %}
+      <div class="detail-row">
+        <span class="detail-label">Additional Notes</span>
+        <span class="detail-value">{{ member.academic_notes }}</span>
+      </div>
+      {% endif %}
+    </div>
+
+    {% else %}
+    <!-- General Member Profile: Community & Identity Details -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon community">
+          <i class="fas fa-id-card-alt"></i>
+        </div>
+        <h3>Community &amp; Membership Profile</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Occupation</span>
+        <span class="detail-value">{{ member.specialization|default:"Not provided" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Area Type</span>
+        <span class="detail-value">{{ general_area_type|default:"Not specified" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Government ID Type</span>
+        <span class="detail-value">{{ govt_id_type_display|default:"Not specified" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Government ID Number</span>
+        <span class="detail-value">
+          {% if member.roll_number %}
+            <strong>{{ member.roll_number }}</strong>
+          {% else %}
+            <span style="color:#64748B;">Not provided</span>
+            <a href="{% url 'members:member_edit' member.pk %}#rollNumber"
+               style="margin-left:8px;font-size:12px;font-weight:600;color:#009EAE;text-decoration:none;">
+              Add ID Number →
+            </a>
+          {% endif %}
+        </span>
+      </div>
+      <div class="detail-row detail-row--stacked">
+        <span class="detail-label">Government ID Card</span>
+        <div class="detail-value">
+          {% if govt_id_doc_available %}
+            <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;">
+              {% if govt_id_is_image %}
+              <a href="{% url 'members:member_govt_id_document' member.pk %}" target="_blank" rel="noopener"
+                 style="display:inline-block;border:1px solid #E5E9EF;border-radius:10px;overflow:hidden;background:#F8FAFC;max-width:280px;">
+                <img src="{% url 'members:member_govt_id_document' member.pk %}"
+                     alt="Government ID Card — {{ member.full_name }}"
+                     style="display:block;width:100%;max-height:175px;object-fit:contain;" />
+              </a>
+              {% else %}
+              <div style="display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:9px 12px;border:1px solid #E5E9EF;border-radius:9px;background:#F8FAFC;font-size:13px;word-break:break-word;">
+                <i class="fas fa-file-pdf" style="color:#DC2626;flex-shrink:0;"></i>
+                <strong>{{ govt_id_doc_name|default:"Government ID Document.pdf" }}</strong>
+              </div>
+              {% endif %}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="{% url 'members:member_govt_id_document' member.pk %}" target="_blank" rel="noopener"
+                   class="btn btn-primary btn-sm" style="padding:6px 12px;font-size:12px;text-decoration:none;">
+                  <i class="fas fa-eye"></i> View ID Card
+                </a>
+                <a href="{% url 'members:member_govt_id_document' member.pk %}?download=1"
+                   class="btn btn-secondary btn-sm" style="padding:6px 12px;font-size:12px;text-decoration:none;">
+                  <i class="fas fa-download"></i> Download
+                </a>
+              </div>
+            </div>
+          {% else %}
+            <span style="color:#64748B;">Not uploaded</span>
+            <a href="{% url 'members:member_edit' member.pk %}#govtIdUpload"
+               style="margin-left:8px;font-size:12px;font-weight:600;color:#009EAE;text-decoration:none;">
+              Upload ID Card →
+            </a>
+          {% endif %}
+        </div>
+      </div>
+      {% if member.department %}
+      <div class="detail-row">
+        <span class="detail-label">Organisation / Institution</span>
+        <span class="detail-value">{{ member.department.name }}</span>
+      </div>
+      {% endif %}
+      {% if general_notes %}
+      <div class="detail-row">
+        <span class="detail-label">Notes</span>
+        <span class="detail-value">{{ general_notes }}</span>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
 
     <!-- Library Information -->
     <div class="detail-card">
@@ -297,7 +442,7 @@
           {% else %}
             <span>Permanent (No expiry set)</span>
           {% endif %}
-          {% if library and not library.is_academic_institution %}
+          {% if library and not library.is_academic_institution and member.role != 'general' %}
           <form method="post" action="{% url 'members:member_renew_validity' member.pk %}" style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;">
             {% csrf_token %}
             <button type="submit" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:12px;">
@@ -343,11 +488,11 @@
             {% if transaction.book %}
               <strong>{{ transaction.book.title|default:"—" }}</strong>
               <br>
-              <small style="color: #9ca3af;">{{ transaction.book.author|default:"" }}</small>
+              <small style="color: #64748B;">{{ transaction.book.author|default:"" }}</small>
             {% else %}
               <strong>{{ transaction.book_title|default:"—" }}</strong>
               <br>
-              <small style="color: #9ca3af;">{{ transaction.book_author|default:"" }}</small>
+              <small style="color: #64748B;">{{ transaction.book_author|default:"" }}</small>
             {% endif %}
           </td>
           <td>{{ transaction.issue_date|date:"M d, Y" }}</td>

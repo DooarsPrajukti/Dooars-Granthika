@@ -147,6 +147,8 @@
       </div>
 
       <!-- Return Form -->
+      {% include "components/scanner_modal.html" with scanner_heading="Verify Book Copy / Switch Return by Scan" scanner_mode="return_verify" scanner_show_button=True scanner_button_id="scanReturnCopyBtn" scanner_button_label="Scan Copy Barcode / QR" %}
+
       <div class="return-form-card">
         <h3 class="return-form-card__title">Return Details</h3>
         <form method="POST" action="" id="returnForm" novalidate>
@@ -359,5 +361,63 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/core/qr_scanner.js' %}?v=20261223b"></script>
 <script src="{% static 'js/transactions/return_book.js' %}"></script>
+<script>
+(function () {
+  var expectedCopy = "{{ transaction.book_copy.copy_id|default:''|escapejs }}";
+  var expectedTxn = "{{ transaction.transaction_id|default:''|escapejs }}";
+  var lookupUrl = "{% url 'transactions:scan_lookup_api' %}";
+  var input = document.getElementById('returnVerifyScanInput');
+  var btn = document.getElementById('returnVerifyScanBtn');
+  var camBtn = document.getElementById('scanReturnCopyBtn');
+  var fb = document.getElementById('returnVerifyFeedback');
+
+  function showStatus(msg, ok) {
+    if (!fb) return;
+    fb.style.display = 'block';
+    fb.textContent = msg;
+    fb.style.color = ok ? '#16A34A' : '#DC2626';
+    fb.style.borderColor = ok ? '#BBF7D0' : '#FECACA';
+    fb.style.background = ok ? '#F0FDF4' : '#FEF2F2';
+  }
+
+  async function verifyCode(raw) {
+    var code = (raw || '').trim();
+    if (!code) {
+      showStatus('Please scan or enter a valid Copy ID or Transaction ID.', false);
+      return;
+    }
+    if ((expectedCopy && code.toUpperCase() === expectedCopy.toUpperCase()) ||
+        (expectedTxn && code.toUpperCase() === expectedTxn.toUpperCase())) {
+      showStatus('Verified: scanned code matches this return (' + code + ').', true);
+      return;
+    }
+    try {
+      var r = await fetch(lookupUrl + '?code=' + encodeURIComponent(code));
+      var data = await r.json();
+      if (data && data.found && data.active_loan && data.return_url) {
+        showStatus('Found another active loan for ' + code + ' — redirecting...', true);
+        window.location.href = data.return_url;
+        return;
+      }
+      showStatus('Scanned code (' + code + ') does not match Copy ' + (expectedCopy || expectedTxn) + '.', false);
+    } catch (_e) {
+      showStatus('Unable to verify code right now. Please check Copy ID manually.', false);
+    }
+  }
+
+  window.DGScanner?.bindUsbInput(input, verifyCode);
+  btn?.addEventListener('click', function () { verifyCode(input?.value); });
+  camBtn?.addEventListener('click', function () {
+    window.openBarcodeCameraScanner?.({
+      title: 'Scan Book Copy for Return Verification',
+      onDetected: function (code) {
+        if (input) input.value = code;
+        verifyCode(code);
+      }
+    });
+  });
+})();
+</script>
 {% endblock %}

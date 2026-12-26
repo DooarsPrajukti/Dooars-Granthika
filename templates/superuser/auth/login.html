@@ -14,17 +14,14 @@
       align-items: center;
       justify-content: center;
       padding: 24px;
-      background:
-        radial-gradient(circle at top right, rgba(13, 148, 136, 0.14), transparent 42%),
-        radial-gradient(circle at bottom left, rgba(15, 31, 36, 0.08), transparent 40%),
-        #f4f7f8;
+      background: #FFFFFF;
     }
     .auth-card {
       width: 100%;
       max-width: 440px;
       background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-top: 4px solid #0d9488;
+      border: 1px solid #E5E7EB;
+      border-top: 4px solid #06B6D4;
       border-radius: 18px;
       padding: 36px 32px;
       box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
@@ -169,10 +166,7 @@
         </div>
         {% endif %}
 
-        <div class="auth-links-row">
-          <span>Company staff member?</span>
-          <a href="{% url 'superuser:staff_login' %}" style="font-weight:600;">Company Staff Login →</a>
-        </div>
+
         <div class="auth-links-row">
           <a href="{% url 'home' %}" style="color:var(--text-muted); font-size:12px;">← Back to Home</a>
         </div>

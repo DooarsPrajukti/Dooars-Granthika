@@ -136,7 +136,7 @@
               {% endif %}
             </td>
             <td style="text-align:right;">
-              <span class="al-amount {% if entry.running_balance >= 0 %}al-amount--success{% else %}" style="color:var(--danger-text);">{% endif %}">
+              <span class="al-amount {% if entry.running_balance >= 0 %}al-amount--success{% endif %}" {% if entry.running_balance < 0 %}style="color:var(--danger-text);"{% endif %}>
                 {{ entry.running_balance|floatformat:2 }}
               </span>
             </td>

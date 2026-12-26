@@ -34,6 +34,7 @@ def make_code128_png_bytes(
     module_height: float = 8.0,
     module_width: float = 0.25,
     quiet_zone: float = 1.0,
+    write_text: bool = False,
 ) -> bytes:
     """Return PNG bytes of a Code128 barcode (without embedded text) for *value*."""
     import barcode
@@ -44,7 +45,7 @@ def make_code128_png_bytes(
     code.write(
         buf,
         options={
-            "write_text": False,
+            "write_text": write_text,
             "module_height": module_height,
             "module_width": module_width,
             "quiet_zone": quiet_zone,

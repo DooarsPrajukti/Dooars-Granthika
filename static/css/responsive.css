@@ -1,0 +1,814 @@
+/* Shared responsive rules loaded after page-level styles. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  background-color: var(--main-bg, #FFFFFF);
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+.main-content,
+.content-area,
+.portal-main,
+.portal-content,
+.main-area,
+.page-content {
+  min-width: 0;
+}
+
+/* Preserve rounded corners on table cards without breaking position: sticky bottom scrollbars */
+.dg-table-card,
+.members-table-container,
+.table-card,
+.fin-panel,
+.al-table-card,
+.rpt-card,
+.prebookings-panel,
+.books-card,
+.books-table-card {
+  overflow: clip !important;
+}
+
+/* Keep every table viewport-bound. The sticky horizontal bar is synced by table_overflow.js. */
+.table-responsive,
+.table-wrap,
+.rpt-table-wrap,
+.members-table-wrapper,
+.fin-table-wrap,
+.al-table-responsive,
+.mini-table-wrap,
+.preview-table-wrap,
+.overdue-table-wrapper,
+.data-table-wrap,
+.books-table-wrap,
+.pb-table-wrap,
+.table-wrapper,
+.dg-table-viewport,
+.scroll,
+div[style*="overflow-x:auto"],
+div[style*="overflow-x: auto"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #64748B #E2E8F0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-responsive::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.rpt-table-wrap::-webkit-scrollbar,
+.members-table-wrapper::-webkit-scrollbar,
+.fin-table-wrap::-webkit-scrollbar,
+.al-table-responsive::-webkit-scrollbar,
+.mini-table-wrap::-webkit-scrollbar,
+.preview-table-wrap::-webkit-scrollbar,
+.overdue-table-wrapper::-webkit-scrollbar,
+.data-table-wrap::-webkit-scrollbar,
+.books-table-wrap::-webkit-scrollbar,
+.pb-table-wrap::-webkit-scrollbar,
+.table-wrapper::-webkit-scrollbar,
+.scroll::-webkit-scrollbar,
+div[style*="overflow-x:auto"]::-webkit-scrollbar,
+div[style*="overflow-x: auto"]::-webkit-scrollbar {
+  height: 9px;
+}
+
+.table-responsive::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.rpt-table-wrap::-webkit-scrollbar-track,
+.members-table-wrapper::-webkit-scrollbar-track,
+.fin-table-wrap::-webkit-scrollbar-track,
+.al-table-responsive::-webkit-scrollbar-track,
+.mini-table-wrap::-webkit-scrollbar-track,
+.preview-table-wrap::-webkit-scrollbar-track,
+.overdue-table-wrapper::-webkit-scrollbar-track,
+.data-table-wrap::-webkit-scrollbar-track,
+.books-table-wrap::-webkit-scrollbar-track,
+.pb-table-wrap::-webkit-scrollbar-track,
+.table-wrapper::-webkit-scrollbar-track,
+.scroll::-webkit-scrollbar-track,
+div[style*="overflow-x:auto"]::-webkit-scrollbar-track,
+div[style*="overflow-x: auto"]::-webkit-scrollbar-track {
+  background: #E2E8F0;
+  border-radius: 999px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.rpt-table-wrap::-webkit-scrollbar-thumb,
+.members-table-wrapper::-webkit-scrollbar-thumb,
+.fin-table-wrap::-webkit-scrollbar-thumb,
+.al-table-responsive::-webkit-scrollbar-thumb,
+.mini-table-wrap::-webkit-scrollbar-thumb,
+.preview-table-wrap::-webkit-scrollbar-thumb,
+.overdue-table-wrapper::-webkit-scrollbar-thumb,
+.data-table-wrap::-webkit-scrollbar-thumb,
+.books-table-wrap::-webkit-scrollbar-thumb,
+.pb-table-wrap::-webkit-scrollbar-thumb,
+.table-wrapper::-webkit-scrollbar-thumb,
+.scroll::-webkit-scrollbar-thumb,
+div[style*="overflow-x:auto"]::-webkit-scrollbar-thumb,
+div[style*="overflow-x: auto"]::-webkit-scrollbar-thumb {
+  background: #64748B;
+  border: 2px solid #E2E8F0;
+  border-radius: 999px;
+}
+
+.table-responsive.dg-has-sticky-xbar,
+.table-wrap.dg-has-sticky-xbar,
+.rpt-table-wrap.dg-has-sticky-xbar,
+.members-table-wrapper.dg-has-sticky-xbar,
+.fin-table-wrap.dg-has-sticky-xbar,
+.al-table-responsive.dg-has-sticky-xbar,
+.mini-table-wrap.dg-has-sticky-xbar,
+.preview-table-wrap.dg-has-sticky-xbar,
+.overdue-table-wrapper.dg-has-sticky-xbar,
+.data-table-wrap.dg-has-sticky-xbar,
+.books-table-wrap.dg-has-sticky-xbar,
+.pb-table-wrap.dg-has-sticky-xbar,
+.table-wrapper.dg-has-sticky-xbar,
+.dg-table-viewport.dg-has-sticky-xbar,
+.scroll.dg-has-sticky-xbar,
+div[style*="overflow-x:auto"].dg-has-sticky-xbar,
+div[style*="overflow-x: auto"].dg-has-sticky-xbar {
+  scrollbar-width: none;
+}
+
+.dg-has-sticky-xbar::-webkit-scrollbar {
+  display: none;
+  height: 0;
+}
+
+.dg-has-sticky-xbar.table-scrollable::after {
+  display: none;
+}
+
+.table-scrollable {
+  scroll-snap-type: none;
+  outline-offset: 3px;
+}
+
+.table-scrollable:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, .3);
+}
+
+.table-scrollable::after {
+  content: "Scroll horizontally to view more columns";
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-top: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  text-align: right;
+}
+
+/* Viewport-pinned sticky horizontal scrollbar (always reachable on short/tall tables) */
+.dg-sticky-xbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  background: rgba(248, 250, 252, 0.96);
+  backdrop-filter: blur(6px);
+  border-top: 1px solid #CBD5E1;
+  box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.dg-sticky-xbar[hidden] {
+  display: none !important;
+}
+
+.dg-sticky-xbar__track {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: #0891B2 #E2E8F0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dg-sticky-xbar__track::-webkit-scrollbar {
+  height: 11px;
+}
+
+.dg-sticky-xbar__track::-webkit-scrollbar-track {
+  background: #E2E8F0;
+  border-radius: 999px;
+}
+
+.dg-sticky-xbar__track::-webkit-scrollbar-thumb {
+  background: #0891B2;
+  border-radius: 999px;
+  border: 2px solid #E2E8F0;
+}
+
+.dg-sticky-xbar__track::-webkit-scrollbar-thumb:hover {
+  background: #0E7490;
+}
+
+.dg-sticky-xbar__spacer {
+  height: 1px;
+}
+
+.dg-sticky-xbar__hint {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+button,
+input,
+select,
+textarea {
+  max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .issue-grid,
+  .return-grid,
+  .detail-grid,
+  .rpt-two-col,
+  .rpt-members-layout,
+  .rpt-books-layout,
+  .book-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .issue-grid__sidebar,
+  .return-grid__sidebar,
+  .detail-grid__sidebar {
+    position: static;
+  }
+
+  .content-area {
+    padding-left: clamp(18px, 3vw, 28px);
+    padding-right: clamp(18px, 3vw, 28px);
+  }
+}
+
+@media (max-width: 768px) {
+  .content-area,
+  .portal-content,
+  .page-content {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .page-header,
+  .page-header__left,
+  .page-header__actions,
+  .books-page-header,
+  .table-header,
+  .filters-bar,
+  .filters-section,
+  .table-controls,
+  .form-actions,
+  .header-actions,
+  .topbar,
+  .topbar-left,
+  .topbar-right {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .page-header,
+  .books-page-header,
+  .table-header {
+    align-items: stretch;
+  }
+
+  .page-header__actions,
+  .page-actions,
+  .header-actions,
+  .form-actions {
+    width: 100%;
+  }
+
+  .page-header__actions > *,
+  .page-actions > *,
+  .header-actions > * {
+    max-width: 100%;
+  }
+
+  .form-row,
+  .form-row-2,
+  .form-row-3,
+  .form-grid,
+  .settings-layout,
+  .book-info-grid,
+  .book-detail-grid,
+  .detail-grid,
+  .issue-grid,
+  .return-grid,
+  .stats-grid,
+  .stat-cards-grid,
+  .filters-grid,
+  .rpt-stats,
+  .rpt-scorecard {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .form-group,
+  .filter-group,
+  .card,
+  .form-card,
+  .settings-panel,
+  .settings-content {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .table-responsive,
+  .table-wrap,
+  .rpt-table-wrap,
+  .members-table-wrapper,
+  .members-table-container,
+  .fin-table-wrap,
+  .al-table-responsive,
+  .mini-table-wrap,
+  .preview-table-wrap,
+  .overdue-table-wrapper,
+  .data-table-wrap {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto !important;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .table-responsive > table,
+  .table-wrap > table,
+  .rpt-table-wrap > table,
+  .members-table-wrapper > table,
+  .members-table-container > table,
+  .fin-table-wrap > table,
+  .al-table-responsive > table,
+  .mini-table-wrap > table,
+  .preview-table-wrap > table,
+  .overdue-table-wrapper > table,
+  .data-table-wrap > table {
+    min-width: 620px;
+  }
+
+  .btn,
+  button,
+  input[type="submit"],
+  input[type="button"] {
+    min-height: 40px;
+  }
+
+  .page-title,
+  .page-header h1,
+  .books-page-header h1,
+  .page-content h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .messages-container {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* Wide library tables fill the available dashboard width instead of forcing
+   a horizontal scroll. Long values wrap while action cells stay compact. */
+@media (min-width: 1200px) {
+  .books-table,
+  .members-list-page .members-table,
+  .data-table,
+  .overdue-table {
+    width: 100%;
+    min-width: 100%;
+    table-layout: auto;
+  }
+
+  .books-table thead th,
+  .books-table tbody td,
+  .members-list-page .members-table th,
+  .members-list-page .members-table td,
+  .data-table th,
+  .data-table td,
+  .overdue-table th,
+  .overdue-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .members-list-page .member-details,
+  .members-list-page .member-name,
+  .members-list-page .member-id {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .books-table .col-sticky-status,
+  .books-table .col-sticky-actions,
+  .members-list-page .members-table th:nth-child(9),
+  .members-list-page .members-table td:nth-child(9),
+  .members-list-page .members-table th:nth-child(10),
+  .members-list-page .members-table td:nth-child(10),
+  .data-table .td-fine,
+  .data-table .td-actions,
+  .data-table .th-actions {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
+
+@media (max-width: 640px) {
+  .main-content {
+    padding-top: 0;
+    padding-bottom: 20px;
+  }
+
+  .page-wrapper {
+    padding: 14px !important;
+  }
+
+  .page-header {
+    gap: 12px;
+  }
+
+  .page-header__actions,
+  .page-actions,
+  .form-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-header__actions > *,
+  .page-actions > *,
+  .form-actions > * {
+    width: 100%;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .card,
+  .form-card,
+  .settings-panel {
+    padding: 14px;
+  }
+
+  .portal-content {
+    padding-top: 16px;
+    padding-bottom: 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .main-content,
+  .portal-content,
+  .page-content {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .page-wrapper {
+    padding: 12px !important;
+  }
+
+  .page-title,
+  .page-header h1 {
+    font-size: 1.35rem;
+    line-height: 1.25;
+  }
+}
+
+/* The member portal uses a compact horizontally scrollable navigation on phones. */
+@media (max-width: 900px) {
+  .portal-shell {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .portal-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch;
+    gap: 8px !important;
+    padding: 8px 12px !important;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, .12);
+  }
+
+  .portal-sidebar > div:first-child {
+    min-width: 0;
+  }
+
+  .portal-brand {
+    padding: 4px 4px 8px !important;
+    margin-bottom: 6px !important;
+  }
+
+  .portal-brand img {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+  }
+
+  .portal-nav {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 2px 0 6px;
+    scrollbar-width: thin;
+  }
+
+  .portal-nav > a,
+  .portal-nav > form {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .portal-nav > a,
+  .portal-nav > form > button {
+    min-height: 40px;
+    padding: 9px 11px !important;
+    font-size: 12px !important;
+  }
+
+  .portal-user-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding-top: 6px !important;
+    font-size: 11px !important;
+  }
+
+  .portal-user-box > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .portal-topbar {
+    padding: 12px 16px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .portal-topbar > div:first-child {
+    min-width: 0;
+    align-items: flex-start !important;
+  }
+
+  .portal-topbar > div:first-child img {
+    width: 38px !important;
+    height: 38px !important;
+    flex: 0 0 38px;
+  }
+
+  .portal-topbar h1 {
+    font-size: 16px !important;
+    overflow-wrap: anywhere;
+  }
+
+  .portal-topbar small {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Superuser pages keep the existing slide-in sidebar and use the viewport width. */
+@media (max-width: 768px) {
+  .app-shell {
+    min-width: 0;
+  }
+
+  .main-area {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: var(--topbar-h, 56px);
+    padding: 10px 14px;
+  }
+
+  .page-content {
+    padding: 14px;
+  }
+}
+
+/* Shared table behavior: scroll the data columns and keep Status/Actions in view. */
+.table-responsive.dg-table-scroll,
+.table-wrap.dg-table-scroll,
+.rpt-table-wrap.dg-table-scroll,
+.members-table-wrapper.dg-table-scroll,
+.fin-table-wrap.dg-table-scroll,
+.al-table-responsive.dg-table-scroll,
+.overdue-table-wrapper.dg-table-scroll,
+.data-table-wrap.dg-table-scroll,
+.books-table-wrap.dg-table-scroll,
+.pb-table-wrap.dg-table-scroll,
+.table-wrapper.dg-table-scroll,
+.dg-table-viewport.dg-table-scroll,
+.scroll.dg-table-scroll,
+div[style*="overflow-x:auto"].dg-table-scroll,
+div[style*="overflow-x: auto"].dg-table-scroll {
+  position: relative;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+table.dg-fixed-columns {
+  border-collapse: separate !important;
+  border-spacing: 0;
+}
+
+table.dg-fixed-columns th.dg-sticky-check,
+table.dg-fixed-columns td.dg-sticky-check {
+  position: sticky !important;
+  left: 0;
+  z-index: 4;
+  width: 44px;
+  min-width: 44px;
+  background: #fff !important;
+  color: #1E293B;
+  text-align: center;
+  cursor: pointer;
+}
+
+table.dg-fixed-columns thead th.dg-sticky-check {
+  z-index: 6;
+  background: #E4F4FC !important;
+  color: #1E293B !important;
+}
+
+.table-scrollable table.dg-fixed-columns th.dg-sticky-check,
+.table-scrollable table.dg-fixed-columns td.dg-sticky-check,
+.dg-table-scroll table.dg-fixed-columns th.dg-sticky-check,
+.dg-table-scroll table.dg-fixed-columns td.dg-sticky-check {
+  box-shadow: 3px 0 8px rgba(15, 23, 42, .06);
+}
+
+table.dg-fixed-columns th.dg-sticky-status,
+table.dg-fixed-columns td.dg-sticky-status {
+  position: sticky !important;
+  right: var(--dg-actions-width, 0px);
+  z-index: 4;
+  background: #fff !important;
+  color: #1E293B;
+  box-shadow: none;
+}
+
+.table-scrollable table.dg-fixed-columns th.dg-sticky-status,
+.table-scrollable table.dg-fixed-columns td.dg-sticky-status,
+.dg-table-scroll table.dg-fixed-columns th.dg-sticky-status,
+.dg-table-scroll table.dg-fixed-columns td.dg-sticky-status {
+  box-shadow: -3px 0 8px rgba(15, 23, 42, .06);
+}
+
+table.dg-fixed-columns thead th.dg-sticky-status {
+  z-index: 6;
+  background: #E4F4FC !important;
+  color: #1E293B !important;
+}
+
+table.dg-fixed-columns th.dg-sticky-actions,
+table.dg-fixed-columns td.dg-sticky-actions {
+  position: sticky !important;
+  right: 0;
+  z-index: 5;
+  background: #fff !important;
+  color: #1E293B;
+  box-shadow: none;
+}
+
+.table-scrollable table.dg-fixed-columns th.dg-sticky-actions,
+.table-scrollable table.dg-fixed-columns td.dg-sticky-actions,
+.dg-table-scroll table.dg-fixed-columns th.dg-sticky-actions,
+.dg-table-scroll table.dg-fixed-columns td.dg-sticky-actions {
+  box-shadow: -4px 0 10px rgba(15, 23, 42, .09);
+}
+
+table.dg-fixed-columns thead th.dg-sticky-actions {
+  z-index: 7;
+  background: #E4F4FC !important;
+  color: #1E293B !important;
+}
+
+table.dg-fixed-columns tbody tr:hover td.dg-sticky-check,
+table.dg-fixed-columns tbody tr:hover td.dg-sticky-status,
+table.dg-fixed-columns tbody tr:hover td.dg-sticky-actions {
+  background: #F0F9FF !important;
+}
+
+table tbody tr[data-selectable="true"] {
+  user-select: none;
+}
+
+table tbody tr.dg-row-selected td,
+table.dg-fixed-columns tbody tr.dg-row-selected td.dg-sticky-check,
+table.dg-fixed-columns tbody tr.dg-row-selected td.dg-sticky-status,
+table.dg-fixed-columns tbody tr.dg-row-selected td.dg-sticky-actions {
+  background: #E0F2FE !important;
+}
+
+table tbody td.td-check input[type="checkbox"],
+table thead th.th-check input[type="checkbox"],
+table.dg-fixed-columns td.dg-sticky-check input[type="checkbox"],
+table.dg-fixed-columns th.dg-sticky-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #0891B2;
+  cursor: pointer;
+}
+
+/* Fine remains part of the scrollable transaction data; only Status/Actions pin. */
+.data-table.dg-fixed-columns td.td-fine,
+.data-table.dg-fixed-columns th:nth-child(8) {
+  position: static !important;
+  right: auto !important;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  box-shadow: none;
+}
+
+/* Comfortable scaling from large desktop screens down to small mobile phones */
+@media (min-width: 1440px) {
+  .dg-reg-page,
+  .dg-page-shell,
+  .member-detail-container,
+  .books-page,
+  .transactions-page,
+  .reports-page {
+    max-width: min(1680px, 100%);
+  }
+}
+
+@media (max-width: 768px) {
+  .dg-sticky-xbar {
+    padding: 8px 12px;
+  }
+
+  .dg-sticky-xbar__hint {
+    display: none;
+  }
+
+  table tbody td.td-check,
+  table thead th.th-check,
+  table.dg-fixed-columns td.dg-sticky-check,
+  table.dg-fixed-columns th.dg-sticky-check {
+    min-width: 44px;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+
+  table tbody td.td-check input[type="checkbox"],
+  table thead th.th-check input[type="checkbox"],
+  table.dg-fixed-columns td.dg-sticky-check input[type="checkbox"],
+  table.dg-fixed-columns th.dg-sticky-check input[type="checkbox"] {
+    width: 19px;
+    height: 19px;
+  }
+}
+
+@media (max-width: 480px) {
+  .dg-sticky-xbar {
+    padding: 8px 10px;
+  }
+
+  table.dg-fixed-columns th.dg-sticky-status,
+  table.dg-fixed-columns td.dg-sticky-status {
+    position: static !important;
+    box-shadow: none !important;
+  }
+}

@@ -23,6 +23,17 @@
   </div>
 </div>
 
+{% if prebookings %}
+  {% for pb in prebookings %}
+    {% if pb.status == 'ready' %}
+      <div class="card" style="border-left:4px solid #16a34a;">
+        <strong>{{ pb.book.title }}</strong> is ready for pickup.
+        <a href="{% url 'portal:student_prebookings' %}" class="btn btn-primary btn-sm">Scan QR to Collect Book</a>
+      </div>
+    {% endif %}
+  {% endfor %}
+{% endif %}
+
 <div class="card">
   <div class="card-title">
     <span>Borrowed Books &amp; Remaining Time Period</span>

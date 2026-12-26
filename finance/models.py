@@ -453,8 +453,8 @@ class Payment(models.Model):
         from django.db import transaction as db_txn
         with db_txn.atomic():
             locked = Payment.objects.select_for_update().get(pk=self.pk)
-            if locked.status == self.STATUS_SUCCESS:
-                self.status = self.STATUS_SUCCESS
+            if locked.status != self.STATUS_PENDING:
+                self.status = locked.status
                 return
 
             if gateway_payment_id:
@@ -480,9 +480,14 @@ class Payment(models.Model):
                     pass
 
     def mark_failed(self) -> None:
-        """Transition this payment to FAILED."""
-        self.status = self.STATUS_FAILED
-        self.save(update_fields=["status", "updated_at"])
+        """Transition a pending payment to FAILED without downgrading success."""
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            locked = Payment.objects.select_for_update().get(pk=self.pk)
+            if locked.status == self.STATUS_PENDING:
+                locked.status = self.STATUS_FAILED
+                locked.save(update_fields=["status", "updated_at"])
+            self.status = locked.status
 
     def __str__(self):
         return f"Payment #{self.pk} — {self.receipt_number or 'no-receipt'} — ₹{self.amount} [{self.status}]"

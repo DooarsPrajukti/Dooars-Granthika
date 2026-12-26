@@ -1,0 +1,124 @@
+{% extends "portal/member/base_member.html" %}
+
+{% block title %}Renewal Payment — {{ library.library_name }}{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Renewal Payment{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:680px;margin:0 auto;">
+  <h2 style="margin:0 0 8px;">Complete Renewal Payment</h2>
+  <p style="color:#64748b;">
+    Request <code>{{ renewal.request_code }}</code> ·
+    {{ renewal.billing_months }} month(s)
+  </p>
+
+  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">
+    <div style="font-size:13px;color:#64748b;">Total amount payable</div>
+    <div style="font-size:30px;font-weight:800;color:#0f172a;">
+      ₹{{ renewal.fee_amount|floatformat:2 }}
+    </div>
+    <small style="color:#64748b;">
+      ₹{{ renewal.monthly_fee_rate|floatformat:2 }} ×
+      {{ renewal.billing_months }} month(s)
+    </small>
+  </div>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert" style="margin:12px 0;">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  {% if gateway_ready %}
+    <button type="button" id="rzpPayBtn" class="btn btn-primary" style="width:100%;padding:12px;">
+      Pay ₹{{ renewal.fee_amount|floatformat:2 }} Online via Razorpay
+    </button>
+
+    <form id="rzpVerifyForm" method="post"
+          action="{% url 'portal:member_renewal_razorpay_verify' renewal.request_code %}"
+          style="display:none;">
+      {% csrf_token %}
+      <input type="hidden" name="razorpay_order_id" id="rzp_order_id">
+      <input type="hidden" name="razorpay_payment_id" id="rzp_payment_id">
+      <input type="hidden" name="razorpay_signature" id="rzp_signature">
+    </form>
+
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:22px 0;">
+  {% endif %}
+
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="submit_reference">
+
+    <label style="display:block;font-weight:700;margin-bottom:6px;">Payment Method</label>
+    <select name="payment_method"
+            style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:14px;">
+      <option value="upi">UPI / QR Transfer</option>
+      <option value="online">NetBanking / Card</option>
+      <option value="cash">Cash at Library Desk</option>
+    </select>
+
+    <label style="display:block;font-weight:700;margin-bottom:6px;">
+      UTR / Transaction / Receipt Reference
+    </label>
+    <input type="text" name="payment_reference" required maxlength="120"
+           placeholder="Enter payment reference"
+           style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:16px;">
+
+    <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
+      Submit Payment Reference
+    </button>
+  </form>
+
+  <p style="font-size:12px;color:#64748b;margin-top:15px;">
+    Manual payments remain pending until the library administrator verifies the reference.
+    Your membership will activate only after approval.
+  </p>
+</div>
+
+{% if gateway_ready %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+document.getElementById("rzpPayBtn")?.addEventListener("click", async () => {
+  const csrf = document.querySelector("#rzpVerifyForm [name=csrfmiddlewaretoken]").value;
+  const body = new URLSearchParams({action: "create_razorpay_order"});
+
+  try {
+    const response = await fetch(window.location.href, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-CSRFToken": csrf
+      },
+      body
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      alert(data.error || "Unable to start payment.");
+      return;
+    }
+
+    const checkout = new Razorpay({
+      key: data.key_id,
+      amount: data.amount,
+      currency: "INR",
+      name: "{{ library.library_name|escapejs }}",
+      description: "Membership Renewal {{ renewal.request_code|escapejs }}",
+      order_id: data.order_id,
+      handler: function(result) {
+        document.getElementById("rzp_order_id").value = result.razorpay_order_id;
+        document.getElementById("rzp_payment_id").value = result.razorpay_payment_id;
+        document.getElementById("rzp_signature").value = result.razorpay_signature;
+        document.getElementById("rzpVerifyForm").submit();
+      }
+    });
+
+    checkout.open();
+  } catch (error) {
+    alert("Network error while initiating payment.");
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,113 +1,415 @@
 /**
- * core/qr_scanner.js
- * Lightweight camera QR / Barcode scanner modal using the native BarcodeDetector API
- * (works on Chrome / Edge / Android; USB barcode scanners also work directly in any input).
+ * Shared Barcode & QR Scanner utility for Dooars Granthika.
+ *
+ * Supported input channels:
+ *   1. Mobile / desktop camera via native BarcodeDetector (QR + Code128/Code39/EAN13)
+ *      or html5-qrcode fallback when BarcodeDetector is unavailable.
+ *   2. USB barcode / QR / keyboard-emulating HID RFID readers typing into focused inputs
+ *      and ending with Enter.
+ *
+ * Note on RFID hardware: generic browser JS supports keyboard-emulating HID RFID readers
+ * automatically when an input is focused. Dedicated serial/WebHID/proprietary vendor SDK
+ * RFID readers require a dedicated native bridge or WebHID/WebSerial integration (not bundled).
  */
 (function () {
-  'use strict';
+  if (window.__dgQrScannerLoaded) return;
+  window.__dgQrScannerLoaded = true;
 
-  let activeStream = null;
-  let rafId = null;
+  var COOLDOWN_MS = 1600;
+  var _recentScans = Object.create(null);
 
-  function stopStream() {
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    if (activeStream) {
-      activeStream.getTracks().forEach(t => t.stop());
-      activeStream = null;
-    }
+  function loadHtml5QrCode() {
+    if (window.Html5Qrcode) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+      s.onload = resolve;
+      s.onerror = function () {
+        reject(new Error('Camera scanner library failed to load. Check internet connection or type the code manually.'));
+      };
+      document.head.appendChild(s);
+    });
   }
 
-  function ensureModal() {
-    let modal = document.getElementById('dgCameraScanModal');
-    if (modal) return modal;
-
-    modal = document.createElement('div');
-    modal.id = 'dgCameraScanModal';
-    modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.65);align-items:center;justify-content:center;padding:1rem;';
-    modal.innerHTML = `
-      <div style="background:#fff;border-radius:14px;max-width:440px;width:100%;padding:1.25rem;box-shadow:0 20px 50px rgba(0,0,0,.3);position:relative;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;">
-          <h3 id="dgScanTitle" style="margin:0;font-size:1.05rem;font-weight:700;color:#0f172a;">Scan QR / Barcode</h3>
-          <button type="button" id="dgScanClose" style="background:none;border:none;font-size:1.25rem;color:#64748b;cursor:pointer;">&times;</button>
-        </div>
-        <div style="position:relative;border-radius:10px;overflow:hidden;background:#0f172a;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;">
-          <video id="dgScanVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;"></video>
-          <div style="position:absolute;inset:18%;border:2px dashed rgba(52,211,153,.85);border-radius:10px;pointer-events:none;"></div>
-        </div>
-        <p id="dgScanStatus" style="margin:.75rem 0 0;font-size:.85rem;color:#475569;text-align:center;">
-          Point camera at a QR code or barcode (or use a USB scanner directly in the input box).
-        </p>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    const closeBtn = document.getElementById('dgScanClose');
-    closeBtn.addEventListener('click', () => closeScanner());
-    modal.addEventListener('click', e => { if (e.target === modal) closeScanner(); });
-    return modal;
+  function isDuplicateCode(code) {
+    var now = Date.now();
+    var last = _recentScans[code] || 0;
+    if (now - last < COOLDOWN_MS) return true;
+    _recentScans[code] = now;
+    return false;
   }
 
-  function closeScanner() {
-    stopStream();
-    const modal = document.getElementById('dgCameraScanModal');
-    if (modal) modal.style.display = 'none';
+  function makeEl(tag, styles, text) {
+    var node = document.createElement(tag);
+    if (styles) Object.assign(node.style, styles);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
   }
 
-  window.openBarcodeCameraScanner = async function ({ title, onDetected }) {
-    const modal = ensureModal();
-    const titleEl = document.getElementById('dgScanTitle');
-    const statusEl = document.getElementById('dgScanStatus');
-    const videoEl = document.getElementById('dgScanVideo');
+  window.DGScanner = {
+    isDuplicateCode: isDuplicateCode,
 
-    if (titleEl) titleEl.textContent = title || 'Scan QR / Barcode';
-    modal.style.display = 'flex';
-
-    if (!('BarcodeDetector' in window)) {
-      if (statusEl) {
-        statusEl.textContent = 'Camera BarcodeDetector is not supported in this browser. Please use Chrome/Edge or a USB barcode scanner.';
+    /**
+     * Bind a text input so USB barcode / keyboard-wedge HID readers that send Enter
+     * resolve cleanly without triggering unintended parent form submission.
+     */
+    bindUsbInput: function (inputEl, onScan, opts) {
+      if (!inputEl || typeof onScan !== 'function') return function () {};
+      var dedupe = !opts || opts.dedupe !== false;
+      function handleKey(e) {
+        if (e.key !== 'Enter') return;
+        var val = (inputEl.value || '').trim();
+        if (!val) return;
+        e.preventDefault();
+        if (dedupe && isDuplicateCode(val)) return;
+        onScan(val);
       }
-      return;
+      inputEl.addEventListener('keydown', handleKey);
+      return function () {
+        inputEl.removeEventListener('keydown', handleKey);
+      };
+    },
+  };
+
+  window.openBarcodeCameraScanner = async function (opts) {
+    var cfg = opts || {};
+    var title = cfg.title || 'Scan QR / Barcode';
+    var onDetected = cfg.onDetected;
+    var validateCode = cfg.validateCode;
+    var formats = cfg.formats || ['qr_code', 'code_128', 'code_39', 'ean_13'];
+    var barcodeOnly = cfg.barcodeOnly === true;
+    var scanHint = barcodeOnly
+      ? 'Scanning active — point camera at the Member ID barcode.'
+      : 'Scanning active — point camera at QR code or barcode.';
+
+    // Close any previous open scanner first to prevent duplicate streams
+    var existingOverlay = document.getElementById('dg-qr-scanner-overlay');
+    if (existingOverlay && typeof existingOverlay.__dgCleanup === 'function') {
+      existingOverlay.__dgCleanup();
     }
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if (statusEl) statusEl.textContent = 'Camera access is unavailable on this connection/device.';
+    var overlay = makeEl('div', {
+      position: 'fixed',
+      inset: '0',
+      background: 'rgba(15, 23, 42, 0.72)',
+      backdropFilter: 'blur(3px)',
+      zIndex: '99999',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '16px',
+    });
+    overlay.id = 'dg-qr-scanner-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'dg-qr-scanner-title');
+
+    var card = makeEl('div', {
+      background: '#FFFFFF',
+      borderRadius: '16px',
+      border: '1px solid #E5E7EB',
+      borderTop: '4px solid #06B6D4',
+      maxWidth: '460px',
+      width: '100%',
+      padding: '18px',
+      boxShadow: '0 24px 60px rgba(0, 0, 0, 0.25)',
+      fontFamily: 'Inter, system-ui, sans-serif',
+      color: '#273244',
+    });
+
+    var header = makeEl('div', {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: '12px',
+      gap: '8px',
+    });
+
+    var titleWrap = makeEl('div', { display: 'flex', alignItems: 'center', gap: '8px' });
+    var titleBadge = makeEl('span', {
+      width: '28px',
+      height: '28px',
+      borderRadius: '8px',
+      background: '#ECFEFF',
+      color: '#0E7490',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontSize: '13px',
+    });
+    var icon = makeEl('i');
+    icon.className = barcodeOnly ? 'fas fa-barcode' : 'fas fa-qrcode';
+    icon.setAttribute('aria-hidden', 'true');
+    titleBadge.appendChild(icon);
+
+    var titleEl = makeEl('strong', { fontSize: '1rem', fontWeight: '700', color: '#273244' }, title);
+    titleEl.id = 'dg-qr-scanner-title';
+    titleWrap.appendChild(titleBadge);
+    titleWrap.appendChild(titleEl);
+
+    var closeBtn = makeEl('button', {
+      border: '1px solid #E5E7EB',
+      background: '#FFFFFF',
+      color: '#273244',
+      borderRadius: '8px',
+      padding: '6px 12px',
+      cursor: 'pointer',
+      fontWeight: '600',
+      fontSize: '13px',
+    }, 'Close');
+    closeBtn.type = 'button';
+
+    header.appendChild(titleWrap);
+    header.appendChild(closeBtn);
+
+    var videoHost = makeEl('div', {
+      width: '100%',
+      minHeight: '240px',
+      borderRadius: '12px',
+      overflow: 'hidden',
+      background: '#F8FAFC',
+      border: '1px solid #E5E7EB',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    });
+    videoHost.id = 'dg-qr-scanner-host';
+
+    var loadingNote = makeEl('div', {
+      padding: '20px',
+      textAlign: 'center',
+      fontSize: '13px',
+      color: '#64748B',
+    }, 'Requesting camera permission...');
+    videoHost.appendChild(loadingNote);
+
+    var statusBar = makeEl('p', {
+      margin: '12px 0 6px',
+      fontSize: '13px',
+      fontWeight: '600',
+      color: '#0E7490',
+      textAlign: 'center',
+      minHeight: '20px',
+    }, 'Starting camera stream...');
+
+    var fallbackRow = makeEl('div', {
+      marginTop: '10px',
+      paddingTop: '10px',
+      borderTop: '1px solid #E5E7EB',
+      display: 'flex',
+      gap: '8px',
+      alignItems: 'center',
+    });
+    var manualInput = makeEl('input', {
+      flex: '1',
+      minWidth: '0',
+      padding: '8px 10px',
+      border: '1px solid #E5E7EB',
+      borderRadius: '8px',
+      fontSize: '13px',
+      background: '#FFFFFF',
+      color: '#273244',
+    });
+    manualInput.type = 'text';
+    manualInput.placeholder = 'Or scan with USB reader / type code...';
+    manualInput.setAttribute('aria-label', 'Manual code fallback');
+
+    var manualApplyBtn = makeEl('button', {
+      padding: '8px 14px',
+      borderRadius: '8px',
+      border: 'none',
+      background: '#2563EB',
+      color: '#FFFFFF',
+      fontWeight: '600',
+      fontSize: '13px',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+    }, 'Use Code');
+    manualApplyBtn.type = 'button';
+
+    fallbackRow.appendChild(manualInput);
+    fallbackRow.appendChild(manualApplyBtn);
+
+    card.appendChild(header);
+    card.appendChild(videoHost);
+    card.appendChild(statusBar);
+    card.appendChild(fallbackRow);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    var active = true;
+    var stream = null;
+    var html5Qr = null;
+    var rafId = null;
+
+    function setStatus(text, tone) {
+      statusBar.textContent = text;
+      if (tone === 'error') statusBar.style.color = '#DC2626';
+      else if (tone === 'success') statusBar.style.color = '#16A34A';
+      else statusBar.style.color = '#0E7490';
+    }
+
+    async function cleanup() {
+      if (!active) return;
+      active = false;
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pagehide', cleanup);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach(function (t) {
+          try { t.stop(); } catch (_e) {}
+        });
+        stream = null;
+      }
+      if (html5Qr) {
+        try { await html5Qr.stop(); } catch (_e) {}
+        try { html5Qr.clear(); } catch (_e) {}
+        html5Qr = null;
+      }
+      if (overlay.parentNode) overlay.remove();
+    }
+    overlay.__dgCleanup = cleanup;
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cleanup();
+      }
+    }
+
+    function acceptCode(rawValue) {
+      var code = (rawValue || '').trim();
+      if (!code) {
+        setStatus('Invalid or empty scan. Please try again.', 'error');
+        return;
+      }
+      if (typeof validateCode === 'function' && !validateCode(code)) {
+        setStatus('Scanned code did not match expected format.', 'error');
+        return;
+      }
+      if (isDuplicateCode(code)) {
+        return;
+      }
+      setStatus('Scanned: ' + code, 'success');
+      if (typeof onDetected === 'function') {
+        setTimeout(function () {
+          cleanup();
+          onDetected(code);
+        }, 220);
+      } else {
+        cleanup();
+      }
+    }
+
+    closeBtn.addEventListener('click', cleanup);
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) cleanup();
+    });
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pagehide', cleanup);
+
+    manualApplyBtn.addEventListener('click', function () {
+      acceptCode(manualInput.value);
+    });
+    manualInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        acceptCode(manualInput.value);
+      }
+    });
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      videoHost.replaceChildren(
+        makeEl('div', { padding: '20px', textAlign: 'center', fontSize: '13px', color: '#64748B' },
+          'Camera API unavailable in this browser/context (requires HTTPS or localhost). Use USB scanner or manual entry below.')
+      );
+      setStatus('Camera unavailable — manual / USB input ready.', 'error');
+      manualInput.focus();
       return;
     }
 
     try {
-      const detector = new window.BarcodeDetector({
-        formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a'],
-      });
-      activeStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
-      });
-      videoEl.srcObject = activeStream;
-      if (statusEl) statusEl.textContent = 'Scanning… hold code steady inside the frame.';
-
-      const scanFrame = async () => {
-        if (!activeStream) return;
-        try {
-          if (videoEl.readyState >= 2) {
-            const codes = await detector.detect(videoEl);
-            if (codes && codes.length > 0 && codes[0].rawValue) {
-              const val = codes[0].rawValue.trim();
-              closeScanner();
-              if (typeof onDetected === 'function') onDetected(val);
-              return;
-            }
-          }
-        } catch (_e) {
-          // Ignore single-frame detection errors
+      if ('BarcodeDetector' in window) {
+        var nativeFormats = formats.slice();
+        var nativeSupported = true;
+        if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+          var supported = await window.BarcodeDetector.getSupportedFormats();
+          nativeFormats = formats.filter(function (f) { return supported.includes(f); });
+          nativeSupported = nativeFormats.length > 0;
         }
-        rafId = requestAnimationFrame(scanFrame);
-      };
-      rafId = requestAnimationFrame(scanFrame);
+        if (nativeSupported) {
+          var detector = new window.BarcodeDetector({ formats: nativeFormats });
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+          if (!active) {
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            return;
+          }
+          var video = makeEl('video', { width: '100%', display: 'block', borderRadius: '10px' });
+          video.setAttribute('playsinline', '');
+          video.muted = true;
+          video.srcObject = stream;
+          await video.play();
+          videoHost.replaceChildren(video);
+          setStatus(scanHint, 'info');
+
+          var tick = async function () {
+            if (!active) return;
+            try {
+              if (video.readyState >= 2) {
+                var codes = await detector.detect(video);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  acceptCode(codes[0].rawValue);
+                  if (!active) return;
+                }
+              }
+            } catch (_e) {}
+            rafId = requestAnimationFrame(tick);
+          };
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
+      }
+
+      await loadHtml5QrCode();
+      if (!active) return;
+      videoHost.replaceChildren();
+      var html5Options = {};
+      if (window.Html5QrcodeSupportedFormats) {
+        var formatNames = {
+          qr_code: 'QR_CODE', code_128: 'CODE_128', code_39: 'CODE_39',
+          ean_13: 'EAN_13', ean_8: 'EAN_8', upc_a: 'UPC_A', upc_e: 'UPC_E',
+          itf: 'ITF', codabar: 'CODABAR',
+        };
+        html5Options.formatsToSupport = formats
+          .map(function (format) { return window.Html5QrcodeSupportedFormats[formatNames[format]]; })
+          .filter(function (format) { return format !== undefined; });
+      }
+      html5Qr = new window.Html5Qrcode(videoHost.id, html5Options);
+      await html5Qr.start(
+        { facingMode: 'environment' },
+        barcodeOnly ? { fps: 10 } : { fps: 10, qrbox: { width: 220, height: 220 } },
+        function (decodedText) {
+          acceptCode(decodedText);
+        },
+        function () {}
+      );
+      setStatus(scanHint, 'info');
     } catch (err) {
-      if (statusEl) statusEl.textContent = `Could not start camera: ${err.message || err}`;
+      var msg = (err && err.name === 'NotAllowedError')
+        ? 'Camera permission denied. Allow camera access or use manual / USB input below.'
+        : ((err && err.message) ? err.message : 'Unable to start camera. Use manual / USB input below.');
+      videoHost.replaceChildren(
+        makeEl('div', { padding: '20px', textAlign: 'center', fontSize: '13px', color: '#DC2626' }, msg)
+      );
+      setStatus(msg, 'error');
+      manualInput.focus();
     }
   };
 })();

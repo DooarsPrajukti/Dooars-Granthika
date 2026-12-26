@@ -1,0 +1,55 @@
+<aside class="auth-brand-panel" aria-label="Brand information">
+  <div class="auth-brand-header">
+    <a href="{% url 'home' %}" class="auth-brand-identity">
+      {% include "components/auth/_brand_logo.html" with size="lg" %}
+      <div>
+        <div class="auth-brand-title">{{ site_cfg.site_name|default:"Dooars Granthika" }}</div>
+        <div class="auth-brand-tagline">{{ site_cfg.site_tagline|default:"Smart Library Management" }}</div>
+      </div>
+    </a>
+  </div>
+
+  <div class="auth-brand-body">
+    <div class="auth-eyebrow">{{ panel_eyebrow }}</div>
+    <h1 class="auth-brand-heading">{{ panel_heading }}</h1>
+    <p class="auth-brand-desc">{{ panel_description }}</p>
+
+    <div class="auth-feature-list">
+      <div class="auth-feature-item">
+        <span class="auth-feature-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </span>
+        <div>
+          <div class="auth-feature-title">{{ feat_1_title }}</div>
+          <div class="auth-feature-copy">{{ feat_1_copy }}</div>
+        </div>
+      </div>
+      <div class="auth-feature-item">
+        <span class="auth-feature-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        </span>
+        <div>
+          <div class="auth-feature-title">{{ feat_2_title }}</div>
+          <div class="auth-feature-copy">{{ feat_2_copy }}</div>
+        </div>
+      </div>
+      <div class="auth-feature-item">
+        <span class="auth-feature-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </span>
+        <div>
+          <div class="auth-feature-title">{{ feat_3_title }}</div>
+          <div class="auth-feature-copy">{{ feat_3_copy }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="auth-brand-footer">
+    <span>{{ site_cfg.company_name|default:"Dooars Prajukti" }}</span>
+    <span>•</span>
+    <a href="{% url 'privacy' %}">Privacy Policy</a>
+    <span>•</span>
+    <a href="{% url 'terms' %}">Terms of Service</a>
+  </div>
+</aside>

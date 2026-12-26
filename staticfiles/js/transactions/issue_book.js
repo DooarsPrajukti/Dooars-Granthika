@@ -131,7 +131,7 @@
       }
     }
     document.getElementById('memberPreviewName').textContent  = d.name || '—';
-    document.getElementById('memberPreviewMeta').textContent  = [d.role, d.member_id].filter(Boolean).join(' · ');
+    document.getElementById('memberPreviewMeta').textContent  = [d.member_id, d.role, d.status, d.department, d.course].filter(Boolean).join(' · ');
     document.getElementById('memberPreviewLoans').textContent = d.active_loans ?? '—';
     document.getElementById('memberPreviewSlots').textContent = d.slots === -1 ? '∞' : (d.slots ?? '—');
     const finesEl = document.getElementById('memberPreviewFines');
@@ -242,6 +242,8 @@
     document.getElementById('bookPreviewTitle').textContent  = d.title  || '—';
     document.getElementById('bookPreviewAuthor').textContent = d.author || '—';
     document.getElementById('bookPreviewIsbn').textContent   = d.isbn ? 'ISBN: ' + d.isbn : '';
+    const copyMeta = document.getElementById('bookPreviewCopyMeta');
+    if (copyMeta) copyMeta.textContent = [d.book_id, d.shelf_location ? `Shelf: ${d.shelf_location}` : '', d.copy_status || ''].filter(Boolean).join(' · ');
     _setBookCover('bookPreviewCover', 'bookPreviewCoverFallback', d.cover_url);
     const badge = document.getElementById('bookPreviewAvailBadge');
     if (badge) {
@@ -347,7 +349,10 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         if (bookInput.value.trim()) lookupBook(bookInput.value);
-        setTimeout(() => { if (memberValid && bookValid) form?.submit(); }, 400);
+      } else if (e.key === 'Tab' && bookInput.value.trim()) {
+        // Keyboard wedge scanners commonly append Enter or Tab. A scan only
+        // performs lookup; issuing still requires the Confirm Issue button.
+        lookupBook(bookInput.value);
       }
     });
     if (bookInput.value.trim()) lookupBook(bookInput.value); // POST-back

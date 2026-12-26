@@ -2,21 +2,27 @@
   <table class="books-table">
     <thead>
       <tr>
-        <th data-sort-col="0" data-sort="sn" class="col-left">#<span class="sort-icon">▲</span></th>
-        <th data-sort-col="1" data-sort="copy_id_range" class="col-left">Copy ID Range <span class="sort-icon">▲</span></th>
-        <th data-sort-col="2" data-sort="title" class="col-left">Book Title <span class="sort-icon">▲</span></th>
-        <th data-sort-col="3" data-sort="author" class="col-left">Author <span class="sort-icon">▲</span></th>
-        <th data-sort-col="4" data-sort="isbn" class="col-center">ISBN <span class="sort-icon">▲</span></th>
-        <th data-sort-col="5" data-sort="category" class="col-center">Category <span class="sort-icon">▲</span></th>
-        <th data-sort-col="6" data-sort="total" class="col-center">Total Copies <span class="sort-icon">▲</span></th>
-        <th data-sort-col="7" data-sort="price" class="col-center">Price (₹) <span class="sort-icon">▲</span></th>
-        <th data-sort-col="8" data-sort="status" class="col-center col-sticky-status">Stock Status <span class="sort-icon">▲</span></th>
+        <th class="th-check col-center" style="width:42px;">
+          <input type="checkbox" id="selectAllBooks" aria-label="Select all visible books for label printing" title="Select all (or Ctrl+Click any row)">
+        </th>
+        <th data-sort-col="1" data-sort="sn" class="col-left">#<span class="sort-icon">▲</span></th>
+        <th data-sort-col="2" data-sort="copy_id_range" class="col-left">Copy ID Range <span class="sort-icon">▲</span></th>
+        <th data-sort-col="3" data-sort="title" class="col-left">Book Title <span class="sort-icon">▲</span></th>
+        <th data-sort-col="4" data-sort="author" class="col-left">Author <span class="sort-icon">▲</span></th>
+        <th data-sort-col="5" data-sort="isbn" class="col-center">ISBN <span class="sort-icon">▲</span></th>
+        <th data-sort-col="6" data-sort="category" class="col-center">Category <span class="sort-icon">▲</span></th>
+        <th data-sort-col="7" data-sort="total" class="col-center">Total Copies <span class="sort-icon">▲</span></th>
+        <th data-sort-col="8" data-sort="price" class="col-center">Price (₹) <span class="sort-icon">▲</span></th>
+        <th data-sort-col="9" data-sort="status" class="col-center col-sticky-status">Stock Status <span class="sort-icon">▲</span></th>
         <th class="col-center col-sticky-actions">Actions</th>
       </tr>
     </thead>
     <tbody id="booksTableBody">
       {% for book in books %}
       <tr>
+        <td class="td-check col-center">
+          <input type="checkbox" name="book_id" value="{{ book.pk }}" aria-label="Select {{ book.title }} for label printing">
+        </td>
         <td class="text-muted text-sm col-left">{{ page_obj.start_index|add:forloop.counter0 }}</td>
         <td class="text-muted text-sm col-left" style="font-family:monospace;letter-spacing:.03em;">
           {% with first_copy=book.copies.first last_copy=book.copies.last %}
@@ -64,7 +70,7 @@
       </tr>
       {% empty %}
       <tr>
-        <td colspan="10">
+        <td colspan="11">
           <div class="empty-state">
             <i class="fas fa-book-open"></i>
             <h3>No books found</h3>

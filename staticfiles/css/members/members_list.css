@@ -4,7 +4,55 @@
 
 @import url("members.css");
 
-/* ── Filters — wrap naturally, no horizontal scroll ── */
+/* ── Filters — toggled via Filter button, wrap naturally ── */
+.members-filter-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.btn-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border: 1px solid #BCE2F4;
+  border-radius: 10px;
+  background: #E4F4FC;
+  color: #009EAE;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.btn-filter-toggle:hover,
+.btn-filter-toggle[aria-expanded="true"] {
+  background: #009EAE;
+  border-color: #009EAE;
+  color: #ffffff;
+}
+
+.btn-filter-toggle .filter-active-dot {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid currentColor;
+}
+
+.btn-filter-toggle--compact {
+  padding: 8px 12px;
+  min-height: 38px;
+}
+
+.members-list-page .filters-section[hidden] {
+  display: none !important;
+}
+
 .members-list-page .filters-section {
   overflow: visible;
 }
@@ -80,30 +128,276 @@
   text-align: left;
 }
 
-/* ── STICKY RIGHT — Col 9: Status ── */
-.members-list-page .members-table th:nth-child(9),
-.members-list-page .members-table td:nth-child(9) {
+/* Role switcher tabs & General Member KPI cards */
+.role-switcher-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0.75rem 0 1rem;
+}
+
+.role-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  color: #263445;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.role-tab:hover {
+  border-color: #009EAE;
+  color: #009EAE;
+}
+
+.role-tab.active {
+  background: #009EAE;
+  border-color: #009EAE;
+  color: #FFFFFF;
+}
+
+.role-tab__count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #F1F5F9;
+  color: #263445;
+}
+
+.role-tab.active .role-tab__count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.gm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0.75rem 0 1.25rem;
+}
+
+.gm-kpi-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.gm-kpi-card__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.gm-kpi-card__icon--cyan  { background: #E4F4FC; color: #009EAE; }
+.gm-kpi-card__icon--green { background: #DCFCE7; color: #16A34A; }
+.gm-kpi-card__icon--blue  { background: #DBEAFE; color: #1D4ED8; }
+.gm-kpi-card__icon--amber { background: #FEF3C7; color: #D97706; }
+
+.gm-kpi-card__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gm-kpi-card__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.gm-kpi-card__value {
+  font-size: 22px;
+  font-weight: 800;
+  color: #263445;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.table-header__title-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.table-header__sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+.members-list-page .members-table-container + .members-table-container {
+  margin-top: 1.5rem;
+}
+
+.gm-id-code {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #F1F5F9;
+  color: #263445;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gm-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+}
+
+.gm-primary-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #263445;
+}
+
+.gm-sub-text {
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+.gm-area-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #F8F5EF;
+  border: 1px solid #E5E9EF;
+  color: #263445;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.gm-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.gm-id-pill--verified {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.gm-id-pill--verified:hover {
+  background: #BBF7D0;
+}
+
+.gm-id-pill--missing {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.gm-validity-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.gm-validity-pill--valid     { background: #DCFCE7; color: #15803D; }
+.gm-validity-pill--expired   { background: #FEE2E2; color: #B91C1C; }
+.gm-validity-pill--permanent { background: #E4F4FC; color: #009EAE; }
+
+.gm-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.gm-status-chip i { font-size: 7px; }
+.gm-status-chip--active   { background: #DCFCE7; color: #15803D; }
+.gm-status-chip--inactive { background: #FEE2E2; color: #B91C1C; }
+.gm-status-chip--closed   { background: #F1F5F9; color: #475569; }
+.gm-status-chip--neutral  { background: #E4F4FC; color: #263445; }
+
+.action-icon.idcard {
+  background: #E4F4FC;
+  color: #009EAE;
+}
+
+.action-icon.idcard:hover {
+  background: #009EAE;
+  color: #FFFFFF;
+}
+
+/* ── STICKY RIGHT (Column-count independent for Student, Teacher & General tables) ── */
+.members-list-page .members-table th:nth-last-child(2),
+.members-list-page .members-table td:nth-last-child(2) {
   position: sticky;
-  right: 140px;
+  right: 120px;
   z-index: 2;
-  min-width: 80px;
+  min-width: 96px;
   background: #fff;
   border-left: 1px solid #e5e7eb;
   box-shadow: -2px 0 6px rgba(0,0,0,0.06);
 }
-.members-list-page .members-table thead th:nth-child(9) { background: #f9fafb; }
+.members-list-page .members-table thead th:nth-last-child(2) { background: #E4F4FC; color: #263445; }
 
-/* ── STICKY RIGHT — Col 10: Actions ── */
-.members-list-page .members-table th:nth-child(10),
-.members-list-page .members-table td:nth-child(10) {
+.members-list-page .members-table th:nth-last-child(1),
+.members-list-page .members-table td:nth-last-child(1) {
   position: sticky;
   right: 0;
   z-index: 2;
-  min-width: 110px;
+  min-width: 120px;
   background: #fff;
   box-shadow: -2px 0 6px rgba(0,0,0,0.06);
 }
-.members-list-page .members-table thead th:nth-child(10) { background: #f9fafb; }
+.members-list-page .members-table thead th:nth-last-child(1) { background: #E4F4FC; color: #263445; }
+
+.members-list-page .members-table--general th:nth-child(3),
+.members-list-page .members-table--general td:nth-child(3),
+.members-list-page .members-table--general th:nth-child(4),
+.members-list-page .members-table--general td:nth-child(4),
+.members-list-page .members-table--general th:nth-child(5),
+.members-list-page .members-table--general td:nth-child(5),
+.members-list-page .members-table--general th:nth-child(6),
+.members-list-page .members-table--general td:nth-child(6) {
+  text-align: left;
+}
+
+@media (max-width: 980px) {
+  .gm-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .gm-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* ── Member Info — no wrap ── */
 .members-list-page .member-name,

@@ -1,66 +1,47 @@
 {% extends "portal/portal_base.html" %}
-{% block title %}Library Clearance Certificate — {{ library.library_name }}{% endblock %}
+{% block title %}Library Clearance Certificate â€” {{ library.library_name }}{% endblock %}
 {% block page_heading %}Library Clearance &amp; Certificate{% endblock %}
 
 {% block content %}
 <div class="card">
   <div class="card-title"><i class="fas fa-clipboard-check" style="color:#2563eb;"></i> Your Clearance Status</div>
-
   {% if member.clearance_status == 'cleared' %}
     <div class="alert alert-success" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-      <div>
-        <strong>Cleared!</strong> All library obligations are settled
-        {% if member.clearance_date %} on {{ member.clearance_date|date:"d M Y" }}{% endif %}.
-      </div>
-      <a href="{% url 'portal:clearance_certificate' %}" class="btn btn-primary btn-sm">
-        <i class="fas fa-download"></i> Download Clearance Certificate (PDF)
-      </a>
+      <div><strong>Cleared!</strong> All library obligations are settled{% if member.clearance_date %} on {{ member.clearance_date|date:"d M Y" }}{% endif %}.</div>
+      <a href="{% url 'portal:clearance_certificate' %}" class="btn btn-primary btn-sm"><i class="fas fa-download"></i> Download Clearance Certificate (PDF)</a>
+    </div>
+  {% elif blocking.has_blocking %}
+    <div class="alert alert-warning">
+      <strong>Clearance is not available yet.</strong>
+      {% if blocking.active_loans %}{{ blocking.active_loans }} unreturned/overdue book(s). {% endif %}
+      {% if blocking.lost_items %}{{ blocking.lost_items }} unresolved lost or damaged item(s). {% endif %}
+      {% if blocking.unpaid_fine > 0 %}₹{{ blocking.unpaid_fine|floatformat:2 }} in unpaid fines.{% endif %}
+      Resolve these with your library before submitting a clearance request.
     </div>
   {% else %}
-    {% if blocking.has_blocking %}
-      <div class="alert alert-warning">
-        <strong>Pending Obligations Found:</strong>
-        {% if blocking.active_loans %}{{ blocking.active_loans }} unreturned book(s){% endif %}
-        {% if blocking.lost_items %} · {{ blocking.lost_items }} lost item(s){% endif %}
-        {% if blocking.unpaid_fine > 0 %} · ₹{{ blocking.unpaid_fine|floatformat:2 }} unpaid fine(s){% endif %}.
-        Please settle these at the library before final clearance can be approved.
-      </div>
-    {% else %}
-      <div class="alert alert-info">
-        You currently have <strong>no pending books or unpaid fines</strong>. You may submit a clearance request below.
-      </div>
-    {% endif %}
+    <div class="alert alert-info">You have no outstanding books or unpaid fines and may request clearance.</div>
   {% endif %}
 </div>
 
 {% if member.clearance_status != 'cleared' %}
 <div class="card">
-  <div class="card-title"><i class="fas fa-paper-plane" style="color:#10b981;"></i> Request Clearance Certificate</div>
+  <div class="card-title"><i class="fas fa-paper-plane" style="color:#10b981;"></i> Request Clearance</div>
   {% if has_pending_req %}
-    <p style="color:#475569;">Your clearance request is currently <strong>Pending Review</strong> by the librarian.</p>
+    <p style="color:#475569;">Your request is pending librarian review.</p>
+  {% elif blocking.has_blocking %}
+    <p style="color:#64748b;">The request form is available after all clearance issues have been resolved.</p>
   {% else %}
-    <form method="post" style="display:grid;gap:12px;max-width:560px;">
+    <form method="post" style="display:grid;gap:12px;max-width:620px;">
       {% csrf_token %}
+      {% for field in clearance_form %}
       <div>
-        <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Reason</label>
-        <select name="reason" class="form-control">
-          {% for code, label in reason_choices %}
-            <option value="{{ code }}"
-              {% if member.role == 'teacher' and code == 'retirement' %}selected{% elif member.role == 'student' and code == 'graduation' %}selected{% endif %}>
-              {{ label }}
-            </option>
-          {% endfor %}
-        </select>
+        <label for="{{ field.id_for_label }}" style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {{ field }}
+        {% for error in field.errors %}<small style="display:block;color:#b91c1c;margin-top:4px;">{{ error }}</small>{% endfor %}
       </div>
-      <div>
-        <label style="font-size:12.5px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Additional Notes (Optional)</label>
-        <textarea name="notes" rows="2" class="form-control" placeholder="e.g. Retirement / Transfer / Final semester clearance date…"></textarea>
-      </div>
-      <div>
-        <button type="submit" class="btn btn-primary">
-          <i class="fas fa-paper-plane"></i> Submit Clearance Request
-        </button>
-      </div>
+      {% endfor %}
+      {% for error in clearance_form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+      <button type="submit" class="btn btn-primary" style="justify-self:start;"><i class="fas fa-paper-plane"></i> Submit Clearance Request</button>
     </form>
   {% endif %}
 </div>
@@ -71,14 +52,7 @@
   <div class="card-title">Request History</div>
   <div class="table-wrap">
     <table>
-      <thead>
-        <tr>
-          <th>Reason</th>
-          <th>Status</th>
-          <th>Submitted</th>
-          <th>Notes</th>
-        </tr>
-      </thead>
+      <thead><tr><th>Reason</th><th>Status</th><th>Submitted</th><th>Notes / Decision</th><th>Action</th></tr></thead>
       <tbody>
         {% for req in clearance_requests %}
         <tr>
@@ -86,10 +60,26 @@
           <td>
             {% if req.status == 'approved' %}<span class="badge badge-green">Approved</span>
             {% elif req.status == 'rejected' %}<span class="badge badge-red">Rejected</span>
+            {% elif req.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>
             {% else %}<span class="badge badge-amber">Pending Review</span>{% endif %}
           </td>
-          <td>{{ req.created_at|date:"d M Y" }}</td>
-          <td>{{ req.notes|default:"—" }}</td>
+          <td>{{ req.created_at|date:"d M Y, H:i" }}</td>
+          <td>
+            {{ req.notes|default:"&mdash;" }}
+            {% if req.admin_note %}<br><strong>Admin:</strong> {{ req.admin_note }}{% endif %}
+            {% if req.cancellation_reason %}<br><strong>Cancellation:</strong> {{ req.cancellation_reason }}{% endif %}
+            {% if req.audit_entries.exists %}<details style="margin-top:6px;"><summary>Audit history</summary>{% for entry in req.audit_entries.all %}<div style="font-size:12px;color:#64748b;">{{ entry.created_at|date:"d M Y H:i" }} — {{ entry.from_status|default:"New" }} → {{ entry.to_status }}{% if entry.reason %}: {{ entry.reason }}{% endif %}</div>{% endfor %}</details>{% endif %}
+          </td>
+          <td>
+            {% if req.status == 'pending' %}
+            <form method="post" action="{% url 'portal:clearance_request_cancel' req.pk %}" style="min-width:180px;">
+              {% csrf_token %}
+              <label for="cancelReason{{ req.pk }}" style="display:block;font-size:11px;color:#64748b;">Reason to cancel</label>
+              <input id="cancelReason{{ req.pk }}" type="text" name="cancellation_reason" maxlength="500" required minlength="5" class="form-control" placeholder="Why are you cancelling?">
+              <button type="submit" class="btn btn-secondary btn-sm" style="margin-top:6px;">Cancel Request</button>
+            </form>
+            {% else %}<span style="color:#94a3b8;">&mdash;</span>{% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>

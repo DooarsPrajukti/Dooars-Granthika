@@ -1,145 +1,19 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}About {{ site_cfg.site_name }} - Our Story{% endblock %}
-
-{% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/core/about.css' %}" />
-{% endblock %}
+{% block title %}About {{ site_cfg.site_name }}{% endblock %}
+{% block meta_description %}Learn about {{ site_cfg.site_name }}, a library management platform for organized collections, member services and circulation workflows.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/core/secondary_pages.css' %}?v=20261225b">{% endblock %}
 
 {% block content %}
-<!-- Page Header -->
-<section class="page-header">
-  <h1>{{ site_cfg.about_header_title }}</h1>
-  <p>{{ site_cfg.about_header_subtitle }}</p>
-</section>
-
-<!-- Mission Section -->
-<section class="content-section">
-  <div class="content-container">
-    <div class="content-card">
-      <h2 class="card-title">Our Mission</h2>
-      <div class="card-content">
-        {% if site_cfg.about_mission_text %}
-          <p style="white-space:pre-line;">{{ site_cfg.about_mission_text }}</p>
-        {% else %}
-        <p>
-          Dooars Granthika was created with a singular vision: to revolutionize library management by replacing outdated manual processes with intelligent, automated solutions. We believe that every educational institution deserves access to powerful, user-friendly tools that make library operations seamless and efficient.
-        </p>
-        <p>
-          Our mission is to empower librarians, students, and educators with a comprehensive platform that not only simplifies day-to-day operations but also provides valuable insights through advanced analytics and reporting capabilities.
-        </p>
-        {% endif %}
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Story Section -->
-<section class="content-section alternate-bg">
-  <div class="content-container">
-    <div class="content-card">
-      <h2 class="card-title">Our Story</h2>
-      <div class="card-content">
-        {% if site_cfg.about_story_text %}
-          <p style="white-space:pre-line;">{{ site_cfg.about_story_text }}</p>
-        {% else %}
-        <p>
-          Dooars Granthika was developed by three passionate final-year students from the Department of Electronics and Telecommunication Engineering (ETCE) at Falakata Polytechnic: <strong>Kunal Das</strong>, <strong>Ashim Bakshi</strong>, and <strong>Arindam Das</strong>.
-        </p>
-        <p>
-          Having witnessed firsthand the challenges faced by library staff in managing records manually, we recognized an opportunity to make a real difference. What started as a final-year project quickly evolved into a full-featured library management system designed to address real-world problems.
-        </p>
-        <p>
-          Through countless hours of development, testing, and refinement, we've created a solution that combines robust functionality with an intuitive user interface. Dooars Granthika represents our commitment to leveraging technology for educational advancement.
-        </p>
-        {% endif %}
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Values Section -->
-<section class="content-section">
-  <div class="content-container">
-    <h2 class="section-title">Our Core Values</h2>
-    <div class="values-grid">
-      <div class="value-item" style="--item-index: 0">
-        <div class="value-icon">💡</div>
-        <h3>Innovation</h3>
-        <p>We continuously innovate to provide cutting-edge solutions that meet evolving library management needs.</p>
-      </div>
-      
-      <div class="value-item" style="--item-index: 1">
-        <div class="value-icon">🎯</div>
-        <h3>User-Centric</h3>
-        <p>Every feature is designed with the end user in mind, ensuring maximum usability and efficiency.</p>
-      </div>
-      
-      <div class="value-item" style="--item-index: 2">
-        <div class="value-icon">🤝</div>
-        <h3>Reliability</h3>
-        <p>We build robust, dependable systems that libraries can trust for their critical operations.</p>
-      </div>
-      
-      <div class="value-item" style="--item-index: 3">
-        <div class="value-icon">🌱</div>
-        <h3>Growth</h3>
-        <p>We're committed to continuous improvement and growing alongside our users' needs.</p>
-      </div>
-      
-      <div class="value-item" style="--item-index: 4">
-        <div class="value-icon">🔐</div>
-        <h3>Security</h3>
-        <p>Data protection and privacy are at the core of everything we build and maintain.</p>
-      </div>
-      
-      <div class="value-item" style="--item-index: 5">
-        <div class="value-icon">💚</div>
-        <h3>Support</h3>
-        <p>We provide dedicated support to ensure our users get the most out of Dooars Granthika.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Team Section -->
-<section class="content-section alternate-bg">
-  <div class="content-container">
-    <h2 class="section-title">Meet the Team</h2>
-    <div class="team-grid">
-      <div class="team-member" style="--member-index: 0">
-        <div class="member-avatar">KD</div>
-        <h3>Kunal Das</h3>
-        <p class="member-role">Co-Founder & Lead Developer</p>
-        <p>Specializes in backend architecture and database design.</p>
-      </div>
-      
-      <div class="team-member" style="--member-index: 1">
-        <div class="member-avatar">AB</div>
-        <h3>Ashim Bakshi</h3>
-        <p class="member-role">Co-Founder & Frontend Developer</p>
-        <p>Focuses on user interface and user experience design.</p>
-      </div>
-      
-      <div class="team-member" style="--member-index: 2">
-        <div class="member-avatar">AD</div>
-        <h3>Arindam Das</h3>
-        <p class="member-role">Co-Founder & Systems Architect</p>
-        <p>Handles system integration and performance optimization.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- CTA Section -->
-<section class="cta-section">
-  <h2>Join Us on Our Journey</h2>
-  <p>Be part of the library management revolution.</p>
-  <a href="{% url 'contact' %}" class="btn btn-primary btn-lg">Get in Touch</a>
-</section>
-{% endblock %}
-
-{% block extra_js %}
-<script src="{% static 'js/core/about.js' %}"></script>
+<div class="public-page">
+  <section class="public-hero"><div class="public-container public-hero__inner"><span class="public-eyebrow">About the platform</span><h1>{{ site_cfg.about_header_title|default:"About Dooars Granthika" }}</h1><p>{{ site_cfg.about_header_subtitle|default:"A connected library experience for institutions, librarians and readers." }}</p><div class="public-hero__actions"><a class="public-button public-button--primary" href="{% url 'features' %}">Explore features <span aria-hidden="true">→</span></a><a class="public-button public-button--quiet" href="{% url 'contact' %}">Contact us</a></div></div></section>
+  <section class="public-content"><div class="public-container public-about-grid">
+    <article class="public-story-card"><span class="public-section-label">The purpose</span><h2>Library work, brought into one clear system.</h2>{% if site_cfg.about_mission_text %}<div class="public-prose">{{ site_cfg.about_mission_text|linebreaks }}</div>{% else %}<p class="public-prose">{{ site_cfg.site_name }} is a library management platform for institutions and public libraries. It supports the everyday work of organizing book records, managing members, recording issue and return activity, and providing connected member experiences.</p>{% endif %}</article>
+    <aside class="public-about-aside"><div class="public-aside-mark"><img src="{% url 'site_logo' %}" alt="{{ site_cfg.site_name|default:'Dooars Granthika' }} logo" loading="lazy"></div><span class="public-section-label">A connected library experience</span><p>Designed around the real workflows that connect library teams, collections and readers.</p><a class="public-text-link" href="{% url 'pricing' %}">View available plans <span aria-hidden="true">→</span></a></aside>
+  </div></section>
+  {% if site_cfg.about_story_text %}<section class="public-story"><div class="public-container public-story__inner"><span class="public-section-label">Our story</span><h2>Built to support the way libraries work.</h2><div class="public-prose">{{ site_cfg.about_story_text|linebreaks }}</div></div></section>{% endif %}
+  <section class="public-values"><div class="public-container"><div class="public-section-heading"><div><span class="public-section-label">What the platform brings together</span><h2>Practical tools for daily library work.</h2></div><a class="public-text-link" href="{% url 'features' %}">See all features <span aria-hidden="true">→</span></a></div><div class="public-card-grid public-card-grid--3"><article class="public-info-card"><span class="public-card-number">01</span><h3>Organized collections</h3><p>Manage book records and physical copies with catalogue and label tools.</p></article><article class="public-info-card"><span class="public-card-number">02</span><h3>Member services</h3><p>Keep member records together and offer supported portal experiences.</p></article><article class="public-info-card"><span class="public-card-number">03</span><h3>Circulation records</h3><p>Record issue and return activity and review operational reports.</p></article></div></div></section>
+  <section class="public-bottom-cta"><div class="public-container"><div class="public-bottom-cta__panel"><div><span class="public-section-label">Get started</span><h2>Bring your library workflow together.</h2><p>Explore the available subscription plans or register your library to begin.</p></div><div class="public-bottom-cta__actions"><a class="public-button public-button--white" href="{% url 'accounts:signup' %}">Register your library <span aria-hidden="true">→</span></a><a class="public-button public-button--outline-light" href="{% url 'pricing' %}">See pricing</a></div></div></div></section>
+</div>
 {% endblock %}

@@ -175,6 +175,7 @@ def process_payment(request):
             except Exception:
                 member_has_photo = False
 
+    ps = get_razorpay_credentials(library)
     return render(request, "finance/process_payment.html", {
         "fine":                   fine,
         "member":                 member,
@@ -185,6 +186,8 @@ def process_payment(request):
         "member_id":              member.pk if member else "",
         "members_with_fines":     members_with_fines,
         "payment_method_choices": [c for c in Payment.METHOD_CHOICES if c[0] != "waiver"],
+        "razorpay_ready":         ps.is_configured(),
+        "razorpay_test_mode":     True,
     })
 
 
@@ -194,6 +197,7 @@ def process_payment(request):
 
 from django.db import transaction as db_txn
 from django.utils.http import url_has_allowed_host_and_scheme
+from finance.razorpay_config import get_razorpay_credentials
 
 def _csv_cell(val):
     s = "" if val is None else str(val)
@@ -318,6 +322,11 @@ def cash_payment(request):
         request,
         f"₹{total_amount} collected from {member_label}. Receipt: {receipt_number}",
     )
+    try:
+        from core.email_service import send_payment_receipt_email
+        send_payment_receipt_email(payment)
+    except Exception:
+        pass
     return redirect("finance:payment_receipt", payment_id=payment.pk)
 
 
@@ -327,7 +336,7 @@ def cash_payment(request):
 
 @login_required
 def payment_receipt(request, payment_id):
-    """Render a printable receipt for a given Payment."""
+    """Render or download a tenant-scoped printable receipt for a Payment."""
     library = _get_library_or_404(request)
 
     payment = get_object_or_404(
@@ -389,6 +398,26 @@ def payment_receipt(request, payment_id):
             except Exception:
                 pass
 
+    receipt_number = (
+        payment.receipt_number
+        or payment.gateway_payment_id
+        or f"DG-RCT-{payment.pk:08d}"
+    )
+    fines_for_receipt = fines or ([payment.fine] if payment.fine_id else [])
+    if request.GET.get("download") == "1":
+        from .receipt_pdf import build_payment_receipt_pdf
+        from core.security import sanitize_filename
+
+        pdf_bytes = build_payment_receipt_pdf(
+            payment=payment,
+            library=library,
+            fines=fines_for_receipt,
+        )
+        filename = sanitize_filename(f"receipt_{receipt_number}.pdf", default="payment_receipt.pdf")
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
     return render(request, "finance/payment_receipt.html", {
         "payment":          payment,
         "transaction":      txn,
@@ -397,6 +426,7 @@ def payment_receipt(request, payment_id):
         "library_name":     library_name,
         "library_logo_url": library_logo_url,
         "member_has_photo": member_has_photo,
+        "receipt_number":  receipt_number,
     })
 
 
@@ -514,35 +544,25 @@ def create_online_order(request):
 
     try:
         import razorpay
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         if not ps.is_configured():
-            return JsonResponse({"error": "Payment gateway not configured."}, status=400)
+            return JsonResponse({"error": "Razorpay Test Mode credentials are not configured."}, status=503)
 
-        client       = razorpay.Client(auth=(ps.key_id, ps.key_secret))
-        amount_paise = int(fine.amount * 100)
-        order        = client.order.create({
-            "amount":   amount_paise,
-            "currency": "INR",
-            "receipt":  fine.fine_id,
-        })
-
-        Payment.objects.create(
-            fine             = fine,
-            amount           = fine.amount,
-            method           = Payment.METHOD_ONLINE,
-            status           = Payment.STATUS_PENDING,
-            receipt_number   = generate_receipt_number(library),
-            library          = library,
-            gateway_order_id = order["id"],
-            collected_by     = request.user.get_full_name() or request.user.username,
+        from finance.razorpay_service import amount_to_paise, create_fine_order
+        payment = create_fine_order(
+            library=library,
+            fine=fine,
+            collected_by=request.user.get_full_name() or request.user.username,
+            credentials=ps,
         )
 
         return JsonResponse({
-            "order_id": order["id"],
-            "amount":   amount_paise,
+            "order_id": payment.gateway_order_id,
+            "amount":   amount_to_paise(payment.amount),
             "key_id":   ps.key_id,
             "fine_id":  fine.fine_id,
             "member":   fine.member_name,
+            "test_mode": True,
         })
 
     except ImportError:
@@ -587,17 +607,28 @@ def payment_success(request):
 
     try:
         import razorpay
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         if not ps.is_configured():
             messages.error(request, "Payment gateway is not configured.")
             return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
 
+        from finance.razorpay_service import verify_and_capture_payment
+        payment = Payment.objects.filter(
+            library=library, fine=fine, gateway_order_id=razorpay_order_id,
+            status=Payment.STATUS_PENDING,
+        ).first()
+        if payment is None:
+            messages.error(request, "No matching pending payment order found for this fine.")
+            return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
         client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
-        client.utility.verify_payment_signature({
-            "razorpay_order_id":   razorpay_order_id,
-            "razorpay_payment_id": razorpay_payment_id,
-            "razorpay_signature":  razorpay_signature,
-        })
+        verify_and_capture_payment(
+            client,
+            order_id=razorpay_order_id,
+            payment_id=razorpay_payment_id,
+            signature=razorpay_signature,
+            amount=payment.amount,
+            currency="INR",
+        )
     except Exception:
         messages.error(request, "Payment signature verification failed.")
         return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
@@ -615,6 +646,11 @@ def payment_success(request):
             return redirect(reverse("finance:process_payment") + f"?fine_id={fine.fine_id}")
         payment.mark_success(gateway_payment_id=razorpay_payment_id)
 
+    try:
+        from core.email_service import send_payment_receipt_email
+        send_payment_receipt_email(payment)
+    except Exception:
+        pass
     return redirect("finance:payment_receipt", payment_id=payment.pk)
 
 
@@ -627,14 +663,15 @@ def payment_success(request):
 def razorpay_webhook(request, library_id):
     """
     Webhook endpoint: POST /finance/webhook/razorpay/<library_id>/
-    Fail-closed: requires a configured webhook_secret and valid X-Razorpay-Signature,
-    and checks status/currency/amount before marking pending payments as SUCCESS.
+    The dedicated webhook secret is required. Checkout success does not depend
+    on this endpoint being publicly reachable because the browser callback has
+    its own server-side signature and capture verification.
     """
     from accounts.models import Library
 
     try:
         library = Library.objects.get(pk=library_id)
-        ps      = library.payment_settings
+        ps      = get_razorpay_credentials(library)
     except Exception:
         return HttpResponse(status=404)
 
@@ -642,43 +679,29 @@ def razorpay_webhook(request, library_id):
         return HttpResponse(status=403)
 
     signature = request.headers.get("X-Razorpay-Signature", "")
-    if not signature:
+    from finance.razorpay_config import verify_razorpay_webhook_signature
+    if not verify_razorpay_webhook_signature(request.body, signature, ps.webhook_secret):
         return HttpResponse(status=400)
-    import hmac, hashlib
-    expected = hmac.new(
-        ps.webhook_secret.encode(),
-        request.body,
-        hashlib.sha256,
-    ).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        return HttpResponse(status=400)
+
+    event_id = (request.headers.get("X-Razorpay-Event-Id") or "").strip()
+    if event_id:
+        from django.core.cache import cache
+        if not cache.add(f"rzp_fin_evt:{library_id}:{event_id}", 1, timeout=86400):
+            return HttpResponse(status=200)
 
     try:
         payload = json.loads(request.body)
         event = payload.get("event", "")
-        if event == "payment.captured":
-            entity = payload["payload"]["payment"]["entity"]
-            if entity.get("status") != "captured" or entity.get("currency") != "INR":
-                return HttpResponse(status=200)
-            pid = entity["id"]
-            oid = entity.get("order_id", "")
-            amount_paise = int(entity.get("amount") or 0)
-            qs = Payment.objects.filter(
-                library=library,
-                status=Payment.STATUS_PENDING,
-            )
-            if oid:
-                qs = qs.filter(Q(gateway_payment_id=pid) | Q(gateway_order_id=oid))
-            else:
-                qs = qs.filter(gateway_payment_id=pid)
-
-            for p in qs:
-                if int(p.amount * 100) == amount_paise:
-                    p.mark_success(gateway_payment_id=pid)
+        if event not in {"payment.authorized", "payment.captured", "payment.failed", "order.paid"}:
+            return HttpResponse(status=200)
+        from finance.razorpay_webhooks import process_razorpay_event
+        process_razorpay_event(library, event, payload)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return HttpResponse(status=400)
     except Exception:
         import logging
         logging.getLogger(__name__).exception("razorpay_webhook processing failed for library %s", library_id)
-
+        return HttpResponse(status=500)
     return HttpResponse(status=200)
 
 

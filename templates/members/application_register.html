@@ -1,0 +1,347 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Apply for Membership · {{ library.library_name }} — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
+</head>
+<body>
+  <header class="auth-topbar">
+    <div class="auth-topbar-inner">
+      <a href="{% url 'home' %}" class="auth-topbar-brand">
+        {% include "components/auth/_brand_logo.html" %}
+        <span>{{ site_cfg.site_name }}</span>
+      </a>
+      <nav class="auth-topbar-nav" aria-label="Application navigation">
+        <a href="{% url 'members:application_directory' %}" class="auth-nav-pill">Change Library</a>
+        <a href="{% url 'members:application_tracking' %}" class="auth-nav-pill">Track Application</a>
+        <a href="{% url 'accounts:signin' %}" class="auth-nav-pill">Member Sign In</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="auth-page-container" style="max-width:880px;">
+    <div class="auth-page-hero">
+      <span class="auth-eyebrow">{{ library.library_name }} · {{ library.library_code }}</span>
+      <h1>Membership Application</h1>
+      <p>Complete the steps below to submit your application for librarian review. Your account is activated after verification and approval.</p>
+    </div>
+
+    <section class="auth-card is-wide" aria-label="Membership application form">
+      {% if errors %}
+        <div class="auth-alert error" role="alert">
+          <div>
+            <strong>Please review the highlighted fields below.</strong>
+            {% if errors.form %}<div>{{ errors.form }}</div>{% endif %}
+            {% if data %}
+              <div style="margin-top:4px; font-size:0.83rem;">If files were previously selected, please re-attach your profile photo and ID document before submitting.</div>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+
+      <div data-wizard data-initial-step="{% if errors.id_type or errors.identity_document or errors.identity_consent %}3{% elif errors.category %}2{% else %}1{% endif %}">
+        {% include "components/auth/_stepper.html" with stepper_label="Application progress" step_1_label="Personal Info" step_2_label="Membership" step_3_label="Identity Verify" step_4_label="Review & Submit" %}
+
+        <form method="post" enctype="multipart/form-data" novalidate>
+          {% csrf_token %}
+
+          <!-- Step 1: Personal Information -->
+          <div data-step-pane="1">
+            <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Personal Information</h2>
+            <p class="auth-card-subtitle" style="margin-bottom:18px;">Enter your legal name, contact details, and a clear profile photograph.</p>
+
+            <div class="auth-form-grid">
+              <div class="auth-field {% if errors.full_name %}is-invalid{% endif %}">
+                <label class="auth-label" for="full_name">Full Name <span class="auth-required">*</span></label>
+                <input
+                  id="full_name"
+                  name="full_name"
+                  class="auth-input"
+                  value="{{ data.full_name|default:'' }}"
+                  placeholder="Enter your full legal name"
+                  autocomplete="name"
+                  data-required-msg="Full name is required."
+                  required
+                />
+                <span class="auth-field-error {% if errors.full_name %}is-visible{% endif %}" data-client-error>{{ errors.full_name|default:'' }}</span>
+              </div>
+
+              <div class="auth-field {% if errors.date_of_birth %}is-invalid{% endif %}">
+                <label class="auth-label" for="date_of_birth">Date of Birth <span class="auth-required">*</span></label>
+                <input
+                  id="date_of_birth"
+                  type="date"
+                  name="date_of_birth"
+                  class="auth-input"
+                  value="{{ data.date_of_birth|default:'' }}"
+                  data-past-date
+                  data-required-msg="Date of birth is required."
+                  required
+                />
+                <span class="auth-field-error {% if errors.date_of_birth %}is-visible{% endif %}" data-client-error>{{ errors.date_of_birth|default:'' }}</span>
+              </div>
+
+              <div class="auth-field {% if errors.email %}is-invalid{% endif %}">
+                <label class="auth-label" for="email">Email Address <span class="auth-required">*</span></label>
+                <input
+                  id="email"
+                  type="email"
+                  name="email"
+                  class="auth-input"
+                  value="{{ data.email|default:'' }}"
+                  placeholder="you@example.com"
+                  autocomplete="email"
+                  data-required-msg="Email address is required."
+                  required
+                />
+                <span class="auth-hint">Used for OTP sign-in after approval and status updates.</span>
+                <span class="auth-field-error {% if errors.email %}is-visible{% endif %}" data-client-error>{{ errors.email|default:'' }}</span>
+              </div>
+
+              <div class="auth-field {% if errors.phone %}is-invalid{% endif %}">
+                <label class="auth-label" for="phone">Mobile Number (10 digits) <span class="auth-required">*</span></label>
+                <input
+                  id="phone"
+                  name="phone"
+                  class="auth-input"
+                  inputmode="numeric"
+                  maxlength="18"
+                  value="{{ data.phone|default:'' }}"
+                  placeholder="10-digit mobile number"
+                  autocomplete="tel"
+                  data-phone-ten
+                  data-required-msg="10-digit mobile number is required."
+                  required
+                />
+                <span class="auth-hint">Used alongside your Application ID to track status.</span>
+                <span class="auth-field-error {% if errors.phone %}is-visible{% endif %}" data-client-error>{{ errors.phone|default:'' }}</span>
+              </div>
+
+              <div class="auth-field is-full {% if errors.photo %}is-invalid{% endif %}">
+                <label class="auth-label" for="photo">Profile Photo <span class="auth-required">*</span></label>
+                <div
+                  class="auth-dropzone"
+                  data-dropzone
+                  data-max-bytes="2097152"
+                  data-allowed-mimes="image/jpeg,image/png,image/webp"
+                  data-type-error="Upload a JPG, PNG, or WebP image for your profile photo."
+                  data-size-error="Profile photo must be 2 MB or smaller."
+                >
+                  <input
+                    id="photo"
+                    type="file"
+                    name="photo"
+                    accept="image/jpeg,image/png,image/webp"
+                    data-required-msg="Please upload a profile photo."
+                    required
+                  />
+                  <div class="auth-dropzone-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  </div>
+                  <div class="auth-dropzone-title">Click to upload or drag &amp; drop profile photo</div>
+                  <div class="auth-dropzone-sub">JPG, PNG, or WebP · Maximum 2 MB · Printed on your library ID card</div>
+                </div>
+                <div class="auth-file-preview is-hidden" data-file-preview>
+                  <img class="auth-file-thumb is-hidden" data-file-thumb alt="Selected profile photo preview" />
+                  <div class="auth-file-meta">
+                    <div class="auth-file-name" data-file-name></div>
+                    <div class="auth-file-size" data-file-size></div>
+                  </div>
+                </div>
+                <span class="auth-field-error {% if errors.photo %}is-visible{% endif %}" data-file-error>{{ errors.photo|default:'' }}</span>
+              </div>
+            </div>
+
+            <div class="auth-actions-row">
+              <a href="{% url 'members:application_directory' %}" class="auth-btn auth-btn-secondary">← Back to Directory</a>
+              <button type="button" class="auth-btn auth-btn-primary" data-next-step>Continue to Membership →</button>
+            </div>
+          </div>
+
+          <!-- Step 2: Membership Information -->
+          <div data-step-pane="2" class="is-hidden">
+            <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Membership Information</h2>
+            <p class="auth-card-subtitle" style="margin-bottom:18px;">Confirm the library and membership category for your application.</p>
+
+            <div class="auth-review-section">
+              <div class="auth-kv-grid">
+                <div>
+                  <div class="auth-kv-label">Target Library</div>
+                  <div class="auth-kv-value">{{ library.library_name }}</div>
+                </div>
+                <div>
+                  <div class="auth-kv-label">Library Code &amp; Location</div>
+                  <div class="auth-kv-value">{{ library.library_code }} · {{ library.district }}{% if library.state %}, {{ library.state }}{% endif %}</div>
+                </div>
+                <div>
+                  <div class="auth-kv-label">Membership Category</div>
+                  <div class="auth-kv-value">
+                    <span class="auth-status-badge is-submitted">General Member</span>
+                    <input type="hidden" name="category" value="general" />
+                  </div>
+                </div>
+                <div>
+                  <div class="auth-kv-label">Library Type</div>
+                  <div class="auth-kv-value">{{ library.get_institute_type_display }}</div>
+                </div>
+              </div>
+              {% if errors.category %}
+                <div class="auth-field-error is-visible" style="margin-top:10px;">{{ errors.category }}</div>
+              {% endif %}
+            </div>
+
+            <div class="auth-alert" role="note">
+              <span>Public online registration creates a <strong>General Member</strong> application. Students and Teachers of institutional libraries are added directly by their school/college staff without self-registration.</span>
+            </div>
+
+            <div class="auth-actions-row">
+              <button type="button" class="auth-btn auth-btn-secondary" data-prev-step>← Back</button>
+              <button type="button" class="auth-btn auth-btn-primary" data-next-step>Continue to Identity Verification →</button>
+            </div>
+          </div>
+
+          <!-- Step 3: Identity Verification -->
+          <div data-step-pane="3" class="is-hidden">
+            <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Identity Verification</h2>
+            <p class="auth-card-subtitle" style="margin-bottom:18px;">Provide one government-issued photo ID document for secure encrypted review.</p>
+
+            <div class="auth-form-grid">
+              <div class="auth-field is-full {% if errors.id_type %}is-invalid{% endif %}">
+                <label class="auth-label" for="id_type">Government ID Type <span class="auth-required">*</span></label>
+                <select id="id_type" name="id_type" class="auth-select" data-required-msg="Select a government ID type." required>
+                  <option value="">Select Government ID Type</option>
+                  <option value="aadhaar" {% if data.id_type == 'aadhaar' %}selected{% endif %}>Aadhaar Card (masked copy accepted)</option>
+                  <option value="voter" {% if data.id_type == 'voter' %}selected{% endif %}>Voter ID Card</option>
+                  <option value="passport" {% if data.id_type == 'passport' %}selected{% endif %}>Passport</option>
+                  <option value="driving" {% if data.id_type == 'driving' %}selected{% endif %}>Driving Licence</option>
+                  <option value="other" {% if data.id_type == 'other' %}selected{% endif %}>Other Government-Issued Photo ID</option>
+                </select>
+                <span class="auth-hint">No ID number input is requested for your privacy.</span>
+                <span class="auth-field-error {% if errors.id_type %}is-visible{% endif %}" data-client-error>{{ errors.id_type|default:'' }}</span>
+              </div>
+
+              <div class="auth-field is-full {% if errors.identity_document %}is-invalid{% endif %}">
+                <label class="auth-label" for="identity_document">Government ID Card Upload <span class="auth-required">*</span></label>
+                <div
+                  class="auth-dropzone"
+                  data-dropzone
+                  data-max-bytes="5242880"
+                  data-allowed-mimes="image/jpeg,image/png,image/webp,application/pdf"
+                  data-type-error="Upload a JPG, PNG, WebP image or PDF document."
+                  data-size-error="Identity document must be 5 MB or smaller."
+                >
+                  <input
+                    id="identity_document"
+                    type="file"
+                    name="identity_document"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    data-required-msg="Please upload one government-issued identity document."
+                    required
+                  />
+                  <div class="auth-dropzone-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  </div>
+                  <div class="auth-dropzone-title">Click to upload or drag &amp; drop ID card (Image or PDF)</div>
+                  <div class="auth-dropzone-sub">JPG, PNG, WebP, or PDF · Maximum 5 MB · Encrypted in storage</div>
+                </div>
+                <div class="auth-file-preview is-hidden" data-file-preview>
+                  <img class="auth-file-thumb is-hidden" data-file-thumb alt="Selected identity document preview" />
+                  <div class="auth-file-meta">
+                    <div class="auth-file-name" data-file-name></div>
+                    <div class="auth-file-size" data-file-size></div>
+                  </div>
+                </div>
+                <span class="auth-field-error {% if errors.identity_document %}is-visible{% endif %}" data-file-error>{{ errors.identity_document|default:'' }}</span>
+              </div>
+
+              <div class="auth-field is-full {% if errors.identity_consent %}is-invalid{% endif %}">
+                <label class="auth-checkbox-card" for="identity_consent">
+                  <input
+                    id="identity_consent"
+                    type="checkbox"
+                    name="identity_consent"
+                    {% if data.identity_consent == 'on' %}checked{% endif %}
+                    data-required-msg="Consent is required to store and review your identity document."
+                    required
+                  />
+                  <span>
+                    I consent to <strong>{{ library.library_name }}</strong> securely storing and reviewing this encrypted identity document for membership verification. <span class="auth-required">*</span>
+                  </span>
+                </label>
+                <span class="auth-field-error {% if errors.identity_consent %}is-visible{% endif %}" data-client-error>{{ errors.identity_consent|default:'' }}</span>
+              </div>
+            </div>
+
+            <div class="auth-actions-row">
+              <button type="button" class="auth-btn auth-btn-secondary" data-prev-step>← Back</button>
+              <button type="button" class="auth-btn auth-btn-primary" data-next-step>Review Application →</button>
+            </div>
+          </div>
+
+          <!-- Step 4: Review and Submit -->
+          <div data-step-pane="4" class="is-hidden">
+            <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Review &amp; Submit</h2>
+            <p class="auth-card-subtitle" style="margin-bottom:18px;">Verify all details and previews before submitting your application.</p>
+
+            <div class="auth-review-section">
+              <div class="auth-review-head">
+                <span class="auth-review-title">Personal Information</span>
+                <button type="button" class="auth-btn auth-btn-ghost" data-jump-step="1">Edit</button>
+              </div>
+              <div class="auth-kv-grid">
+                <div><div class="auth-kv-label">Full Name</div><div class="auth-kv-value" data-review-for="full_name">—</div></div>
+                <div><div class="auth-kv-label">Date of Birth</div><div class="auth-kv-value" data-review-for="date_of_birth">—</div></div>
+                <div><div class="auth-kv-label">Email Address</div><div class="auth-kv-value" data-review-for="email">—</div></div>
+                <div><div class="auth-kv-label">Mobile Number</div><div class="auth-kv-value" data-review-for="phone">—</div></div>
+                <div>
+                  <div class="auth-kv-label">Profile Photo</div>
+                  <div class="auth-kv-value" data-review-for="photo">—</div>
+                  <img class="auth-file-thumb is-hidden" style="margin-top:8px;" data-review-img-for="photo" alt="Profile photo review" />
+                </div>
+              </div>
+            </div>
+
+            <div class="auth-review-section">
+              <div class="auth-review-head">
+                <span class="auth-review-title">Membership &amp; Identity</span>
+                <button type="button" class="auth-btn auth-btn-ghost" data-jump-step="3">Edit</button>
+              </div>
+              <div class="auth-kv-grid">
+                <div><div class="auth-kv-label">Library</div><div class="auth-kv-value">{{ library.library_name }}</div></div>
+                <div><div class="auth-kv-label">Category</div><div class="auth-kv-value">General Member</div></div>
+                <div><div class="auth-kv-label">Government ID Type</div><div class="auth-kv-value" data-review-for="id_type">—</div></div>
+                <div>
+                  <div class="auth-kv-label">ID Document File</div>
+                  <div class="auth-kv-value" data-review-for="identity_document">—</div>
+                  <img class="auth-file-thumb is-hidden" style="margin-top:8px;" data-review-img-for="identity_document" alt="Identity document review" />
+                </div>
+              </div>
+            </div>
+
+            <div class="auth-upload-progress is-hidden" data-upload-progress role="status">
+              <div style="font-size:0.86rem; font-weight:700; color:var(--auth-cyan-active);">
+                Encrypting documents and submitting your application...
+              </div>
+              <div class="auth-progress-bar"><div class="auth-progress-fill"></div></div>
+            </div>
+
+            <div class="auth-actions-row">
+              <button type="button" class="auth-btn auth-btn-secondary" data-prev-step>← Back</button>
+              <button type="submit" class="auth-btn auth-btn-primary" data-loading-text="Submitting Application...">
+                <span class="auth-spinner" aria-hidden="true"></span>
+                <span data-btn-label>Submit Application</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+</body>
+</html>

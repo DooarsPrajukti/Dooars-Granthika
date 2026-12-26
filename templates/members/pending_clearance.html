@@ -22,19 +22,19 @@
     </div>
   </div>
 
-  <!-- Stats Banner -->
-  <div style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); border-radius: 12px; padding: 2rem; margin-bottom: 2rem; color: white;">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2rem;">
+  <!-- Stats Summary Card -->
+  <div style="background: #FFFFFF; border: 1px solid #E5E9EF; border-left: 4px solid #D97706; border-radius: 14px; padding: 20px 24px; margin-bottom: 20px; color: #263445; box-shadow: 0 1px 3px rgba(15,23,42,.05);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
       <div>
         {# total_count is a plain int from the view — always correct even when paginated #}
-        <h2 style="margin: 0; font-size: 2.5rem;">{{ total_count }}</h2>
-        <p style="margin: 0.5rem 0 0; font-size: 1.125rem; opacity: 0.9;">Members Pending Clearance</p>
+        <p style="margin: 0 0 4px; font-size: 0.875rem; font-weight: 600; color: #64748B;">Members Pending Clearance</p>
+        <h2 style="margin: 0; font-size: 2rem; font-weight: 800; color: #263445;">{{ total_count }}</h2>
       </div>
-      <div style="display: flex; gap: 1rem;">
-        <a href="{% url 'members:cleared_members' %}" class="btn" style="background: white; color: #f59e0b;">
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="{% url 'members:cleared_members' %}" class="btn btn-primary">
           <i class="fas fa-check-circle"></i> Cleared Members
         </a>
-        <a href="{% url 'members:clearance_check' %}" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 2px solid white;">
+        <a href="{% url 'members:clearance_check' %}" class="btn btn-secondary">
           <i class="fas fa-search"></i> Check Clearance
         </a>
       </div>
@@ -100,6 +100,7 @@
             <th>Member ID</th>
             <th>Reason</th>
             <th>Requested On</th>
+            <th>Request Details / Audit</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -111,9 +112,20 @@
             <td>{{ req.get_reason_display }}{% if req.notes %} — <small style="color:#64748b;">{{ req.notes|truncatechars:60 }}</small>{% endif %}</td>
             <td>{{ req.created_at|date:"M d, Y" }}</td>
             <td>
-              <a href="{% url 'members:clearance_check' %}?member_id={{ req.member.member_id|urlencode }}" class="btn btn-primary btn-sm">
-                <i class="fas fa-clipboard-check"></i> Review &amp; Issue
-              </a>
+              <details><summary>View history</summary>
+                {% for entry in req.audit_entries.all %}
+                <div style="font-size:12px;color:#64748b;">{{ entry.created_at|date:"d M Y H:i" }} — {{ entry.from_status|default:"New" }} → {{ entry.to_status }}{% if entry.reason %}: {{ entry.reason }}{% endif %}</div>
+                {% endfor %}
+              </details>
+            </td>
+            <td>
+              <form method="post" action="{% url 'members:clearance_request_action' req.pk %}" style="display:grid;gap:6px;min-width:210px;">
+                {% csrf_token %}
+                <input type="text" name="reason" maxlength="500" class="form-control" placeholder="Admin note / rejection reason">
+                <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm"><i class="fas fa-check"></i> Approve &amp; Clear</button>
+                <button type="submit" name="action" value="reject" class="btn btn-secondary btn-sm" onclick="return confirm('Reject this clearance request? A reason is required.');"><i class="fas fa-times"></i> Reject</button>
+                <button type="submit" name="action" value="cancel" class="btn btn-secondary btn-sm" onclick="return confirm('Cancel this clearance request? A reason is required.');"><i class="fas fa-ban"></i> Cancel</button>
+              </form>
             </td>
           </tr>
           {% endfor %}
@@ -252,13 +264,13 @@
                 <i class="fas fa-eye"></i>
               </a>
               {# sendReminder() defined in pending_clearance.js — POSTs to send-reminder URL #}
-              <button class="action-icon reminder"
+              <button type="button" class="action-icon reminder"
                       onclick="sendReminder({{ member.pk }})"
                       title="Send Reminder">
                 <i class="fas fa-bell"></i>
               </button>
               {# markCleared() defined in pending_clearance.js — POSTs to mark-cleared URL with Accept: application/json #}
-              <button class="action-icon mark-cleared"
+              <button type="button" class="action-icon mark-cleared"
                       onclick="markCleared({{ member.pk }})"
                       title="Mark as Cleared">
                 <i class="fas fa-check"></i>

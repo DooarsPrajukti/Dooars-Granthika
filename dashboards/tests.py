@@ -211,7 +211,7 @@ class AdminPreBookingAndNotificationsTests(TestCase):
         self.assertEqual(notif.target_copy_id, self.copy.copy_id)
         self.assertIn(self.copy.copy_id, notif.message)
 
-    def test_prebooking_assigns_specific_book_copy_and_notification_prefills_issue_form(self):
+    def test_prebooking_assigns_copy_and_notifications_use_qr_instead_of_manual_issue(self):
         from transactions.models import Transaction
 
         copy2 = BookCopy.objects.create(
@@ -240,51 +240,26 @@ class AdminPreBookingAndNotificationsTests(TestCase):
         self.assertEqual(pb_teacher.status, BookPreBooking.STATUS_PENDING)
         self.assertEqual(pb_teacher.book_copy_id, self.copy.pk)
 
-        # Admin notifications page & dashboard include both member_id and book_id=<copy_id> on Issue Book links
+        # Reservation notifications no longer offer a manual Issue link; QR pickup is the pre-booking flow.
         self.client.force_login(self.admin_user)
         expected_query = f"member_id={self.student.member_id}&book_id={copy2.copy_id}"
 
         notif_resp = self.client.get(reverse("dashboard:notifications"))
         self.assertEqual(notif_resp.status_code, 200)
         notif_html = notif_resp.content.decode("utf-8")
-        self.assertIn(expected_query, notif_html)
+        self.assertNotIn(expected_query, notif_html)
         self.assertIn(copy2.copy_id, notif_html)
 
         dash_resp = self.client.get(reverse("dashboard:admin_dashboard"))
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertIn(expected_query, dash_resp.content.decode("utf-8"))
-
-        # Clicking Issue Book from notification pre-fills both Member ID and Book Copy ID in Issue Form
-        issue_url = f"{reverse('transactions:issue_book')}?{expected_query}"
-        issue_get = self.client.get(issue_url)
-        self.assertEqual(issue_get.status_code, 200)
-        issue_html = issue_get.content.decode("utf-8")
-        self.assertIn(f'value="{self.student.member_id}"', issue_html)
-        self.assertIn(f'value="{copy2.copy_id}"', issue_html)
-        self.assertIn(f'value="{self.student.pk}"', issue_html)
-        self.assertIn(f'value="{copy2.pk}"', issue_html)
-
-        # Submitting the pre-filled form issues copy2 to student and fulfills the pre-booking
-        issue_post = self.client.post(
-            issue_url,
-            {
-                "member": self.student.pk,
-                "book": self.book.pk,
-                "book_copy": copy2.pk,
-                "member_id": self.student.member_id,
-                "book_copy_id": copy2.copy_id,
-                "issue_date": date.today().isoformat(),
-                "notes": "Pre-booking pickup",
-            },
-        )
-        self.assertEqual(issue_post.status_code, 302)
-
-        txn = Transaction.objects.get(library=self.library, member=self.student, book_copy=copy2)
-        self.assertEqual(txn.status, Transaction.STATUS_ISSUED)
+        dash_html = dash_resp.content.decode("utf-8")
+        self.assertNotIn(expected_query, dash_html)
+        self.assertIn('id="pickupApprovalModal"', dash_html)
+        self.assertNotIn("Pickup Approvals", dash_html)
+        # Manual issue remains available separately from the pre-booking notification flow.
+        self.assertIn(reverse("transactions:issue_book"), dash_html)
         pb.refresh_from_db()
-        self.assertEqual(pb.status, BookPreBooking.STATUS_FULFILLED)
-        stu_notif = LibraryNotification.objects.get(library=self.library, prebooking=pb)
-        self.assertTrue(stu_notif.is_read)
+        self.assertEqual(pb.status, BookPreBooking.STATUS_READY)
 
     def test_returned_specific_copy_reassigns_conflicting_pending_copy(self):
         copy2 = BookCopy.objects.create(
@@ -318,3 +293,72 @@ class AdminPreBookingAndNotificationsTests(TestCase):
         self.assertEqual(pb_first.status, BookPreBooking.STATUS_READY)
         self.assertEqual(pb_first.book_copy_id, copy2.pk)
         self.assertEqual(pb_second.book_copy_id, self.copy.pk)
+
+    def test_registration_notification_banner_direct_action_and_auto_mark_seen(self):
+        from dashboards.services import create_library_notification
+
+        notif = create_library_notification(
+            self.library,
+            "New member application: Riya",
+            "Submitted application DG-2026-0001.",
+            notif_type=LibraryNotification.TYPE_APPLICATION,
+            link_url=reverse("members:member_applications"),
+        )
+        self.client.force_login(self.admin_user)
+
+        dash_resp = self.client.get(reverse("dashboard:admin_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        dash_html = dash_resp.content.decode("utf-8")
+        self.assertIn(reverse("dashboard:notification_open", args=[notif.pk]), dash_html)
+        self.assertIn("Review Application", dash_html)
+
+        # Opening notifications page automatically marks viewed notifications read
+        notif_page = self.client.get(reverse("dashboard:notifications"))
+        self.assertEqual(notif_page.status_code, 200)
+        notif.refresh_from_db()
+        self.assertTrue(notif.is_read)
+
+        # Clicking notification_open marks unread notification seen and redirects directly to link_url
+        notif2 = create_library_notification(
+            self.library,
+            "New member registration: Soma",
+            "Self-registration pending.",
+            notif_type=LibraryNotification.TYPE_GENERAL,
+            link_url=reverse("members:member_registrations"),
+        )
+        open_resp = self.client.get(reverse("dashboard:notification_open", args=[notif2.pk]))
+        self.assertEqual(open_resp.status_code, 302)
+        self.assertEqual(open_resp.headers["Location"], reverse("members:member_registrations"))
+        notif2.refresh_from_db()
+        self.assertTrue(notif2.is_read)
+
+        # mark_seen endpoint marks unread notifications seen via POST
+        notif3 = create_library_notification(
+            self.library,
+            "New registration check",
+            "Testing seen endpoint.",
+            notif_type=LibraryNotification.TYPE_GENERAL,
+            link_url=reverse("members:member_registrations"),
+        )
+        seen_resp = self.client.post(
+            reverse("dashboard:notifications_mark_seen"),
+            {"notification_id": notif3.pk},
+        )
+        self.assertEqual(seen_resp.status_code, 200)
+        self.assertEqual(seen_resp.json()["unread_count"], 0)
+        notif3.refresh_from_db()
+        self.assertTrue(notif3.is_read)
+
+    def test_members_list_filter_panel_hidden_until_toggled_or_active(self):
+        self.client.force_login(self.admin_user)
+        resp = self.client.get(reverse("members:members_list"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn('id="toggleFiltersBtn"', html)
+        self.assertIn('id="membersFilterPanel"', html)
+        self.assertRegex(html, r'id="membersFilterPanel"[^>]*\bhidden\b')
+
+        filtered = self.client.get(reverse("members:members_list") + "?status=active")
+        self.assertEqual(filtered.status_code, 200)
+        f_html = filtered.content.decode("utf-8")
+        self.assertNotRegex(f_html, r'id="membersFilterPanel"[^>]*\bhidden\b')

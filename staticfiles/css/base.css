@@ -6,44 +6,44 @@
    CSS VARIABLES — Blue/White Palette
    ===================================================================== */
 :root {
-  /* Brand blues */
-  --blue-900:  #0f172a;
-  --blue-800:  #1e3a5f;
-  --blue-700:  #1d4ed8;
-  --blue-600:  #2563eb;
-  --blue-500:  #3b82f6;
-  --blue-400:  #60a5fa;
-  --blue-300:  #93c5fd;
-  --blue-100:  #dbeafe;
-  --blue-50:   #eff6ff;
+  /* Brand blues & cyan/teal system tokens */
+  --blue-900:  #0E7490;
+  --blue-800:  #0891B2;
+  --blue-700:  #1D4ED8;
+  --blue-600:  #2563EB;
+  --blue-500:  #06B6D4;
+  --blue-400:  #22D3EE;
+  --blue-300:  #67E8F9;
+  --blue-100:  #CFFAFE;
+  --blue-50:   #ECFEFF;
 
   /* Accent */
-  --accent:        #2563eb;
-  --accent-hover:  #1d4ed8;
-  --accent-light:  #eff6ff;
+  --accent:        var(--primary-color, #2563EB);
+  --accent-hover:  #1D4ED8;
+  --accent-light:  #EFF6FF;
   --accent-glow:   rgba(37, 99, 235, 0.2);
 
-  /* Neutrals */
-  --text-dark:    #0f172a;
-  --text-body:    #334155;
-  --text-muted:   #64748b;
-  --text-light:   #94a3b8;
-  --bg-page:      #f8faff;
-  --bg-white:     #ffffff;
-  --bg-subtle:    #f1f5f9;
-  --border:       #e2e8f0;
-  --border-focus: #93c5fd;
+  /* Neutrals — Pure White canvas */
+  --text-dark:    #273244;
+  --text-body:    #273244;
+  --text-muted:   #64748B;
+  --text-light:   #94A3B8;
+  --bg-page:      #FFFFFF;
+  --bg-white:     #FFFFFF;
+  --bg-subtle:    #F8FAFC;
+  --border:       #E5E7EB;
+  --border-focus: #06B6D4;
 
   /* Shadows */
-  --shadow-xs: 0 1px 3px rgba(15,23,42,0.06), 0 1px 2px rgba(15,23,42,0.04);
-  --shadow-sm: 0 4px 6px rgba(15,23,42,0.05), 0 2px 4px rgba(15,23,42,0.04);
-  --shadow-md: 0 10px 25px rgba(15,23,42,0.08), 0 4px 10px rgba(15,23,42,0.04);
-  --shadow-lg: 0 20px 40px rgba(15,23,42,0.10), 0 8px 16px rgba(15,23,42,0.05);
-  --shadow-xl: 0 30px 60px rgba(15,23,42,0.14), 0 12px 24px rgba(15,23,42,0.06);
-  --shadow-blue: 0 8px 24px rgba(37,99,235,0.25);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.08);
+  --shadow-xl: 0 18px 36px rgba(0, 0, 0, 0.10);
+  --shadow-blue: 0 8px 24px rgba(37, 99, 235, 0.22);
 
-  /* Header */
-  --header-bg:     #0f172a;
+  /* Header — Unified Cyan Brand Bar */
+  --header-bg:     #06B6D4;
   --header-height: 76px;
 
   /* Transitions */
@@ -94,23 +94,23 @@ ul { list-style: none; }
    HEADER & NAVIGATION
    ===================================================================== */
 .main-header {
-  background: var(--header-bg);
-  color: white;
+  background: #06B6D4;
+  color: #FFFFFF;
   padding: 0;
   position: fixed;
   top: 0;
   width: 100%;
   z-index: 1000;
-  box-shadow: 0 1px 0 rgba(255,255,255,0.05), 0 4px 20px rgba(0,0,0,0.3);
+  box-shadow: 0 2px 12px rgba(14, 116, 144, 0.18);
   transition: var(--transition);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 .main-header.scrolled {
-  background: rgba(15,23,42,0.97);
+  background: #0891B2;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+  box-shadow: 0 4px 20px rgba(14, 116, 144, 0.24);
 }
 
 .header-container {
@@ -157,7 +157,7 @@ ul { list-style: none; }
 .brand-name {
   font-size: 1.1rem;
   font-weight: 700;
-  color: white;
+  color: #FFFFFF;
   margin: 0;
   line-height: 1.2;
   letter-spacing: -0.02em;
@@ -165,9 +165,9 @@ ul { list-style: none; }
 
 .brand-subtitle {
   font-size: 0.65rem;
-  color: var(--blue-300);
+  color: rgba(255, 255, 255, 0.92);
   margin: 0;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -182,9 +182,9 @@ ul { list-style: none; }
 }
 
 .nav-link {
-  color: rgba(255,255,255,0.75);
+  color: rgba(255, 255, 255, 0.95);
   font-size: 0.9rem;
-  font-weight: 500;
+  font-weight: 600;
   padding: 0.5rem 0.875rem;
   border-radius: var(--radius-sm);
   transition: var(--transition);
@@ -192,13 +192,13 @@ ul { list-style: none; }
 }
 
 .nav-link:hover {
-  color: white;
-  background: rgba(255,255,255,0.08);
+  color: #FFFFFF;
+  background: #0891B2;
 }
 
 .nav-link.active {
-  color: white;
-  background: rgba(37,99,235,0.35);
+  color: #FFFFFF;
+  background: #0E7490;
 }
 
 .nav-link::after { display: none; }
@@ -227,8 +227,8 @@ ul { list-style: none; }
 
 .auth-buttons .btn-outline {
   background: transparent;
-  color: rgba(255,255,255,0.85);
-  border: 1.5px solid rgba(255,255,255,0.2);
+  color: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
 }
 
 .auth-buttons .btn-outline:hover {
@@ -348,6 +348,23 @@ ul { list-style: none; }
   box-shadow: none;
 }
 
+.btn.btn-logout {
+  background: linear-gradient(135deg, #B65A56 0%, #B15358 100%);
+  color: #ffffff;
+  border: 1px solid #AC4D52;
+  box-shadow: 0 3px 9px rgba(177, 83, 88, .18), inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+.btn.btn-logout:hover {
+  background: linear-gradient(135deg, #A54B50 0%, #994047 100%);
+  border-color: #994047;
+  color: #ffffff;
+  box-shadow: 0 5px 12px rgba(153, 64, 71, .22), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.btn.btn-logout:focus-visible {
+  outline: 3px solid rgba(177, 83, 88, .32);
+  outline-offset: 2px;
+}
+
 .btn-outline-blue {
   background: transparent;
   color: var(--blue-600);
@@ -368,10 +385,10 @@ ul { list-style: none; }
 .page-header {
   text-align: center;
   padding: 6rem 2rem 4rem;
-  background: linear-gradient(160deg, var(--blue-900) 0%, var(--blue-800) 60%, #1e3a6e 100%);
+  background: linear-gradient(145deg, #06B6D4 0%, #0891B2 55%, #0E7490 100%);
   position: relative;
   overflow: hidden;
-  color: white;
+  color: #FFFFFF;
 }
 
 .page-header::before {
@@ -420,9 +437,11 @@ ul { list-style: none; }
 /* =====================================================================
    SECTIONS
    ===================================================================== */
-.content-section { padding: 5rem 2rem; }
+.content-section { padding: 5rem 2rem; background: #FFFFFF; }
 .content-section.alternate-bg {
-  background: linear-gradient(180deg, var(--bg-subtle) 0%, var(--bg-page) 100%);
+  background: #FFFFFF;
+  border-top: 1px solid #E5E7EB;
+  border-bottom: 1px solid #E5E7EB;
 }
 
 .content-container { max-width: 1200px; margin: 0 auto; }
@@ -486,11 +505,11 @@ ul { list-style: none; }
    FOOTER
    ===================================================================== */
 .main-footer {
-  background: var(--blue-900);
-  color: white;
+  background: #0E7490;
+  color: #FFFFFF;
   padding: 4rem 2rem 1.5rem;
   margin-top: 0;
-  border-top: 1px solid rgba(255,255,255,0.05);
+  border-top: 4px solid #06B6D4;
 }
 
 .footer-container {
@@ -505,7 +524,7 @@ ul { list-style: none; }
 .footer-section h3,
 .footer-section h4 {
   margin-bottom: 1.25rem;
-  color: white;
+  color: #FFFFFF;
   font-weight: 700;
   font-size: 0.875rem;
   text-transform: uppercase;
@@ -513,7 +532,7 @@ ul { list-style: none; }
 }
 
 .footer-section p {
-  color: rgba(255,255,255,0.55);
+  color: rgba(255, 255, 255, 0.88);
   line-height: 1.7;
   font-size: 0.9rem;
 }
@@ -522,7 +541,7 @@ ul { list-style: none; }
 .footer-section ul li { margin-bottom: 0.625rem; }
 
 .footer-section a {
-  color: rgba(255,255,255,0.55);
+  color: rgba(255, 255, 255, 0.88);
   text-decoration: none;
   font-size: 0.9rem;
   transition: var(--transition);
@@ -532,18 +551,18 @@ ul { list-style: none; }
 }
 
 .footer-section a:hover {
-  color: var(--blue-300);
+  color: #FFFFFF;
 }
 
 .footer-bottom {
   text-align: center;
   padding-top: 2rem;
-  border-top: 1px solid rgba(255,255,255,0.07);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .footer-bottom p {
   margin: 0.375rem 0;
-  color: rgba(255,255,255,0.35);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 0.8125rem;
 }
 
@@ -646,9 +665,9 @@ ul { list-style: none; }
     flex-direction: column;
     width: 100%;
     gap: 0;
-    background: var(--blue-900);
-    border-top: 1px solid rgba(255,255,255,0.07);
-    box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+    background: #06B6D4;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 12px 32px rgba(14, 116, 144, 0.25);
     z-index: 999;
     padding: 0.5rem 0 1rem;
     box-sizing: border-box;
@@ -661,17 +680,17 @@ ul { list-style: none; }
 
   .main-nav .nav-link {
     padding: 0.875rem 1.25rem;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
     width: 100%;
     font-size: 0.9375rem;
-    color: rgba(255,255,255,0.8);
+    color: #FFFFFF;
     border-radius: 0;
   }
 
   .main-nav .nav-link:hover,
   .main-nav .nav-link.active {
-    background: rgba(37,99,235,0.2);
-    color: var(--blue-300);
+    background: #0E7490;
+    color: #FFFFFF;
     padding-left: 1.75rem;
   }
 

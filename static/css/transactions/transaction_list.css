@@ -312,16 +312,16 @@ body {
 }
 
 .data-table thead tr {
-  background: var(--grey-50);
-  border-bottom: 1.5px solid var(--grey-200);
+  background: #E4F4FC;
+  border-bottom: 2px solid #BCE2F4;
 }
 
 .data-table th {
-  padding: 11px 16px;
+  padding: 12px 15px;
   text-align: center;
   font-family: 'DM Sans', sans-serif;
-  font-size: 11.5px; font-weight: 600;
-  color: var(--grey-500);
+  font-size: 11.5px; font-weight: 700;
+  color: #263445;
   text-transform: uppercase; letter-spacing: .05em;
   white-space: nowrap;
   user-select: none;
@@ -366,45 +366,26 @@ body {
    Actions (col 9): 190px wide, right: 0
    ════════════════════════════════════════════════════════ */
 
-/* Actions — rightmost sticky, contains status + buttons */
+/* Actions — rightmost sticky (pinned dynamically via table_overflow.js when wide) */
 .td-actions,
 .th-actions {
-  position: sticky;
-  right: 0;
-  z-index: 3;
   width: 190px;
-  min-width: 190px;
-  max-width: 190px;
-  background: #ffffff !important;
+  min-width: 170px;
   padding: 10px 12px;
-  border-left: 2px solid var(--grey-200);
-  box-shadow: -4px 0 12px rgba(15,34,64,.08);
+  border-left: 1px solid var(--grey-200);
   text-align: center;
   vertical-align: middle;
 }
 .th-actions {
-  background: #f8fafc !important;
-  text-align: left;
-  padding: 11px 12px;
+  background: #E4F4FC !important;
+  color: #263445 !important;
+  text-align: center;
+  padding: 12px 12px;
 }
 
-/* Fine */
-.td-fine,
-.data-table thead th:nth-child(8) {
-  position: sticky;
-  right: 190px;
-  z-index: 3;
-  width: 90px;
-  min-width: 90px;
-  max-width: 90px;
-  background: #ffffff !important;
+.td-fine {
   text-align: right;
-  padding-right: 12px;
-}
-.data-table thead th:nth-child(8) {
-  background: #f8fafc !important;
-  text-align: center;
-  padding-right: 0;
+  padding-right: 14px;
 }
 
 
@@ -601,5 +582,4 @@ body {
 @media (max-width: 768px) {
   .page-header { flex-direction: column; }
   .stats-bar   { gap: 8px; }
-  .data-table .td-book { display: none; }
 }

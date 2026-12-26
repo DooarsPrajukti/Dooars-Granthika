@@ -303,15 +303,16 @@
   position: relative; z-index: 1;
   opacity: 0;
   animation: fadeInUp 0.7s ease-out 1.1s forwards;
-  background: white;
-  color: var(--blue-700);
+  background: #FFFFFF;
+  color: #1D4ED8;
+  border: 1.5px solid #FFFFFF;
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0,0,0,0.2);
 }
 
 .cta-section .btn:hover {
-  background: var(--blue-50);
-  color: var(--blue-800);
+  background: #EFF6FF;
+  color: #1E40AF;
 }
 
 /* Animations */
@@ -336,3 +337,18 @@ section, .content-section, .content-container,
   max-width: 100%;
   box-sizing: border-box;
 }
+
+/* Refined white/cyan plan presentation. Plan values remain server-rendered. */
+.page-header { padding:66px 24px 38px; background:linear-gradient(180deg,#f5fbfc,#fff); color:#18394a; }
+.page-header h1 { color:#173344; font-size:clamp(36px,5vw,54px); letter-spacing:-.05em; }
+.page-header p { max-width:640px; margin:12px auto 0; color:#687c86; font-size:14px; line-height:1.7; }
+.pricing-section { padding:28px 28px 74px; background:#fff; animation:none; opacity:1; }
+.pricing-container { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr)); align-items:stretch; gap:18px; max-width:1160px; }
+.pricing-card { padding:28px 24px 23px; border:1px solid #e2ecef; border-radius:15px; background:#fff; box-shadow:0 10px 28px rgba(25,69,84,.045); animation:none; opacity:1; transform:none; }
+.pricing-card.featured { border-color:#69c6d5; background:linear-gradient(180deg,#f6fdfe,#fff 45%); box-shadow:0 14px 35px rgba(8,127,156,.1); transform:translateY(-6px); }
+.featured-badge { border-radius:6px; background:#087f9c; color:#fff; font-size:10px; letter-spacing:.06em; }
+.pricing-header h3 { color:#214251; font-size:18px; }.price .amount { color:#14394b; font-size:38px; }.price .currency,.price .period { color:#71838c; }.pricing-description { min-height:42px; color:#74848d; font-size:12px; line-height:1.65; }
+.pricing-features { display:grid; gap:10px; margin:21px 0 24px; }.pricing-features li { color:#4c626e; font-size:11px; line-height:1.5; }.pricing-features .check { color:#079182; }
+.pricing-btn { width:100%; min-height:45px; border-radius:9px; font-size:12px; }.pricing-card .btn-primary { border-color:#087f9c; background:#087f9c; }.pricing-card .btn-outline { border-color:#cfe2e7; color:#087f9c; }
+.cta-section { padding:48px 24px; background:#f5fafb; color:#173344; }.cta-section h2 { color:#173344; font-size:clamp(25px,3vw,34px); }.cta-section p { color:#687c86; font-size:13px; }.cta-section .btn { opacity:1; animation:none; box-shadow:none; }.cta-section .btn-primary { border-color:#087f9c; background:#087f9c; color:#fff; }.cta-section .btn-outline { margin-right:8px; border-color:#d1e4e8; background:#fff; color:#087f9c; }
+@media(max-width:768px) { .pricing-section{padding:20px 20px 56px}.pricing-card.featured{transform:none}.pricing-card.featured:hover{transform:translateY(-3px)}.page-header{padding:52px 20px 28px}.price .amount{font-size:34px}.cta-section{padding:42px 20px} }

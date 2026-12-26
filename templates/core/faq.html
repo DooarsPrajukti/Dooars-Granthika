@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Frequently Asked Questions | {{ site_cfg.site_name }}{% endblock %}
+{% block meta_description %}Answers about library registration, plans, member applications, waiting lists and application tracking in Dooars Granthika.{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/core/secondary_pages.css' %}?v=20261225b">{% endblock %}
+{% block content %}
+<div class="public-page">
+  <section class="public-hero"><div class="public-container public-hero__inner"><span class="public-eyebrow">Help &amp; information</span><h1>Frequently asked questions.</h1><p>Clear answers about setting up a library and using the membership workflows available in Dooars Granthika.</p><div class="public-hero__actions"><a class="public-button public-button--primary" href="{% url 'contact' %}">Contact the team <span aria-hidden="true">→</span></a><a class="public-button public-button--quiet" href="{% url 'pricing' %}">Review plans</a></div></div></section>
+  <section class="public-content"><div class="public-container public-faq-layout"><aside class="public-faq-aside"><span class="public-section-label">Need a hand?</span><h2>We can help you find the right next step.</h2><p>For questions about your institution, registration or an application, contact us with the details you are comfortable sharing.</p><a class="public-text-link" href="{% url 'contact' %}">Get in touch <span aria-hidden="true">→</span></a></aside><div class="public-faq-list">
+    <details><summary>How do I register a library?</summary><p>Use the library registration form. The registration flow verifies the institution email with a one-time code before completing registration.</p></details>
+    <details><summary>Where can I see plan limits and included features?</summary><p>The Pricing page displays the active configured plans, limits and feature entitlements. The active subscription controls which subscription-based features are available.</p></details>
+    <details><summary>Can someone apply online for any library?</summary><p>Public self-registration is available for general libraries that are set up for applications and have an active subscription. Students and teachers at academic institutions are registered through institutional staff.</p></details>
+    <details><summary>What happens when a library has reached its member limit?</summary><p>The application can still be submitted and is placed on the waiting list. It does not activate the applicant or increase the library’s member limit.</p></details>
+    <details><summary>How can an applicant check an application?</summary><p>Open Track Application and provide the application number together with the registered phone number. The matching application status is then shown in a time-limited session.</p></details>
+    <details><summary>Do all plans include every feature?</summary><p>No. Limits and optional features depend on the active plan. Check the plan details or contact us if a specific entitlement is unclear.</p></details>
+    <details><summary>Can members request books or pre-book copies?</summary><p>The portal includes book acquisition requests and pre-booking workflows. Availability depends on the library’s plan settings and the relevant book or copy.</p></details>
+    <details><summary>Where can I ask about a specific account or application?</summary><p>Use the Contact page for general help. Do not send identity documents or other sensitive applicant information through a general contact message.</p></details>
+  </div></div></section>
+</div>
+{% endblock %}

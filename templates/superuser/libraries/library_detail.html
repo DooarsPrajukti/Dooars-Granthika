@@ -111,7 +111,7 @@
           {% endif %}
         </div>
         <div style="margin-top:10px; font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace;">
-          Expires {{ library.subscription.expiry_date|date:"M d, Y" }}
+          {% if library.subscription.is_non_expiring %}No expiry{% else %}Expires {{ library.subscription.expiry_date|date:"M d, Y" }}{% endif %}
         </div>
       </div>
     </div>

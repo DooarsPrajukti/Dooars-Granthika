@@ -154,15 +154,24 @@ function addCheckmark(input) {
 function addErrorIcon(input) {
   removeIcons(input);
   const errorIcon = document.createElement('span');
-  errorIcon.className = 'validation-icon error-icon';
+  errorIcon.className = 'validation-icon validation-error-mark';
   errorIcon.textContent = '✕';
   errorIcon.style.cssText = `
     position: absolute;
     right: 15px;
     top: 50%;
+    display: grid;
+    width: 18px;
+    height: 18px;
+    place-items: center;
     transform: translateY(-50%) scale(0);
-    color: #ef0000;
-    font-weight: bold;
+    color: #dc2626;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    background: transparent;
+    border-radius: 0;
+    margin: 0;
     animation: errorShake 0.5s ease-out forwards;
   `;
   input.parentElement.style.position = 'relative';

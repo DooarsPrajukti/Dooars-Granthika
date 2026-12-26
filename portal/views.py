@@ -15,8 +15,9 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction as db_transaction
 from django.db.models import Avg, Q, Count
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -26,6 +27,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import Library
 from books.models import Book, BookCopy, Category
 from core import email_service
+from core.realtime import publish_live_update
 from core.models import OTPVerification
 from core.otp_service import (
     issue_otp,
@@ -45,7 +47,7 @@ from subscriptions.features import (
     role_has_portal_access,
 )
 from transactions.models import Transaction
-from .forms import ClassroomForm, StudyMaterialForm
+from .forms import BookAcquisitionRequestForm, ClearanceRequestForm, ClassroomForm, StudyMaterialForm
 from .models import (
     BookAcquisitionRequest,
     BookPreBooking,
@@ -53,9 +55,11 @@ from .models import (
     Classroom,
     ClassroomEnrollment,
     ClearanceRequest,
+    ClearanceRequestAudit,
     PortalNotification,
     StudyMaterial,
 )
+from finance.razorpay_config import get_razorpay_credentials
 from .services import (
     assign_copy_for_prebooking,
     create_portal_notification,
@@ -77,6 +81,38 @@ def _resolve_member_and_library(user):
         return member, library
     except Exception:
         return None, None
+
+
+def _member_can_access_portal_login(member):
+    """
+    Active members can sign in normally.
+    Closed General Members retain their existing portal login so they
+    can submit a membership renewal request.
+    """
+    if member is None:
+        return False
+
+    if member.status == "active":
+        return True
+
+    if member.role == "general" and member.status == "membership_closed":
+        try:
+            if not member.user_id:
+                return False
+
+            user = member.user
+
+            # Older closure logic disabled the linked User account.
+            # Restore it so the existing member can request renewal.
+            if not user.is_active:
+                user.is_active = True
+                user.save(update_fields=["is_active"])
+
+            return True
+        except Exception:
+            return False
+
+    return False
 
 
 def _portal_base_ctx(member: Member, library: Library) -> dict:
@@ -119,12 +155,31 @@ def _portal_required(expected_role: str):
                 messages.info(request, "Redirected to your assigned portal.")
                 return redirect(get_portal_home_url_name(member.role))
 
-            if member.status != "active":
+            if member.role == "general" and member.status == "membership_closed":
+                if view_fn.__name__ != "member_dashboard":
+                    messages.info(
+                        request,
+                        "Your membership is closed. Submit a renewal request to restore library access.",
+                    )
+                    return redirect("portal:member_dashboard")
+            elif member.status != "active":
                 logout(request)
                 messages.error(request, "Your portal account is currently inactive. Contact your library administrator.")
                 return redirect(login_url)
 
-            if not role_has_portal_access(library, expected_role):
+            # A closed General Member must retain access to the dashboard
+            # to submit and track renewal, even if the library plan's
+            # member_portal feature is currently unavailable.
+            is_closed_member_dashboard = (
+                member.role == "general"
+                and member.status == "membership_closed"
+                and view_fn.__name__ == "member_dashboard"
+            )
+
+            if (
+                not is_closed_member_dashboard
+                and not role_has_portal_access(library, expected_role)
+            ):
                 return render(
                     request,
                     "portal/portal_locked.html",
@@ -140,6 +195,283 @@ def _portal_required(expected_role: str):
             return view_fn(request, *args, **kwargs)
         return wrapped
     return decorator
+
+
+@login_required
+def pickup_approval_pending(request):
+    try:
+        library = request.user.library
+    except Exception:
+        return JsonResponse({"success": False, "message": "Library staff access required."}, status=403)
+    from .models import QRIssueDesk
+    desk = QRIssueDesk.objects.select_related("pending_booking__member", "pending_copy__book").filter(library=library).first()
+    requested_booking_id = request.GET.get("booking_id")
+    if requested_booking_id and (
+        not desk
+        or desk.consumed_at
+        or not desk.expires_at
+        or desk.expires_at <= timezone.now()
+        or str(desk.pending_booking_id) != str(requested_booking_id)
+    ):
+        try:
+            req_pk = int(requested_booking_id)
+        except (TypeError, ValueError):
+            req_pk = None
+        if req_pk:
+            from dashboards.models import LibraryNotification
+            from portal.qr_issue import PICKUP_APPROVAL_TTL_SECONDS
+            booking = (
+                BookPreBooking.objects.select_related("member", "book_copy", "book")
+                .filter(
+                    pk=req_pk,
+                    library=library,
+                    status=BookPreBooking.STATUS_READY,
+                    book_copy__isnull=False,
+                )
+                .filter(Q(expires_at__isnull=True) | Q(expires_at__gte=date.today()))
+                .first()
+            )
+            if booking and LibraryNotification.objects.filter(
+                library=library,
+                prebooking=booking,
+                notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+                link_url__contains=f"pickup_approval={booking.pk}",
+            ).exists():
+                desk, _ = QRIssueDesk.objects.get_or_create(library=library)
+                desk.pending_booking = booking
+                desk.pending_copy = booking.book_copy
+                desk.expires_at = timezone.now() + timedelta(seconds=PICKUP_APPROVAL_TTL_SECONDS)
+                desk.consumed_at = None
+                desk.save(update_fields=[
+                    "pending_booking",
+                    "pending_copy",
+                    "expires_at",
+                    "consumed_at",
+                    "updated_at",
+                ])
+                desk = QRIssueDesk.objects.select_related(
+                    "pending_booking__member", "pending_copy__book"
+                ).get(pk=desk.pk)
+
+    if (
+        not desk
+        or not desk.pending_booking_id
+        or not desk.pending_copy_id
+        or desk.consumed_at
+        or not desk.expires_at
+        or desk.expires_at <= timezone.now()
+    ):
+        return JsonResponse({"success": True, "pending": False})
+    version = f"{desk.pk}:{desk.updated_at.timestamp():.6f}:{desk.expires_at.timestamp():.6f}"
+    response = {
+        "success": True, "pending": True,
+        "version": version,
+        "booking_id": desk.pending_booking_id,
+        "member": desk.pending_booking.member.full_name,
+        "role": desk.pending_booking.member.get_role_display(),
+        "book": desk.pending_copy.book.title,
+        "copy_id": desk.pending_copy.copy_id,
+        "reservation": f"PB-{desk.pending_booking_id:06d}",
+        "expires_at": desk.expires_at.isoformat(),
+    }
+    return JsonResponse(response)
+
+
+@login_required
+@require_POST
+def dismiss_pickup_popup(request):
+    """Temporarily dismiss the active pickup popup without approving/rejecting, freeing the QR desk for next scans."""
+    try:
+        library = request.user.library
+    except Exception:
+        return JsonResponse({"success": False, "message": "Library staff access required."}, status=403)
+    from .models import QRIssueDesk
+    desk = QRIssueDesk.objects.filter(library=library).first()
+    if desk and not desk.consumed_at:
+        booking_id = request.POST.get("booking_id")
+        if not booking_id or str(desk.pending_booking_id) == str(booking_id):
+            desk.consumed_at = timezone.now()
+            desk.save(update_fields=["consumed_at", "updated_at"])
+    return JsonResponse({"success": True})
+
+
+@login_required
+@require_POST
+def decide_pickup_request(request):
+    """Approve or reject a pending mobile pickup request."""
+    try:
+        library = request.user.library
+    except Exception:
+        return HttpResponse("Library staff access required.", status=403)
+
+    try:
+        booking_id = int(request.POST.get("booking_id", ""))
+    except (TypeError, ValueError):
+        messages.error(request, "The pickup request is invalid. Refresh notifications and try again.")
+        return redirect("dashboard:notifications")
+
+    decision = (request.POST.get("decision") or "approve").strip().lower()
+    if decision == "approve":
+        from .qr_issue import approve_mobile_pickup
+        result, error = approve_mobile_pickup(library, booking_id, request.user)
+    elif decision == "reject":
+        from .qr_issue import reject_mobile_pickup
+        result, error = reject_mobile_pickup(library, booking_id)
+    else:
+        result, error = None, "Choose approve or reject for this pickup request."
+    if error:
+        messages.error(request, error)
+        return redirect("dashboard:notifications")
+
+    booking = result["booking"]
+    member = result["member"]
+
+    try:
+        from dashboards.models import LibraryNotification
+        LibraryNotification.objects.filter(
+            library=library,
+            prebooking=booking,
+            notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+            link_url__contains=f"pickup_approval={booking.pk}",
+        ).update(is_read=True, link_url=reverse("dashboard:notifications"))
+        publish_live_update(library.pk, "notifications", "status_changed")
+    except Exception:
+        pass
+
+    if decision == "approve":
+        txn = result["transaction"]
+        try:
+            create_portal_notification(
+                library=library,
+                member=member,
+                title=f"Book issued: {txn.book.title}",
+                message=(
+                    f"{txn.book.title} ({txn.book_copy.copy_id}) was issued after "
+                    f"librarian approval. Please return it by {txn.due_date:%d %b %Y}."
+                ),
+                notif_type=PortalNotification.TYPE_GENERAL,
+                related_book=txn.book,
+                link_url=reverse(
+                    "portal:student_loans" if member.role == "student"
+                    else "portal:teacher_loans" if member.role == "teacher"
+                    else "portal:member_loans"
+                ),
+            )
+        except Exception:
+            pass
+        try:
+            if member.email:
+                email_service.send_book_issued_email(member, txn)
+        except Exception:
+            pass
+        publish_live_update(library.pk, "transactions", "created", member_id=member.pk)
+        messages.success(
+            request,
+            f'Pickup approved. "{txn.book.title}" ({txn.book_copy.copy_id}) was issued to {member.full_name}.',
+        )
+    else:
+        try:
+            create_portal_notification(
+                library=library,
+                member=member,
+                title=f"Pickup request declined: {booking.book.title}",
+                message=(
+                    f"Your pickup request for {booking.book.title} was declined by "
+                    "the librarian. Please contact the library for details."
+                ),
+                notif_type=PortalNotification.TYPE_GENERAL,
+                related_book=booking.book,
+                link_url=reverse(
+                    "portal:student_prebookings" if member.role == "student"
+                    else "portal:teacher_prebookings" if member.role == "teacher"
+                    else "portal:member_prebookings"
+                ),
+            )
+        except Exception:
+            pass
+        messages.success(
+            request,
+            f'Pickup request for "{booking.book.title}" was rejected. No book was issued.',
+        )
+
+    publish_live_update(library.pk, "prebookings", "status_changed", member_id=member.pk)
+    return redirect("dashboard:notifications")
+
+
+@login_required
+@require_POST
+def student_scan_issue_qr(request):
+    """Portal user scans the physical copy QR to request librarian approval."""
+    import json
+    from django.core.cache import cache
+    member, library = _resolve_member_and_library(request.user)
+    if not member or not library or member.role not in ("student", "teacher", "general"):
+        return JsonResponse({"success": False, "message": "An authenticated member portal account is required."}, status=403)
+    if member.status != "active" or not role_has_portal_access(library, member.role):
+        return JsonResponse({"success": False, "message": "Your account is not eligible to request a pickup."}, status=403)
+
+    bucket = f"qr-issue-invalid:{request.user.pk}"
+    attempts = cache.get(bucket, 0)
+    if attempts >= 12:
+        return JsonResponse({"success": False, "message": "Too many scan attempts. Wait a minute and try again."}, status=429)
+    try:
+        data = json.loads(request.body or b"{}")
+    except (TypeError, ValueError):
+        data = request.POST
+    scanned_value = data.get("scan_value") or data.get("copy_id") or ""
+    from .qr_issue import start_mobile_pickup
+    pickup, error = start_mobile_pickup(library, member, scanned_value)
+    if error:
+        cache.set(bucket, attempts + 1, 60)
+        return JsonResponse({"success": False, "message": error}, status=400)
+    cache.delete(bucket)
+
+    booking = pickup["booking"]
+    copy = pickup["copy"]
+    try:
+        from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+        desk_url = (
+            reverse("dashboard:admin_dashboard")
+            + f"?pickup_approval={booking.pk}"
+        )
+        existing_qs = LibraryNotification.objects.filter(
+            library=library,
+            prebooking=booking,
+            notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+            link_url__contains=f"pickup_approval={booking.pk}",
+        )
+        if not existing_qs.exists():
+            create_library_notification(
+                library=library,
+                title=f"Pickup approval needed: {booking.book.title}",
+                message=(
+                    f"{member.full_name} ({member.get_role_display()} · {member.member_id}) "
+                    f"scanned reserved copy {copy.copy_id} for pre-booking "
+                    f"PB-{booking.pk:06d}. Approve or reject it from the pickup popup."
+                ),
+                notif_type=LibraryNotification.TYPE_PREBOOKING_READY,
+                member=member,
+                book=booking.book,
+                book_copy=copy,
+                prebooking=booking,
+                link_url=desk_url,
+            )
+        elif pickup.get("retriggered"):
+            existing_qs.update(is_read=False)
+        publish_live_update(library.pk, "notifications", "status_changed")
+    except Exception:
+        pass
+
+    return JsonResponse({
+        "success": True,
+        "stage": "awaiting_approval",
+        "message": "Pickup request sent. The librarian will approve and issue your book.",
+        "book": booking.book.title,
+        "copy_id": copy.copy_id,
+        "reservation": f"PB-{booking.pk:06d}",
+        "expires_at": pickup["expires_at"].isoformat(),
+    })
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -202,7 +534,9 @@ def _handle_role_login(request, expected_role: str):
     pending = request.session.get(session_key)
 
     if request.method == "POST":
-        action = request.POST.get("action", "send_otp")
+        action = request.POST.get("action")
+        if not action:
+            action = "verify_otp" if request.POST.get("otp_code") and pending else "send_otp"
         client_ip = get_client_ip(request)
 
         if action == "reset":
@@ -211,7 +545,7 @@ def _handle_role_login(request, expected_role: str):
 
         if action == "resend_otp" and pending:
             member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
-            if not member or member.status != "active" or not pending.get("email"):
+            if not _member_can_access_portal_login(member) or not pending.get("email"):
                 request.session.pop(session_key, None)
                 messages.error(request, "Session expired. Please enter your User ID or Email ID again.")
                 return redirect(get_portal_login_path(expected_role))
@@ -287,7 +621,7 @@ def _handle_role_login(request, expected_role: str):
             otp_code = request.POST.get("otp_code", "").strip()
             remember = request.POST.get("remember_me")
             member = Member.objects.select_related("user", "owner__library").filter(pk=pending.get("member_id")).first()
-            if not member or member.status != "active":
+            if not _member_can_access_portal_login(member):
                 request.session.pop(session_key, None)
                 messages.error(request, "Your portal account is inactive or not found.")
                 return redirect(get_portal_login_path(expected_role))
@@ -357,7 +691,7 @@ def _handle_role_login(request, expected_role: str):
                 request,
                 f"This login belongs to a {role_label} account. Please use the matching portal login.",
             )
-        elif member.status != "active":
+        elif not _member_can_access_portal_login(member):
             messages.error(request, "Your account is inactive. Contact your library administrator.")
         else:
             recipient_email = (member.email or (member.user.email if member.user else "") or "").strip()
@@ -425,10 +759,15 @@ def member_login(request):
 
 
 @require_POST
+@never_cache
 def portal_logout(request):
     logout(request)
     messages.success(request, "Signed out of portal.")
-    return redirect("accounts:signin")
+    response = redirect("/?signed_out=1")
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response["Pragma"] = "no-cache"
+    response["Expires"] = "0"
+    return response
 
 
 @login_required
@@ -474,6 +813,11 @@ def portal_change_password(request):
                 request.user.set_password(new_pw)
                 request.user.save()
                 update_session_auth_hash(request, request.user)
+                try:
+                    from core.email_service import send_password_change_confirmation_email
+                    send_password_change_confirmation_email(request.user, context_label=library.library_name)
+                except Exception:
+                    pass
                 messages.success(request, "Password updated successfully.")
                 return redirect(get_portal_home_url_name(member.role))
 
@@ -487,13 +831,25 @@ def portal_change_password(request):
 @login_required
 @require_POST
 def mark_notification_read(request, pk):
-    member, _ = _resolve_member_and_library(request.user)
-    if member is None:
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
         return redirect("portal:portal_home")
-    notif = get_object_or_404(PortalNotification, pk=pk, member=member)
+    notif = get_object_or_404(
+        PortalNotification,
+        pk=pk,
+        member=member,
+        library=library,
+    )
     if not notif.is_read:
         notif.is_read = True
         notif.save(update_fields=["is_read"])
+
+        publish_live_update(
+            library.pk,
+            "notifications",
+            "status_changed",
+            member_id=member.pk,
+        )
     fallback = reverse(get_portal_home_url_name(member.role))
     candidate = request.POST.get("next") or notif.link_url or fallback
     next_url = candidate if is_safe_redirect_url(request, candidate) else fallback
@@ -502,11 +858,63 @@ def mark_notification_read(request, pk):
 
 @login_required
 @require_POST
+def mark_portal_notifications_seen(request):
+    """Mark visible portal bell notifications as read without navigating away."""
+    member, library = _resolve_member_and_library(request.user)
+    if member is None or library is None:
+        return JsonResponse({"ok": False}, status=403)
+
+    notification_id = request.POST.get("notification_id", "").strip()
+    unread = PortalNotification.objects.filter(
+        member=member,
+        library=library,
+        is_read=False,
+    )
+    if notification_id:
+        try:
+            updated = unread.filter(pk=int(notification_id)).update(is_read=True)
+        except (TypeError, ValueError):
+            updated = 0
+    else:
+        visible_ids = list(unread.order_by("-created_at").values_list("pk", flat=True)[:6])
+        updated = unread.filter(pk__in=visible_ids).update(is_read=True) if visible_ids else 0
+
+    if updated:
+        publish_live_update(
+            library.pk,
+            "notifications",
+            "status_changed",
+            member_id=member.pk,
+        )
+
+    unread_count = PortalNotification.objects.filter(
+        member=member,
+        library=library,
+        is_read=False,
+    ).count()
+    return JsonResponse({"ok": True, "marked": updated, "unread_count": unread_count})
+
+
+@login_required
+@require_POST
 def mark_all_notifications_read(request):
     member, library = _resolve_member_and_library(request.user)
     if member is None:
         return redirect("portal:portal_home")
-    PortalNotification.objects.filter(member=member, library=library, is_read=False).update(is_read=True)
+    updated_count = PortalNotification.objects.filter(
+        member=member,
+        library=library,
+        is_read=False,
+    ).update(is_read=True)
+
+    if updated_count:
+        publish_live_update(
+            library.pk,
+            "notifications",
+            "status_changed",
+            member_id=member.pk,
+        )
+
     messages.success(request, "All notifications marked as read.")
     fallback = reverse(get_portal_home_url_name(member.role))
     candidate = request.POST.get("next") or fallback
@@ -515,6 +923,22 @@ def mark_all_notifications_read(request):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+@login_required
+@never_cache
+def portal_notifications_live_fragment(request):
+    member, library = _resolve_member_and_library(request.user)
+
+    if member is None or library is None:
+        return HttpResponse(status=403)
+
+    context = _portal_base_ctx(member, library)
+
+    return render(
+        request,
+        "portal/partials/notifications_live_fragment.html",
+        context,
+    )
+
 # Shared query helpers (Books, Loans, Pre-Bookings)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -584,6 +1008,7 @@ def _loans_with_time_period(library: Library, member: Member):
     return active_loans, history_loans
 
 
+@db_transaction.atomic
 def _place_prebooking_action(request, member: Member, library: Library, book_id: int, redirect_url_name: str):
     if not library_has_feature(library, "advance_booking"):
         messages.error(request, "Book pre-booking is not enabled on your library's subscription plan.")
@@ -595,7 +1020,28 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
         )
         return redirect(redirect_url_name)
 
-    book = get_object_or_404(Book, pk=book_id, owner=library.user)
+    book = get_object_or_404(Book.objects.select_for_update(), pk=book_id, owner=library.user)
+    if member.owner_id != library.user_id or member.status != "active":
+        messages.error(request, "Your account is not eligible to pre-book books.")
+        return redirect(redirect_url_name)
+    from finance.models import Fine
+    from transactions.models import Transaction
+    from transactions.views import _get_borrow_limit
+    if Fine.objects.for_library(library).filter(status=Fine.STATUS_UNPAID).filter(
+        Q(transaction__member=member) | Q(member_id_snapshot=member.member_id)
+    ).exists():
+        messages.error(request, "Please settle your unpaid fines before pre-booking a book.")
+        return redirect(redirect_url_name)
+    active_loans = Transaction.objects.for_library(library).filter(
+        member=member, status__in=(Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE)
+    ).count()
+    borrow_limit = _get_borrow_limit(library, member)
+    active_holds = BookPreBooking.objects.filter(
+        library=library, member=member, status=BookPreBooking.STATUS_READY,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=date.today())).count()
+    if borrow_limit and active_loans + active_holds >= borrow_limit:
+        messages.error(request, f"Your borrowing limit ({borrow_limit} books) has been reached.")
+        return redirect(redirect_url_name)
     existing = BookPreBooking.objects.filter(
         library=library,
         book=book,
@@ -706,6 +1152,21 @@ def _place_prebooking_action(request, member: Member, library: Library, book_id:
             request,
             f'Pre-booking placed for "{book.title}"{copy_note}. You will be notified in-app and by email as soon as a copy is returned.',
         )
+    try:
+        email_service.send_prebooking_confirmation_email(
+            pb,
+            portal_url=request.build_absolute_uri(reverse(redirect_url_name)),
+        )
+    except Exception:
+        pass
+
+    publish_live_update(
+        library.pk,
+        "prebookings",
+        "created",
+        member_id=member.pk,
+    )
+
     return redirect(redirect_url_name)
 
 
@@ -733,6 +1194,19 @@ def _cancel_prebooking_action(request, member: Member, library: Library, pk: int
             )
         except Exception:
             pass
+
+        try:
+            email_service.send_prebooking_cancelled_email(pb)
+        except Exception:
+            pass
+
+        publish_live_update(
+            library.pk,
+            "prebookings",
+            "status_changed",
+            member_id=member.pk,
+        )
+
         messages.info(request, f'Pre-booking for "{pb.book.title}" cancelled.')
     return redirect(redirect_url_name)
 
@@ -1201,21 +1675,55 @@ def teacher_cancel_prebooking(request, pk):
 def member_dashboard(request):
     member = request.portal_member
     library = request.portal_library
+
+    if member.status == "membership_closed":
+        from members.models import MemberRenewalRequest
+
+        latest_renewal = (
+            MemberRenewalRequest.objects
+            .filter(member=member, library=library)
+            .order_by("-created_at")
+            .first()
+        )
+
+        member_cfg = getattr(library, "member_settings", None)
+
+        return render(
+            request,
+            "portal/member/dashboard.html",
+            {
+                **_portal_base_ctx(member, library),
+                "membership_closed": True,
+                "renewal_request": latest_renewal,
+                "monthly_membership_fee": getattr(
+                    member_cfg, "monthly_membership_fee", 0
+                ),
+            },
+        )
+
     active_loans, history_loans = _loans_with_time_period(library, member)
     prebookings = BookPreBooking.objects.filter(
-        member=member, library=library, status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY)
+        member=member,
+        library=library,
+        status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
     ).select_related("book")
 
     books_qs = Book.objects.filter(owner=library.user)
     total_titles = books_qs.count()
-    in_stock_titles = books_qs.filter(copies__status=BookCopy.Status.AVAILABLE).distinct().count()
-    on_rent_copies = BookCopy.objects.filter(book__owner=library.user, status=BookCopy.Status.BORROWED).count()
+    in_stock_titles = books_qs.filter(
+        copies__status=BookCopy.Status.AVAILABLE
+    ).distinct().count()
+    on_rent_copies = BookCopy.objects.filter(
+        book__owner=library.user,
+        status=BookCopy.Status.BORROWED,
+    ).count()
 
     return render(
         request,
         "portal/member/dashboard.html",
         {
             **_portal_base_ctx(member, library),
+            "membership_closed": False,
             "active_loans": active_loans,
             "history_count": len(history_loans),
             "prebookings": prebookings,
@@ -1372,6 +1880,13 @@ def _any_portal_required(view_fn):
         member, library = _resolve_member_and_library(request.user)
         if member is None or library is None:
             return redirect("portal:portal_home")
+        if member.role == "general" and member.status == "membership_closed":
+            messages.info(
+                request,
+                "Your membership is closed. Submit a renewal request to restore library access.",
+            )
+            return redirect("portal:member_dashboard")
+
         if member.status != "active":
             logout(request)
             messages.error(request, "Your portal account is currently inactive. Contact your library administrator.")
@@ -1394,14 +1909,42 @@ def _any_portal_required(view_fn):
 
 @_any_portal_required
 def portal_id_card(request):
-    """Allow logged-in portal Student/Teacher/Member to download their Digital Library ID Card PDF."""
+    """Show the complete A5 Landscape ID card preview studio inside the portal layout."""
+    from members.id_card import build_member_card_preview_context
+
+    card_ctx = build_member_card_preview_context(
+        request.portal_member,
+        library=request.portal_library,
+        request=request,
+    )
+    return render(request, "portal/id_card.html", {
+        "member": request.portal_member,
+        "library": request.portal_library,
+        "card_ctx": card_ctx,
+    })
+
+
+@_any_portal_required
+def portal_id_card_download(request):
+    """Allow logged-in portal users to download their A5 Landscape Digital Library Card PDF."""
     member = request.portal_member
     library = request.portal_library
 
     from members.id_card import build_member_card_verify_url, build_member_id_card_pdf
 
     verify_url = build_member_card_verify_url(member, request=request)
-    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
+    side = (request.GET.get("side") or "inside").strip().lower()
+    if side not in ("inside", "outside", "duplex"):
+        side = "inside"
+    bleed = (request.GET.get("bleed") or "").strip().lower() in ("1", "true", "yes")
+    pdf_bytes, filename = build_member_id_card_pdf(
+        member,
+        library=library,
+        verify_url=verify_url,
+        side=side,
+        bleed=bleed,
+        request=request,
+    )
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
@@ -1416,41 +1959,65 @@ def portal_clearance(request):
     from members.views import _build_blocking_reasons
     blocking = _build_blocking_reasons(member, member.owner)
 
+    form = ClearanceRequestForm(member=member)
     if request.method == "POST":
-        if ClearanceRequest.objects.filter(
-            library=library, member=member, status=ClearanceRequest.STATUS_PENDING
-        ).exists():
-            messages.info(request, "You already have a pending clearance request.")
-            return redirect("portal:clearance_request")
+        form = ClearanceRequestForm(request.POST, member=member)
+        if form.is_valid():
+            with db_transaction.atomic():
+                locked_member = Member.objects.select_for_update().get(pk=member.pk)
+                pending = ClearanceRequest.objects.select_for_update().filter(
+                    library=library,
+                    member=locked_member,
+                    status=ClearanceRequest.STATUS_PENDING,
+                ).exists()
+                blocking = _build_blocking_reasons(locked_member, locked_member.owner)
+                if pending:
+                    form.add_error(None, "You already have a pending clearance request.")
+                elif blocking["has_blocking"]:
+                    form.add_error(None, "Resolve all outstanding books, lost or damaged items, and unpaid fines before requesting clearance.")
+                elif locked_member.clearance_status == "cleared":
+                    form.add_error(None, "Your clearance has already been approved.")
+                else:
+                    clearance_request = form.save(commit=False)
+                    clearance_request.library = library
+                    clearance_request.member = locked_member
+                    clearance_request.save()
+                    ClearanceRequestAudit.objects.create(
+                        clearance_request=clearance_request,
+                        to_status=ClearanceRequest.STATUS_PENDING,
+                        reason=clearance_request.notes,
+                        actor=request.user,
+                    )
+            if form.errors:
+                messages.error(request, "The clearance request could not be submitted. Review the details below.")
+            else:
+                try:
+                    from dashboards.models import LibraryNotification
+                    from dashboards.services import create_library_notification
 
-        reason = (request.POST.get("reason") or ClearanceRequest.REASON_OTHER).strip()
-        valid_reasons = {c[0] for c in ClearanceRequest.REASON_CHOICES}
-        if reason not in valid_reasons:
-            reason = ClearanceRequest.REASON_OTHER
-        notes = (request.POST.get("notes") or "").strip()[:500]
-
-        ClearanceRequest.objects.create(
-            library=library,
-            member=member,
-            reason=reason,
-            notes=notes,
-        )
-        try:
-            from dashboards.models import LibraryNotification
-            from dashboards.services import create_library_notification
-
-            create_library_notification(
-                library=library,
-                title=f"Clearance Request: {member.full_name}",
-                message=f"{member.full_name} ({member.member_id}) requested a Library Clearance Certificate.",
-                notif_type=LibraryNotification.TYPE_GENERAL,
-                member=member,
-                link_url=reverse("members:clearance_check") + f"?member_id={member.member_id}",
-            )
-        except Exception:
-            pass
-        messages.success(request, "Your clearance certificate request has been submitted to the library.")
-        return redirect("portal:clearance_request")
+                    create_library_notification(
+                        library=library,
+                        title=f"Clearance Request: {member.full_name}",
+                        message=f"{member.full_name} ({member.member_id}) requested clearance for {clearance_request.get_reason_display()}.",
+                        notif_type=LibraryNotification.TYPE_CLEARANCE_REQUEST,
+                        member=member,
+                        link_url=reverse("members:pending_clearance"),
+                    )
+                except Exception:
+                    pass
+                try:
+                    from core.email_service import send_clearance_request_email
+                    send_clearance_request_email(member, clearance_request, "submitted")
+                    from core.email_service import send_admin_activity_notification_email
+                    send_admin_activity_notification_email(
+                        library,
+                        subject=f"New clearance request: {member.full_name}",
+                        message=f"{member.full_name} submitted a clearance request for {clearance_request.get_reason_display()}.",
+                    )
+                except Exception:
+                    pass
+                messages.success(request, "Your clearance certificate request has been submitted to the library.")
+                return redirect("portal:clearance_request")
 
     requests_list = ClearanceRequest.objects.filter(library=library, member=member)
     has_pending_req = requests_list.filter(status=ClearanceRequest.STATUS_PENDING).exists()
@@ -1463,30 +2030,109 @@ def portal_clearance(request):
             "blocking": blocking,
             "clearance_requests": requests_list,
             "has_pending_req": has_pending_req,
-            "reason_choices": ClearanceRequest.REASON_CHOICES,
+            "clearance_form": form,
         },
     )
 
 
 @_any_portal_required
-def portal_clearance_certificate(request):
-    """Download QR-verified Library Clearance Certificate PDF directly from the portal."""
+@require_POST
+def portal_cancel_clearance_request(request, pk):
     member = request.portal_member
     library = request.portal_library
-    if member.clearance_status != "cleared":
-        messages.warning(request, "Your library clearance has not been approved yet.")
+    reason = " ".join((request.POST.get("cancellation_reason") or "").split())
+    if len(reason) < 5 or len(reason) > 500:
+        messages.error(request, "Add a cancellation reason between 5 and 500 characters.")
         return redirect("portal:clearance_request")
 
-    from members.clearance_certificate import build_clearance_pdf, compute_clearance_signature
+    with db_transaction.atomic():
+        clearance_request = get_object_or_404(
+            ClearanceRequest.objects.select_for_update(),
+            pk=pk,
+            member=member,
+            library=library,
+        )
+        if clearance_request.status != ClearanceRequest.STATUS_PENDING:
+            messages.error(request, "Only a pending clearance request can be cancelled.")
+            return redirect("portal:clearance_request")
+        clearance_request.status = ClearanceRequest.STATUS_CANCELLED
+        clearance_request.cancelled_at = timezone.now()
+        clearance_request.resolved_at = clearance_request.cancelled_at
+        clearance_request.cancellation_reason = reason
+        clearance_request.save(update_fields=["status", "cancelled_at", "resolved_at", "cancellation_reason"])
+        ClearanceRequestAudit.objects.create(
+            clearance_request=clearance_request,
+            from_status=ClearanceRequest.STATUS_PENDING,
+            to_status=ClearanceRequest.STATUS_CANCELLED,
+            reason=reason,
+            actor=request.user,
+        )
+    messages.success(request, "Your clearance request was cancelled. You can submit another after resolving any outstanding issue.")
+    try:
+        from core.email_service import send_clearance_request_email
+        send_clearance_request_email(member, clearance_request, "cancelled", detail=reason)
+    except Exception:
+        pass
+    return redirect("portal:clearance_request")
 
-    sig = compute_clearance_signature(member)
-    verify_url = request.build_absolute_uri(
-        reverse("members:verify_clearance", args=[member.pk, sig])
-    )
-    pdf_bytes, filename = build_clearance_pdf(member, library=library, verify_url=verify_url)
-    response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return response
+
+@_any_portal_required
+def portal_clearance_certificate(request):
+    """Download the same QR-verified PDF certificate used by the admin dashboard."""
+    import logging
+
+    member = request.portal_member
+    library = request.portal_library
+
+    if member.clearance_status != "cleared":
+        messages.warning(
+            request,
+            "Your library clearance has not been approved yet.",
+        )
+        return redirect("portal:clearance_request")
+
+    try:
+        from members.clearance_certificate import (
+            build_clearance_pdf,
+            compute_clearance_signature,
+        )
+
+        sig = compute_clearance_signature(member)
+        verify_url = request.build_absolute_uri(
+            reverse("members:verify_clearance", args=[member.pk, sig])
+        )
+
+        pdf_bytes, filename = build_clearance_pdf(
+            member,
+            library=library,
+            verify_url=verify_url,
+        )
+
+        if not pdf_bytes.startswith(b"%PDF-"):
+            raise RuntimeError("The certificate generator returned invalid PDF data.")
+
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Content-Length"] = str(len(pdf_bytes))
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    except ValueError as exc:
+        messages.warning(request, str(exc))
+        return redirect("portal:clearance_request")
+
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Portal clearance PDF generation failed for member %s", member.pk
+        )
+        messages.error(
+            request,
+            "The clearance certificate PDF could not be generated. Please contact the library administrator.",
+        )
+        return redirect("portal:clearance_request")
+
+
 
 
 @_any_portal_required
@@ -1546,49 +2192,110 @@ def portal_book_requests(request):
     """Submit and track New Book Purchase / Acquisition Requests from the portal."""
     member = request.portal_member
     library = request.portal_library
+    form = BookAcquisitionRequestForm(member=member, library=library)
 
     if request.method == "POST":
-        title = (request.POST.get("title") or "").strip()
-        author = (request.POST.get("author") or "").strip()
-        isbn = (request.POST.get("isbn") or "").strip()[:20]
-        reason = (request.POST.get("reason") or "").strip()[:500]
-        if not title:
-            messages.error(request, "Book title is required.")
-        else:
-            BookAcquisitionRequest.objects.create(
-                library=library,
-                member=member,
-                title=title[:255],
-                author=author[:255],
-                isbn=isbn,
-                reason=reason,
-            )
+        form = BookAcquisitionRequestForm(request.POST, member=member, library=library)
+        if form.is_valid():
+            book_request = form.save(commit=False)
+            book_request.library = library
+            book_request.member = member
+            book_request.save()
             try:
                 from dashboards.models import LibraryNotification
                 from dashboards.services import create_library_notification
 
                 create_library_notification(
                     library=library,
-                    title=f"New Book Request: {title[:120]}",
-                    message=f"{member.full_name} ({member.member_id}) suggested purchasing \"{title}\".",
+                    title=f"New Book Request: {book_request.title[:120]}",
+                    message=f"{member.full_name} ({member.member_id}) suggested purchasing \"{book_request.title}\".",
                     notif_type=LibraryNotification.TYPE_GENERAL,
                     member=member,
                     link_url=reverse("books:acquisition_requests"),
                 )
             except Exception:
                 pass
-            messages.success(request, f'Requested "{title}" for the library collection.')
-        return redirect("portal:book_requests")
+            try:
+                from core.email_service import send_book_request_email
+                send_book_request_email(member, book_request, "submitted")
+                from core.email_service import send_admin_activity_notification_email
+                send_admin_activity_notification_email(
+                    library,
+                    subject=f"New book request: {book_request.title}",
+                    message=f"{member.full_name} submitted a book request for {book_request.title}.",
+                )
+            except Exception:
+                pass
+            messages.success(request, f'Requested "{book_request.title}" for the library collection.')
+            return redirect("portal:book_requests")
 
     req_list = BookAcquisitionRequest.objects.filter(library=library, member=member)
+    status_filter = (request.GET.get("status") or "").strip()
+    valid_statuses = {value for value, _label in BookAcquisitionRequest.STATUS_CHOICES}
+    if status_filter in valid_statuses:
+        req_list = req_list.filter(status=status_filter)
+    else:
+        status_filter = ""
+    search = (request.GET.get("q") or "").strip()[:100]
+    if search:
+        req_list = req_list.filter(
+            Q(title__icontains=search)
+            | Q(author__icontains=search)
+            | Q(isbn__icontains=search)
+            | Q(reason__icontains=search)
+        )
     return render(
         request,
         "portal/book_requests.html",
         {
             **_portal_base_ctx(member, library),
             "book_requests": req_list,
+            "request_form": form,
+            "status_filter": status_filter,
+            "search_query": search,
+            "status_choices": BookAcquisitionRequest.STATUS_CHOICES,
         },
     )
+
+
+@_any_portal_required
+@require_POST
+def portal_cancel_book_request(request, pk):
+    member = request.portal_member
+    library = request.portal_library
+    book_request = get_object_or_404(
+        BookAcquisitionRequest,
+        pk=pk,
+        member=member,
+        library=library,
+    )
+    if book_request.status != BookAcquisitionRequest.STATUS_PENDING:
+        messages.error(request, "Only pending book requests can be cancelled.")
+        return redirect("portal:book_requests")
+
+    book_request.status = BookAcquisitionRequest.STATUS_CANCELLED
+    book_request.save(update_fields=["status", "updated_at"])
+    try:
+        from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+
+        create_library_notification(
+            library=library,
+            title=f"Book Request Cancelled: {book_request.title[:120]}",
+            message=f"{member.full_name} ({member.member_id}) cancelled their request for \"{book_request.title}\".",
+            notif_type=LibraryNotification.TYPE_GENERAL,
+            member=member,
+            link_url=reverse("books:acquisition_requests"),
+        )
+    except Exception:
+        pass
+    messages.success(request, f'Your request for "{book_request.title}" was cancelled.')
+    try:
+        from core.email_service import send_book_request_email
+        send_book_request_email(member, book_request, "cancelled")
+    except Exception:
+        pass
+    return redirect("portal:book_requests")
 
 
 @_any_portal_required
@@ -1597,6 +2304,7 @@ def portal_my_fines(request):
     from decimal import Decimal
     from django.db.models import Sum
     from finance.models import Fine, Payment
+    from subscriptions.features import library_has_feature
 
     member = request.portal_member
     library = request.portal_library
@@ -1607,6 +2315,8 @@ def portal_my_fines(request):
         .select_related("transaction", "transaction__book")
         .order_by("-created_at")
     )
+    role_prefix = "member" if member.role == "general" else "student"
+    can_view_payment_history = library_has_feature(library, f"{role_prefix}_payment_history")
     paid_payments = (
         Payment.objects.filter(
             library=library,
@@ -1615,13 +2325,13 @@ def portal_my_fines(request):
         )
         .select_related("fine", "fine__transaction", "fine__transaction__book")
         .order_by("-transaction_date")[:25]
-    )
+    ) if can_view_payment_history else Payment.objects.none()
     total_due = unpaid_fines.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
 
     gateway_ready = False
     razorpay_key_id = ""
     try:
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         gateway_ready = bool(ps.is_configured())
         if gateway_ready:
             razorpay_key_id = ps.key_id
@@ -1635,9 +2345,11 @@ def portal_my_fines(request):
             **_portal_base_ctx(member, library),
             "unpaid_fines": unpaid_fines,
             "paid_payments": paid_payments,
+            "can_view_payment_history": can_view_payment_history,
             "total_due": total_due,
             "gateway_ready": gateway_ready,
             "razorpay_key_id": razorpay_key_id,
+            "razorpay_test_mode": gateway_ready,
         },
     )
 
@@ -1663,33 +2375,24 @@ def portal_create_fine_order(request):
 
     try:
         import razorpay
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         if not ps.is_configured():
-            return JsonResponse({"error": "Online payment gateway is not configured by the library."}, status=400)
+            return JsonResponse({"error": "Razorpay Test Mode credentials are not configured."}, status=503)
 
-        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
-        amount_paise = int(fine.amount * 100)
-        order = client.order.create({
-            "amount": amount_paise,
-            "currency": "INR",
-            "receipt": fine.fine_id,
-        })
-        Payment.objects.create(
-            fine=fine,
-            amount=fine.amount,
-            method=Payment.METHOD_ONLINE,
-            status=Payment.STATUS_PENDING,
-            receipt_number=generate_receipt_number(library),
+        from finance.razorpay_service import amount_to_paise, create_fine_order
+        payment = create_fine_order(
             library=library,
-            gateway_order_id=order["id"],
+            fine=fine,
             collected_by=f"Portal ({member.member_id})",
+            credentials=ps,
         )
         return JsonResponse({
-            "order_id": order["id"],
-            "amount": amount_paise,
+            "order_id": payment.gateway_order_id,
+            "amount": amount_to_paise(payment.amount),
             "key_id": ps.key_id,
             "fine_id": fine.fine_id,
             "member": member.full_name,
+            "test_mode": True,
         })
     except ImportError:
         return JsonResponse({"error": "razorpay package is not installed."}, status=500)
@@ -1731,17 +2434,30 @@ def portal_fine_payment_success(request):
 
     try:
         import razorpay
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         if not ps.is_configured():
             messages.error(request, "Online payment gateway is not configured.")
             return redirect("portal:my_fines")
 
         client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
-        client.utility.verify_payment_signature({
-            "razorpay_order_id": razorpay_order_id,
-            "razorpay_payment_id": razorpay_payment_id,
-            "razorpay_signature": razorpay_signature,
-        })
+        from finance.razorpay_service import verify_and_capture_payment
+        payment = Payment.objects.filter(
+            library=library,
+            fine=fine,
+            gateway_order_id=razorpay_order_id,
+            status=Payment.STATUS_PENDING,
+        ).first()
+        if payment is None:
+            messages.error(request, "No matching pending payment order found.")
+            return redirect("portal:my_fines")
+        verify_and_capture_payment(
+            client,
+            order_id=razorpay_order_id,
+            payment_id=razorpay_payment_id,
+            signature=razorpay_signature,
+            amount=payment.amount,
+            currency="INR",
+        )
     except Exception:
         messages.error(request, "Payment signature verification failed.")
         return redirect("portal:my_fines")
@@ -1758,6 +2474,12 @@ def portal_fine_payment_success(request):
             messages.error(request, "No matching pending payment order found.")
             return redirect("portal:my_fines")
         payment.mark_success(gateway_payment_id=razorpay_payment_id)
+
+    try:
+        from core.email_service import send_payment_receipt_email
+        send_payment_receipt_email(payment)
+    except Exception:
+        pass
 
     messages.success(request, f"Fine ₹{payment.amount} paid successfully! Receipt {payment.receipt_number} generated.")
     return redirect("portal:fine_receipt", payment_id=payment.pk)
@@ -1816,18 +2538,22 @@ def portal_drive_backup(request):
 def _notify_admin_new_registration(library: Library, reg_req) -> None:
     try:
         from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+        from core.realtime import publish_live_update
+
         pay_note = (
             f"Fee ₹{reg_req.fee_amount} ({reg_req.get_payment_status_display()})"
             if reg_req.fee_amount > 0
             else "No fee required"
         )
-        LibraryNotification.objects.create(
+        create_library_notification(
             library=library,
             title=f"New member registration: {reg_req.full_name}",
             message=f"{reg_req.full_name} ({reg_req.email}) submitted self-registration ({reg_req.request_code}). {pay_note}.",
             notif_type=LibraryNotification.TYPE_GENERAL,
             link_url=reverse("members:member_registrations"),
         )
+        publish_live_update(library.pk, "registrations", "created")
     except Exception:
         pass
 
@@ -1863,6 +2589,16 @@ def member_self_register_directory(request):
             | Q(district__icontains=q)
             | Q(state__icontains=q)
         )
+    selected_library_code = (request.GET.get("library_code") or "").strip()
+    if selected_library_code:
+        selected_library = qs.filter(library_code__iexact=selected_library_code).first()
+        if selected_library:
+            return redirect(
+                "portal:member_self_register_library",
+                library_code=selected_library.library_code,
+            )
+        messages.error(request, "Select a library that currently allows online self-registration.")
+
     libraries = list(qs[:60])
     return render(request, "portal/self_register_directory.html", {
         "libraries": libraries,
@@ -1885,6 +2621,10 @@ def member_self_register_form(request, library_code):
     from subscriptions.features import check_library_quota
 
     library = get_object_or_404(Library, library_code__iexact=(library_code or "").strip())
+    from subscriptions.features import company_plans_configured, get_active_plan
+    if company_plans_configured() and get_active_plan(library) is None:
+        messages.error(request, "This library does not have an active subscription plan. Self-registration is unavailable right now.")
+        return redirect("portal:member_self_register")
     if library.is_academic_institution:
         messages.error(request, "Self-registration is only available for non-academic / public libraries.")
         return redirect("portal:member_self_register")
@@ -1909,7 +2649,9 @@ def member_self_register_form(request, library_code):
     }
 
     if request.method == "POST":
-        action = request.POST.get("action", "send_otp")
+        action = request.POST.get("action")
+        if not action:
+            action = "verify_otp" if request.POST.get("otp_code") and pending else "send_otp"
         client_ip = get_client_ip(request)
 
         if action == "reset":
@@ -1974,7 +2716,9 @@ def member_self_register_form(request, library_code):
 
             email_val = pending["email"]
             if (
-                Member.objects.filter(owner=library.user, email__iexact=email_val).exists()
+                Member.objects.filter(owner=library.user, email__iexact=email_val)
+                .exclude(registration_request__status=MemberRegistrationRequest.STATUS_REJECTED)
+                .exists()
                 or email_val in {
                     (library.institute_email or "").strip().lower(),
                     (library.user.email or "").strip().lower(),
@@ -1984,11 +2728,14 @@ def member_self_register_form(request, library_code):
                 messages.error(request, "An account with this email already exists in this library.")
                 return redirect("portal:member_self_register_library", library_code=library.library_code)
 
-            ok_q, err_q = check_library_quota(library, "members", 1)
-            if not ok_q:
-                request.session.pop(session_key, None)
-                messages.error(request, err_q)
-                return redirect("portal:member_self_register_library", library_code=library.library_code)
+            slot_available, _ = check_library_quota(library, "members", 1)
+            initial_status = (
+                MemberRegistrationRequest.STATUS_PENDING_PAYMENT
+                if fee_amount > Decimal("0.00") and slot_available
+                else MemberRegistrationRequest.STATUS_WAITING_LIST
+                if not slot_available
+                else MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+            )
 
             photo_bytes = base64.b64decode(pending["photo_b64"]) if pending.get("photo_b64") else None
             dob_val = _dt.strptime(pending["date_of_birth"], "%Y-%m-%d").date()
@@ -2014,16 +2761,14 @@ def member_self_register_form(request, library_code):
                     if fee_amount > Decimal("0.00")
                     else MemberRegistrationRequest.PAY_NOT_REQUIRED
                 ),
-                status=(
-                    MemberRegistrationRequest.STATUS_PENDING_PAYMENT
-                    if fee_amount > Decimal("0.00")
-                    else MemberRegistrationRequest.STATUS_PENDING_APPROVAL
-                ),
+                status=initial_status,
             )
             request.session.pop(session_key, None)
             request.session[f"selfreg_token_{reg_req.request_code}"] = reg_req.access_token
 
             if fee_amount > Decimal("0.00"):
+                if not slot_available:
+                    messages.info(request, "All membership slots are currently occupied. Your application has been added to the waiting list. Complete the required fee payment to keep it ready for review.")
                 messages.success(
                     request,
                     f"Email verified! Application {reg_req.request_code} created. Please complete membership fee payment of ₹{fee_amount}.",
@@ -2032,16 +2777,9 @@ def member_self_register_form(request, library_code):
                     f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
                 )
 
-            if not member_cfg.require_admin_approval:
-                from members.registration_service import approve_registration_request
-                try:
-                    member = approve_registration_request(reg_req, request=request)
-                    messages.success(
-                        request,
-                        f"Registration approved! Member ID {member.member_id} and Digital QR Card emailed to {member.email}.",
-                    )
-                except ValueError as exc:
-                    messages.error(request, str(exc))
+            if not slot_available:
+                _notify_admin_new_registration(library, reg_req)
+                messages.info(request, "All membership slots are currently occupied. Your application has been added to the waiting list. The administrator can review it when a slot becomes available.")
             else:
                 _notify_admin_new_registration(library, reg_req)
                 messages.success(
@@ -2086,7 +2824,9 @@ def member_self_register_form(request, library_code):
 
         if not errs:
             if (
-                Member.objects.filter(owner=library.user, email__iexact=email).exists()
+                Member.objects.filter(owner=library.user, email__iexact=email)
+                .exclude(registration_request__status=MemberRegistrationRequest.STATUS_REJECTED)
+                .exists()
                 or email in {
                     (library.institute_email or "").strip().lower(),
                     (library.user.email or "").strip().lower(),
@@ -2099,6 +2839,7 @@ def member_self_register_form(request, library_code):
                 status__in=(
                     MemberRegistrationRequest.STATUS_PENDING_PAYMENT,
                     MemberRegistrationRequest.STATUS_PENDING_APPROVAL,
+                    MemberRegistrationRequest.STATUS_WAITING_LIST,
                 ),
             ).exists():
                 errs.append("You already have a pending registration application with this email in this library.")
@@ -2169,6 +2910,7 @@ def member_self_register_form(request, library_code):
 def member_self_register_payment(request, request_code):
     """Membership fee payment step after self-registration OTP verification."""
     from members.models import MemberRegistrationRequest
+    from subscriptions.features import check_library_quota
 
     reg_req = get_object_or_404(
         MemberRegistrationRequest.objects.select_related("library", "library__member_settings"),
@@ -2179,7 +2921,10 @@ def member_self_register_payment(request, request_code):
         return redirect("portal:member_self_register")
 
     library = reg_req.library
-    if reg_req.status != MemberRegistrationRequest.STATUS_PENDING_PAYMENT:
+    if reg_req.status not in (
+        MemberRegistrationRequest.STATUS_PENDING_PAYMENT,
+        MemberRegistrationRequest.STATUS_WAITING_LIST,
+    ):
         return redirect(
             f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
         )
@@ -2187,7 +2932,7 @@ def member_self_register_payment(request, request_code):
     gateway_ready = False
     razorpay_key_id = ""
     try:
-        ps = library.payment_settings
+        ps = get_razorpay_credentials(library)
         gateway_ready = bool(ps.is_configured())
         if gateway_ready:
             razorpay_key_id = ps.key_id
@@ -2202,7 +2947,7 @@ def member_self_register_payment(request, request_code):
                 return JsonResponse({"error": "Online payment gateway is not configured by this library."}, status=400)
             try:
                 import razorpay
-                ps = library.payment_settings
+                ps = get_razorpay_credentials(library)
                 client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
                 amount_paise = int(reg_req.fee_amount * 100)
                 order = client.order.create({
@@ -2240,30 +2985,21 @@ def member_self_register_payment(request, request_code):
         reg_req.payment_status = MemberRegistrationRequest.PAY_SUBMITTED
         reg_req.receipt_number = reg_req.receipt_number or f"RCP-{reg_req.request_code}"
         reg_req.paid_at = timezone.now()
-        reg_req.status = MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+        slot_available, _ = check_library_quota(library, "members", 1)
+        reg_req.status = (
+            MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+            if slot_available else MemberRegistrationRequest.STATUS_WAITING_LIST
+        )
         reg_req.save(update_fields=[
             "payment_method", "payment_reference", "payment_status",
             "receipt_number", "paid_at", "status", "updated_at",
         ])
 
-        member_cfg = getattr(library, "member_settings", None)
-        if member_cfg and not member_cfg.require_admin_approval:
-            from members.registration_service import approve_registration_request
-            try:
-                member = approve_registration_request(reg_req, request=request)
-                messages.success(
-                    request,
-                    f"Payment recorded & membership approved! Member ID {member.member_id} and Digital QR Card sent to {member.email}.",
-                )
-            except ValueError as exc:
-                _notify_admin_new_registration(library, reg_req)
-                messages.warning(request, f"Payment submitted, pending admin review: {exc}")
+        _notify_admin_new_registration(library, reg_req)
+        if slot_available:
+            messages.success(request, f"Payment submitted (Ref: {pay_ref})! Your application is now pending approval by {library.library_name}.")
         else:
-            _notify_admin_new_registration(library, reg_req)
-            messages.success(
-                request,
-                f"Payment submitted (Ref: {pay_ref})! Your application is now pending approval by {library.library_name}.",
-            )
+            messages.info(request, "All membership slots are currently occupied. Your paid application has been added to the waiting list.")
 
         return redirect(
             f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
@@ -2290,6 +3026,15 @@ def member_self_register_razorpay_verify(request, request_code):
         messages.error(request, "Invalid or missing registration access token.")
         return redirect("portal:member_self_register")
 
+    if reg_req.status not in (
+        MemberRegistrationRequest.STATUS_PENDING_PAYMENT,
+        MemberRegistrationRequest.STATUS_WAITING_LIST,
+    ):
+        messages.error(request, "This registration is not awaiting payment.")
+        return redirect(
+            f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
+
     library = reg_req.library
     razorpay_order_id = (request.POST.get("razorpay_order_id") or "").strip()
     razorpay_payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
@@ -2309,15 +3054,29 @@ def member_self_register_razorpay_verify(request, request_code):
 
     try:
         import razorpay
-        ps = library.payment_settings
+        from finance.razorpay_service import RazorpayVerificationError, verify_and_capture_payment
+        ps = get_razorpay_credentials(library)
+        if not ps.is_configured():
+            messages.error(request, "Online payment gateway is not configured in Test Mode.")
+            return redirect(
+                f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+            )
         client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
-        client.utility.verify_payment_signature({
-            "razorpay_order_id": razorpay_order_id,
-            "razorpay_payment_id": razorpay_payment_id,
-            "razorpay_signature": razorpay_signature,
-        })
+        verify_and_capture_payment(
+            client,
+            order_id=razorpay_order_id,
+            payment_id=razorpay_payment_id,
+            signature=razorpay_signature,
+            amount=reg_req.fee_amount,
+            currency="INR",
+        )
+    except RazorpayVerificationError as exc:
+        messages.error(request, str(exc))
+        return redirect(
+            f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
+        )
     except Exception:
-        messages.error(request, "Razorpay signature verification failed.")
+        messages.error(request, "Razorpay could not verify and confirm this test payment.")
         return redirect(
             f"{reverse('portal:member_self_register_payment', args=[reg_req.request_code])}?token={reg_req.access_token}"
         )
@@ -2327,30 +3086,22 @@ def member_self_register_razorpay_verify(request, request_code):
     reg_req.payment_status = MemberRegistrationRequest.PAY_PAID
     reg_req.receipt_number = reg_req.receipt_number or f"RCP-{reg_req.request_code}"
     reg_req.paid_at = timezone.now()
-    reg_req.status = MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+    from subscriptions.features import check_library_quota
+    slot_available, _ = check_library_quota(library, "members", 1)
+    reg_req.status = (
+        MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+        if slot_available else MemberRegistrationRequest.STATUS_WAITING_LIST
+    )
     reg_req.save(update_fields=[
         "gateway_payment_id", "payment_method", "payment_status",
         "receipt_number", "paid_at", "status", "updated_at",
     ])
 
-    member_cfg = getattr(library, "member_settings", None)
-    if member_cfg and not member_cfg.require_admin_approval:
-        from members.registration_service import approve_registration_request
-        try:
-            member = approve_registration_request(reg_req, request=request)
-            messages.success(
-                request,
-                f"Payment verified & approved! Member ID {member.member_id} and Digital QR Card sent to {member.email}.",
-            )
-        except ValueError as exc:
-            _notify_admin_new_registration(library, reg_req)
-            messages.warning(request, f"Payment verified, pending admin review: {exc}")
+    _notify_admin_new_registration(library, reg_req)
+    if slot_available:
+        messages.success(request, f"Payment verified! Application sent to {library.library_name} for approval.")
     else:
-        _notify_admin_new_registration(library, reg_req)
-        messages.success(
-            request,
-            f"Payment of ₹{reg_req.fee_amount} verified! Application sent to {library.library_name} for approval.",
-        )
+        messages.info(request, "All membership slots are currently occupied. Your paid application has been added to the waiting list.")
 
     return redirect(
         f"{reverse('portal:member_self_register_status', args=[reg_req.request_code])}?token={reg_req.access_token}"
@@ -2380,3 +3131,577 @@ def member_self_register_status(request, request_code):
         "library": reg_req.library,
         "card_verify_url": card_verify_url,
     })
+
+
+# ==========================================================
+# EXISTING GENERAL MEMBER MEMBERSHIP RENEWAL
+# ==========================================================
+
+def _renewal_portal_identity(request, *, allow_active=False):
+    """
+    Resolve only the currently authenticated member's own General Member
+    profile. No member ID or request code supplied by the browser is trusted
+    as an identity selector.
+    """
+    if not request.user.is_authenticated:
+        return None, None, redirect(
+            f"{reverse('portal:member_login')}?next={request.path}"
+        )
+
+    member, library = _resolve_member_and_library(request.user)
+
+    if member is None or library is None or member.role != "general":
+        raise Http404("General Member portal account not found.")
+
+    if (
+        not member.user_id
+        or member.user_id != request.user.pk
+        or not request.user.is_active
+    ):
+        logout(request)
+        messages.error(request, "Your portal account is not available.")
+        return None, None, redirect("portal:member_login")
+
+    allowed_statuses = ("membership_closed", "active") if allow_active else (
+        "membership_closed",
+    )
+
+    if member.status not in allowed_statuses:
+        messages.error(
+            request,
+            "A renewal request is available only for a closed membership.",
+        )
+        return None, None, redirect("portal:member_dashboard")
+
+    if library.is_academic_institution:
+        raise Http404("Membership renewal is unavailable for this institution.")
+
+    return member, library, None
+
+
+def _notify_admin_membership_renewal(library, renewal):
+    """Create a library-admin notification for a submitted renewal."""
+    try:
+        from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+        from core.realtime import publish_live_update
+
+        payment_note = (
+            f"Fee ₹{renewal.fee_amount} "
+            f"({renewal.get_payment_status_display()})"
+            if renewal.fee_amount > 0
+            else "No renewal fee required"
+        )
+
+        create_library_notification(
+            library=library,
+            title=f"Membership renewal: {renewal.member.full_name}",
+            message=(
+                f"{renewal.member.full_name} "
+                f"({renewal.member.member_id}) submitted renewal "
+                f"{renewal.request_code} for {renewal.billing_months} month(s). "
+                f"{payment_note}."
+            ),
+            notif_type=LibraryNotification.TYPE_GENERAL,
+            member=renewal.member,
+            link_url=reverse("members:member_registrations"),
+        )
+        publish_live_update(library.pk, "registrations", "created")
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Could not notify administrator about renewal %s",
+            renewal.pk,
+        )
+
+
+def member_renewal_request(request):
+    """
+    Create a monthly renewal request for the authenticated closed member.
+    The monthly rate is snapshotted so later settings changes cannot alter
+    an already-created request.
+    """
+    from decimal import Decimal, InvalidOperation
+    from members.models import MemberRenewalRequest
+
+    member, library, response = _renewal_portal_identity(request)
+    if response:
+        return response
+
+    cfg = getattr(library, "member_settings", None)
+    try:
+        monthly_rate = Decimal(
+            str(getattr(cfg, "monthly_membership_fee", "0.00") or "0.00")
+        ).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        monthly_rate = Decimal("0.00")
+
+    if monthly_rate < 0:
+        monthly_rate = Decimal("0.00")
+
+    pending = (
+        MemberRenewalRequest.objects
+        .filter(
+            member=member,
+            library=library,
+            status__in=(
+                MemberRenewalRequest.STATUS_PENDING_PAYMENT,
+                MemberRenewalRequest.STATUS_PENDING_APPROVAL,
+            ),
+        )
+        .order_by("-created_at")
+        .first()
+    )
+
+    if request.method == "POST":
+        if pending:
+            messages.info(
+                request,
+                "You already have a renewal request awaiting payment or approval.",
+            )
+            return redirect(
+                "portal:member_renewal_status",
+                request_code=pending.request_code,
+            )
+
+        raw_months = (request.POST.get("billing_months") or "1").strip()
+        try:
+            months = int(raw_months)
+        except (TypeError, ValueError):
+            months = 0
+
+        if months < 1 or months > 12:
+            messages.error(request, "Please select a renewal period from 1 to 12 months.")
+            return render(request, "portal/member/renewal_request.html", {
+                **_portal_base_ctx(member, library),
+                "monthly_fee": monthly_rate,
+                "selected_months": 1,
+            })
+
+        fee_amount = (monthly_rate * months).quantize(Decimal("0.01"))
+
+        if fee_amount > 0:
+            payment_status = MemberRenewalRequest.PAY_PENDING
+            request_status = MemberRenewalRequest.STATUS_PENDING_PAYMENT
+        else:
+            payment_status = MemberRenewalRequest.PAY_NOT_REQUIRED
+            request_status = MemberRenewalRequest.STATUS_PENDING_APPROVAL
+
+        renewal = MemberRenewalRequest.objects.create(
+            library=library,
+            member=member,
+            monthly_fee_rate=monthly_rate,
+            billing_months=months,
+            fee_amount=fee_amount,
+            validity_days=30 * months,
+            payment_status=payment_status,
+            status=request_status,
+        )
+
+        if fee_amount > 0:
+            messages.success(
+                request,
+                f"Renewal request {renewal.request_code} created. "
+                f"Please complete the payment of ₹{fee_amount}.",
+            )
+            return redirect(
+                "portal:member_renewal_payment",
+                request_code=renewal.request_code,
+            )
+
+        _notify_admin_membership_renewal(library, renewal)
+        messages.success(
+            request,
+            "Your free renewal request has been submitted for administrator approval.",
+        )
+        return redirect(
+            "portal:member_renewal_status",
+            request_code=renewal.request_code,
+        )
+
+    return render(request, "portal/member/renewal_request.html", {
+        **_portal_base_ctx(member, library),
+        "monthly_fee": monthly_rate,
+        "selected_months": 1,
+        "pending_renewal": pending,
+    })
+
+
+def member_renewal_payment(request, request_code):
+    """Payment screen for the authenticated member's own renewal request."""
+    from members.models import MemberRenewalRequest
+
+    member, library, response = _renewal_portal_identity(
+        request, allow_active=True
+    )
+    if response:
+        return response
+
+    renewal = get_object_or_404(
+        MemberRenewalRequest.objects.select_related("member", "library"),
+        request_code=request_code,
+        member=member,
+        library=library,
+    )
+
+    if renewal.status != MemberRenewalRequest.STATUS_PENDING_PAYMENT:
+        return redirect(
+            "portal:member_renewal_status",
+            request_code=renewal.request_code,
+        )
+
+    gateway_ready = False
+    razorpay_key_id = ""
+
+    try:
+        ps = get_razorpay_credentials(library)
+        gateway_ready = bool(ps.is_configured())
+        if gateway_ready:
+            razorpay_key_id = ps.key_id
+    except Exception:
+        pass
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "submit_reference").strip()
+
+        if action == "create_razorpay_order":
+            from django.http import JsonResponse
+
+            if not gateway_ready:
+                return JsonResponse({
+                    "error": "Online payment gateway is not configured."
+                }, status=400)
+
+            if renewal.payment_status in (
+                MemberRenewalRequest.PAY_PAID,
+                MemberRenewalRequest.PAY_SUBMITTED,
+            ):
+                return JsonResponse({
+                    "error": "A payment has already been submitted or verified."
+                }, status=400)
+
+            try:
+                import razorpay
+                ps = get_razorpay_credentials(library)
+                client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+
+                amount_paise = int(renewal.fee_amount * 100)
+                order = client.order.create({
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "receipt": renewal.request_code[:40],
+                })
+
+                renewal.gateway_order_id = order["id"]
+                renewal.payment_method = "online"
+                renewal.save(update_fields=[
+                    "gateway_order_id",
+                    "payment_method",
+                    "updated_at",
+                ])
+
+                return JsonResponse({
+                    "order_id": order["id"],
+                    "amount": amount_paise,
+                    "key_id": ps.key_id,
+                    "request_code": renewal.request_code,
+                    "applicant": member.full_name,
+                })
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception(
+                    "Unable to create Razorpay renewal order %s",
+                    renewal.pk,
+                )
+                return JsonResponse({
+                    "error": "Unable to initiate online payment."
+                }, status=500)
+
+        # Manual UPI / cash / offline reference submission.
+        pay_ref = (
+            request.POST.get("payment_reference") or ""
+        ).strip()[:120]
+        pay_method = (
+            request.POST.get("payment_method") or "upi"
+        ).strip().lower()
+
+        if not pay_ref:
+            messages.error(request, "Please enter the transaction / receipt reference.")
+            return render(request, "portal/member/renewal_payment.html", {
+                **_portal_base_ctx(member, library),
+                "renewal": renewal,
+                "gateway_ready": gateway_ready,
+                "razorpay_key_id": razorpay_key_id,
+            })
+
+        if renewal.payment_status in (
+            MemberRenewalRequest.PAY_PAID,
+            MemberRenewalRequest.PAY_SUBMITTED,
+        ):
+            messages.info(request, "Payment has already been submitted.")
+            return redirect(
+                "portal:member_renewal_status",
+                request_code=renewal.request_code,
+            )
+
+        renewal.payment_method = (
+            pay_method if pay_method in ("upi", "online", "cash") else "upi"
+        )
+        renewal.payment_reference = pay_ref
+        renewal.payment_status = MemberRenewalRequest.PAY_SUBMITTED
+        renewal.status = MemberRenewalRequest.STATUS_PENDING_APPROVAL
+        renewal.save(update_fields=[
+            "payment_method",
+            "payment_reference",
+            "payment_status",
+            "status",
+            "updated_at",
+        ])
+
+        _notify_admin_membership_renewal(library, renewal)
+
+        messages.success(
+            request,
+            "Payment reference submitted. Your renewal is awaiting administrator verification and approval.",
+        )
+        return redirect(
+            "portal:member_renewal_status",
+            request_code=renewal.request_code,
+        )
+
+    return render(request, "portal/member/renewal_payment.html", {
+        **_portal_base_ctx(member, library),
+        "renewal": renewal,
+        "gateway_ready": gateway_ready,
+        "razorpay_key_id": razorpay_key_id,
+    })
+
+
+@require_POST
+def member_renewal_razorpay_verify(request, request_code):
+    """Verify Razorpay signature and move the renewal into admin approval."""
+    from members.models import MemberRenewalRequest
+
+    member, library, response = _renewal_portal_identity(
+        request, allow_active=True
+    )
+    if response:
+        return response
+
+    renewal = get_object_or_404(
+        MemberRenewalRequest,
+        request_code=request_code,
+        member=member,
+        library=library,
+    )
+
+    payment_url = reverse(
+        "portal:member_renewal_payment",
+        kwargs={"request_code": renewal.request_code},
+    )
+
+    if renewal.status != MemberRenewalRequest.STATUS_PENDING_PAYMENT:
+        return redirect(
+            "portal:member_renewal_status",
+            request_code=renewal.request_code,
+        )
+
+    order_id = (request.POST.get("razorpay_order_id") or "").strip()
+    payment_id = (request.POST.get("razorpay_payment_id") or "").strip()
+    signature = (request.POST.get("razorpay_signature") or "").strip()
+
+    if not (order_id and payment_id and signature):
+        messages.error(request, "Missing Razorpay payment verification details.")
+        return redirect(payment_url)
+
+    if order_id != renewal.gateway_order_id:
+        messages.error(request, "Razorpay order ID mismatch.")
+        return redirect(payment_url)
+
+    if renewal.payment_status == MemberRenewalRequest.PAY_PAID:
+        return redirect(
+            "portal:member_renewal_status",
+            request_code=renewal.request_code,
+        )
+
+    try:
+        import razorpay
+        ps = get_razorpay_credentials(library)
+
+        if not ps.is_configured():
+            raise ValueError("Payment gateway is not configured.")
+
+        client = razorpay.Client(auth=(ps.key_id, ps.key_secret))
+
+        # First verify the cryptographic checkout signature.
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": payment_id,
+            "razorpay_signature": signature,
+        })
+
+        # Then independently fetch payment and order from Razorpay.
+        # Never trust browser callback fields as proof of captured funds.
+        payment = client.payment.fetch(payment_id)
+        order = client.order.fetch(order_id)
+
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Razorpay renewal payment verification/API fetch failed: %s",
+            renewal.pk,
+        )
+        messages.error(
+            request,
+            "Razorpay could not confirm this payment. It has not been "
+            "marked as paid. Please contact the library administrator "
+            "before attempting another payment.",
+        )
+        return redirect(payment_url)
+
+    expected_amount_paise = int(renewal.fee_amount * 100)
+
+    payment_is_valid = (
+        str(payment.get("id") or "") == payment_id
+        and str(payment.get("order_id") or "") == order_id
+        and int(payment.get("amount") or 0) == expected_amount_paise
+        and str(payment.get("currency") or "").upper() == "INR"
+        and str(payment.get("status") or "").lower() == "captured"
+        and payment.get("captured") is True
+    )
+
+    if not payment_is_valid:
+        messages.error(
+            request,
+            "Razorpay payment is not captured or its order, amount, "
+            "or currency does not match this renewal. Membership "
+            "has not been renewed.",
+        )
+        return redirect(payment_url)
+
+    order_is_valid = (
+        str(order.get("id") or "") == order_id
+        and int(order.get("amount") or 0) == expected_amount_paise
+        and int(order.get("amount_paid") or 0) == expected_amount_paise
+        and str(order.get("currency") or "").upper() == "INR"
+        and str(order.get("status") or "").lower() == "paid"
+    )
+
+    if not order_is_valid:
+        messages.error(
+            request,
+            "Razorpay order is not fully paid or its amount/currency "
+            "does not match this renewal. Membership has not been renewed.",
+        )
+        return redirect(payment_url)
+
+    renewal.gateway_payment_id = payment_id
+    renewal.payment_reference = payment_id
+    renewal.payment_method = "online"
+    renewal.payment_status = MemberRenewalRequest.PAY_PAID
+    renewal.receipt_number = f"RCP-{renewal.request_code}"
+    renewal.paid_at = timezone.now()
+    renewal.status = MemberRenewalRequest.STATUS_PENDING_APPROVAL
+
+    renewal.save(update_fields=[
+        "gateway_payment_id",
+        "payment_reference",
+        "payment_method",
+        "payment_status",
+        "receipt_number",
+        "paid_at",
+        "status",
+        "updated_at",
+    ])
+
+    _notify_admin_membership_renewal(library, renewal)
+
+    messages.success(
+        request,
+        "Online payment verified successfully. Your membership renewal is now awaiting administrator approval.",
+    )
+    return redirect(
+        "portal:member_renewal_status",
+        request_code=renewal.request_code,
+    )
+
+
+def member_renewal_status(request, request_code):
+    """Show renewal request status only to its linked General Member."""
+    from members.models import MemberRenewalRequest
+
+    member, library, response = _renewal_portal_identity(
+        request, allow_active=True
+    )
+    if response:
+        return response
+
+    renewal = get_object_or_404(
+        MemberRenewalRequest.objects.select_related("member", "library", "reviewed_by"),
+        request_code=request_code,
+        member=member,
+        library=library,
+    )
+
+    return render(request, "portal/member/renewal_status.html", {
+        **_portal_base_ctx(member, library),
+        "renewal": renewal,
+    })
+
+
+
+# Live pre-booking fragments
+def _prebookings_live_fragment(request, role):
+    member = request.portal_member
+    library = request.portal_library
+
+    prebookings = (
+        BookPreBooking.objects.filter(member=member, library=library)
+        .select_related("book", "book_copy")
+        .order_by("-created_at")
+    )
+
+    if role == "student":
+        context = {
+            "heading": "Book Reservations",
+            "browse_url": reverse("portal:student_books"),
+            "browse_text": "Browse Books to Pre-Book",
+            "cancel_url_name": "portal:student_cancel_prebooking",
+        }
+    elif role == "teacher":
+        context = {
+            "heading": "Book Reservations",
+            "browse_url": reverse("portal:teacher_books"),
+            "browse_text": "Browse Books to Pre-Book",
+            "cancel_url_name": "portal:teacher_cancel_prebooking",
+        }
+    else:
+        context = {
+            "heading": "Pre-Booked Books",
+            "browse_url": reverse("portal:member_books"),
+            "browse_text": "Browse My Library Books",
+            "cancel_url_name": "portal:member_cancel_prebooking",
+        }
+
+    context["prebookings"] = prebookings
+
+    return render(
+        request,
+        "portal/partials/prebookings_list.html",
+        context,
+    )
+
+
+@_portal_required("student")
+def student_prebookings_fragment(request):
+    return _prebookings_live_fragment(request, "student")
+
+
+@_portal_required("teacher")
+def teacher_prebookings_fragment(request):
+    return _prebookings_live_fragment(request, "teacher")
+
+
+@_portal_required("general")
+def member_prebookings_fragment(request):
+    return _prebookings_live_fragment(request, "general")

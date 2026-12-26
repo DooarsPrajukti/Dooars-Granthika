@@ -138,6 +138,18 @@ class Library(models.Model):
     def is_academic_institution(self) -> bool:
         return self.institute_type in self.ACADEMIC_INSTITUTE_TYPES
 
+    @property
+    def allowed_member_roles(self) -> list[tuple[str, str]]:
+        """Return (code, label) role/category choices permitted for this library type."""
+        if self.is_academic_institution:
+            return [("student", "Student"), ("teacher", "Teacher")]
+        return [("general", "General Member")]
+
+    @property
+    def allowed_role_codes(self) -> tuple[str, ...]:
+        """Return tuple of permitted role/category codes for this library type."""
+        return tuple(code for code, _ in self.allowed_member_roles)
+
     phone_validator = RegexValidator(
         regex=r"^\+?[\d\s\-(). ]{7,20}$",
         message="Enter a valid phone number (7–20 digits, optional country code)."
@@ -335,6 +347,14 @@ class MemberSettings(models.Model):
         help_text="Membership fee (INR) charged during non-academic member self-registration.",
     )
 
+    monthly_membership_fee = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Monthly recurring membership fee (INR) for general members.",
+    )
+
     allow_self_registration   = models.BooleanField(default=False)
     require_admin_approval    = models.BooleanField(default=True)
     enable_member_id_download = models.BooleanField(default=True)
@@ -419,6 +439,7 @@ class AppearanceSettings(models.Model):
 class Subscription(models.Model):
 
     PLAN_CHOICES = [
+        ("free",       "Free"),
         ("basic",      "Basic"),
         ("silver",     "Silver"),
         ("gold",       "Gold"),
@@ -435,19 +456,20 @@ class Subscription(models.Model):
     plan = models.CharField(
         max_length=20,
         choices=PLAN_CHOICES,
-        default="basic"
+        default="free"
     )
 
     start_date  = models.DateField(default=timezone.now)
     expiry_date = models.DateField()
-    is_active   = models.BooleanField(default=True)
+    is_active   = models.BooleanField(default=False)
 
     def is_expired(self):
         return self.expiry_date < timezone.now().date()
 
     def save(self, *args, **kwargs):
         if not self.expiry_date:
-            self.expiry_date = timezone.now().date() + timedelta(days=30)
+            days = 36500 if self.plan == "free" else 30
+            self.expiry_date = timezone.now().date() + timedelta(days=days)
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -471,5 +493,7 @@ def create_default_settings(sender, instance, created, **kwargs):
         AppearanceSettings.objects.create(library=instance)
         Subscription.objects.create(
             library=instance,
-            expiry_date=timezone.now().date() + timedelta(days=30)
+            plan="free",
+            expiry_date=timezone.now().date() + timedelta(days=36500),
+            is_active=False,
         )

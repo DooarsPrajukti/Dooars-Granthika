@@ -1,0 +1,117 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+
+{% block title %}Error {{ entry.error_id }}{% endblock %}
+{% block breadcrumb %}Error Detail{% endblock %}
+{% block nav_errors %}active{% endblock %}
+
+{% block content %}
+<style>
+  .emd-grid{display:grid;grid-template-columns:2fr 1fr;gap:18px;align-items:start}
+  .emd-kv{display:grid;grid-template-columns:140px 1fr;gap:8px 12px;font-size:13.5px}
+  .emd-kv span{color:#64748B;font-weight:600}
+  .emd-kv strong{color:#263445;overflow-wrap:anywhere}
+  .emd-pre{background:#F8FAFC;border:1px solid #E5E9EF;border-radius:10px;padding:14px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.55;color:#263445;white-space:pre-wrap;overflow-x:auto;max-height:360px}
+  @media(max-width:900px){.emd-grid{grid-template-columns:1fr}}
+</style>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ entry.error_id }} — {{ entry.error_type }}</h1>
+    <p class="page-subtitle">HTTP {{ entry.status_code }} · {{ entry.module|default:"core" }} · Logged {{ entry.created_at|date:"d M Y, H:i:s" }}</p>
+  </div>
+  <a href="{% url 'superuser:error_monitoring_list' %}" class="btn btn-secondary">Back to Error Monitor</a>
+</div>
+
+<div class="emd-grid">
+  <div style="display:grid;gap:18px;">
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Incident Summary &amp; Request Context</h2></div>
+      <div class="card-body">
+        <div class="emd-kv">
+          <span>Error ID</span><strong><code>{{ entry.error_id }}</code></strong>
+          <span>HTTP Status</span><strong>{{ entry.status_code }} ({{ entry.get_severity_display }})</strong>
+          <span>Request</span><strong>{{ entry.request_method|default:"—" }} {{ entry.url|default:"—" }}</strong>
+          <span>Module</span><strong>{{ entry.module|default:"core" }}</strong>
+          <span>Institution</span><strong>{{ entry.library.library_name|default:"Platform" }}</strong>
+          <span>User</span><strong>{{ entry.user.username|default:"Anonymous" }}</strong>
+          <span>Request ID</span><strong><code>{{ entry.request_id|default:"—" }}</code></strong>
+          <span>Correlation ID</span><strong><code>{{ entry.correlation_id|default:"—" }}</code></strong>
+          <span>Environment</span><strong>{{ entry.environment }}</strong>
+          <span>Message</span><strong>{{ entry.message|default:"—" }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Sanitized Stack Trace</h2></div>
+      <div class="card-body">
+        <pre class="emd-pre">{{ entry.stack_trace|default:"No traceback captured for this HTTP status response." }}</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Request Metadata (Redacted)</h2></div>
+      <div class="card-body">
+        <pre class="emd-pre">{{ entry.request_meta }}</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Related Error History</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Error ID</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th>Timestamp</th>
+              <th>Inspect</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rel in related_history %}
+            <tr>
+              <td><code>{{ rel.error_id }}</code></td>
+              <td>{{ rel.url|truncatechars:42 }}</td>
+              <td>{{ rel.get_status_display }}</td>
+              <td>{{ rel.created_at|date:"d M Y, H:i" }}</td>
+              <td><a href="{% url 'superuser:error_monitoring_detail' rel.pk %}" class="btn btn-secondary btn-sm">Open</a></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;color:#64748B;">No prior occurrences recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Resolution Workflow</h2></div>
+    <div class="card-body">
+      <form method="post" style="display:grid;gap:12px;">
+        {% csrf_token %}
+        <label style="display:grid;gap:6px;font-size:13px;font-weight:600;">
+          Status
+          <select name="status" style="padding:9px 10px;border:1px solid #E5E9EF;border-radius:8px;">
+            {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if entry.status == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label style="display:grid;gap:6px;font-size:13px;font-weight:600;">
+          Resolution Notes
+          <textarea name="resolution_notes" rows="5" style="padding:10px;border:1px solid #E5E9EF;border-radius:8px;font:inherit;">{{ entry.resolution_notes }}</textarea>
+        </label>
+        {% if entry.resolved_by %}
+        <p style="font-size:12px;color:#64748B;margin:0;">
+          Last resolved by <strong>{{ entry.resolved_by.username }}</strong> on {{ entry.resolved_at|date:"d M Y, H:i" }}
+        </p>
+        {% endif %}
+        <button type="submit" class="btn btn-primary">Save Resolution Update</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

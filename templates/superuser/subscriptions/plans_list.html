@@ -7,13 +7,17 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">Subscription Plans</h1>
-    <p class="page-subtitle">Configure pricing tiers available to libraries.</p>
+    <p class="page-subtitle">Create a blank custom plan, review drafts, and control each feature entitlement.</p>
   </div>
   <div class="page-actions">
-    <a href="{% url 'superuser:plan_create' %}" class="btn btn-primary">
+    {% if request.user.is_superuser %}
+    <a href="{% url 'superuser:feature_catalog' %}" class="btn btn-secondary">Feature Catalog</a>
+    <a href="{% url 'superuser:plan_comparison' %}" class="btn btn-secondary">Compare Features</a>
+    <a href="{% url 'superuser:plan_create' %}" class="btn btn-primary" aria-label="Start from Scratch and create a blank custom plan">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      Create Plan
+      Start from Scratch
     </a>
+    {% endif %}
   </div>
 </div>
 
@@ -27,14 +31,14 @@
         <div>
           <div style="font-family:'Syne',sans-serif; font-size:18px; font-weight:700; color:var(--text-primary);">{{ plan.name }}</div>
           <div style="font-family:'JetBrains Mono',monospace; font-size:22px; font-weight:700; color:var(--accent); margin-top:4px;">
-            ₹{{ plan.price }}<span style="font-size:13px; color:var(--text-muted); font-weight:400;">/{{ plan.get_billing_cycle_display|lower }}</span>
+            {{ plan.price_display }}{% if plan.price is not None and not plan.is_free %}<span style="font-size:13px; color:var(--text-muted); font-weight:400;">/{{ plan.get_billing_cycle_display|lower }}</span>{% endif %}
           </div>
           <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px; font-family:'JetBrains Mono',monospace;">
-            {{ plan.duration_days }} days
+            {{ plan.duration_label }}
           </div>
         </div>
         <span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">
-          {% if plan.is_active %}Active{% else %}Inactive{% endif %}
+          {% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}
         </span>
       </div>
 
@@ -42,12 +46,13 @@
       <div style="font-size:13px; color:var(--text-secondary); margin-bottom:14px; line-height:1.5;">{{ plan.description }}</div>
       {% endif %}
 
+      {% if not plan.feature_catalog_managed %}<div class="alert alert-warning" style="margin:0 0 14px;"><span class="alert-icon">!</span><div class="alert-text">Feature access needs Super Admin review.</div></div>{% endif %}
+
       <!-- Resource limits -->
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12px; color:var(--text-secondary); margin-bottom:10px; padding:10px; background:var(--bg-raised); border-radius:var(--radius-sm);">
-        <span>👥 {% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %} members</span>
-        <span>📚 {% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %} books</span>
-        <span>📋 {% if plan.max_book_copies %}{{ plan.max_book_copies }}{% else %}∞{% endif %} copies</span>
-        <span>🧑‍💼 {% if plan.max_staff %}{{ plan.max_staff }}{% else %}∞{% endif %} staff</span>
+        <span>👥 {% if plan.max_members is None %}∞{% else %}{{ plan.max_members }}{% endif %} members</span>
+        <span>📚 {% if plan.max_books is None %}∞{% else %}{{ plan.max_books }}{% endif %} books</span>
+        <span>📋 {% if plan.max_book_copies is None %}∞{% else %}{{ plan.max_book_copies }}{% endif %} copies</span>
       </div>
 
       <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:14px;">
@@ -63,12 +68,13 @@
       <div style="font-size:12px; color:var(--text-muted); font-family:'JetBrains Mono',monospace; margin-bottom:14px;">
         {{ plan.live_count }} active subscription{{ plan.live_count|pluralize }}
       </div>
-      <div style="display:flex; gap:8px;">
+      {% if request.user.is_superuser %}<div style="display:flex; gap:8px;">
         <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm" style="flex:1; justify-content:center;">Edit</a>
         <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm btn-icon" title="Delete">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
         </a>
       </div>
+      {% endif %}
     </div>
   </div>
   {% endfor %}
@@ -91,7 +97,7 @@
           <th data-sort>Active Subs</th>
           <th data-sort>MRR (₹)</th>
           <th data-sort>Status</th>
-          <th>Actions</th>
+          {% if request.user.is_superuser %}<th>Actions</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -99,20 +105,21 @@
         <tr>
           <td class="td-name">{{ plan.name }}</td>
           <td class="td-mono">{{ plan.slug }}</td>
-          <td class="td-mono">₹{{ plan.price }}</td>
-          <td>{{ plan.get_billing_cycle_display }}</td>
-          <td class="td-mono">{{ plan.duration_days }}d</td>
-          <td class="td-mono">{% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %}</td>
-          <td class="td-mono">{% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %}</td>
+          <td class="td-mono">{{ plan.price_display }}</td>
+          <td>{% if plan.billing_cycle %}{{ plan.get_billing_cycle_display }}{% else %}Not set{% endif %}</td>
+          <td class="td-mono">{{ plan.duration_label }}</td>
+          <td class="td-mono">{% if plan.max_members is None %}∞{% else %}{{ plan.max_members }}{% endif %}</td>
+          <td class="td-mono">{% if plan.max_books is None %}∞{% else %}{{ plan.max_books }}{% endif %}</td>
           <td class="td-mono">{{ plan.live_count }}</td>
           <td class="td-mono" style="color:var(--success);">₹{{ plan.live_mrr|floatformat:2 }}</td>
-          <td><span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">{% if plan.is_active %}Active{% else %}Inactive{% endif %}</span></td>
-          <td>
+          <td><span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">{% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}</span></td>
+          {% if request.user.is_superuser %}<td>
             <div class="td-actions">
               <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm">Edit</a>
+              <a href="{% url 'superuser:plan_duplicate' plan.pk %}" class="btn btn-ghost btn-sm">Duplicate</a>
               <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm">Delete</a>
             </div>
-          </td>
+          </td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
@@ -127,7 +134,7 @@
       <div class="empty-icon">⭐</div>
       <div class="empty-title">No Plans Created Yet</div>
       <div class="empty-text">Create your first subscription plan to get started.</div>
-      <a href="{% url 'superuser:plan_create' %}" class="btn btn-primary mt-2">Create First Plan</a>
+      {% if request.user.is_superuser %}<a href="{% url 'superuser:plan_create' %}" class="btn btn-primary mt-2">Create First Plan</a>{% endif %}
     </div>
   </div>
 </div>

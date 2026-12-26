@@ -76,7 +76,7 @@
 
 /* ── Receipt header (gradient top) ───────────────────────── */
 .pr-receipt__header {
-  background: linear-gradient(145deg, #0f172a 0%, #1e3a8a 60%, #1e40af 100%);
+  background: #009EAE;
   padding: 28px 32px;
 }
 
@@ -97,7 +97,7 @@
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; overflow: hidden;
 }
-.pr-lib-logo img { width: 100%; height: 100%; object-fit: cover; }
+.pr-lib-logo img { width: 100%; height: 100%; object-fit: contain; }
 .pr-lib-logo svg { width: 28px; height: 28px; }
 
 .pr-lib-name {
@@ -112,7 +112,7 @@
   gap: 3px; flex-shrink: 0;
 }
 .pr-header-pill__label { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: rgba(255,255,255,.45); font-weight: 600; }
-.pr-header-pill__value { font-family: var(--font-m); font-size: 13px; color: rgba(255,255,255,.9); }
+.pr-header-pill__value { font-family: var(--font-m); font-size: 13px; color: rgba(255,255,255,.9); overflow-wrap: anywhere; text-align: right; }
 
 /* ── Status block ─────────────────────────────────────────── */
 .pr-status-block {
@@ -218,7 +218,7 @@
 }
 .pr-row:last-child { border-bottom: none; }
 .pr-row__label { font-size: 12.5px; color: var(--pr-muted); flex-shrink: 0; }
-.pr-row__value { font-size: 13px; font-weight: 600; color: var(--pr-soft); text-align: right; }
+.pr-row__value { min-width: 0; font-size: 13px; font-weight: 600; color: var(--pr-soft); text-align: right; overflow-wrap: anywhere; }
 .pr-row__value--mono { font-family: var(--font-m); font-size: 12px; color: var(--pr-soft); }
 
 .pr-divider { height: 1.5px; background: var(--pr-rule); margin: 20px 0; }
@@ -276,11 +276,102 @@
 
 /* ── Print ────────────────────────────────────────────────── */
 @media print {
-  .no-print { display: none !important; }
-  .pr-wrapper { padding: 0; max-width: 100%; }
-  .pr-receipt { border: none; box-shadow: none; border-radius: 0; }
-  .pr-receipt__header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  body { background: white; }
+  @page { size: A4 portrait; margin: 10mm; }
+
+  html, body {
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111827 !important;
+    font-family: Arial, "Segoe UI", sans-serif !important;
+    font-size: 9pt !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print,
+  .site-notif-bar,
+  .messages-container,
+  .sidebar,
+  .sidebar-overlay,
+  .hamburger,
+  .hamburger-open-trigger,
+  .portal-sidebar,
+  .portal-topbar,
+  .topbar,
+  .notification-panel,
+  .notification-drawer,
+  #scrollTopBtn {
+    display: none !important;
+  }
+
+  .dashboard-wrapper,
+  .portal-shell,
+  .portal-main,
+  .main-content,
+  .content-area {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+
+  .pr-wrapper {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .pr-breadcrumb { display: none !important; }
+  .pr-receipt {
+    width: 100% !important;
+    border: .5pt solid #d1d5db !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  .pr-receipt__header {
+    padding: 14pt 18pt !important;
+    background: #fff !important;
+    border-bottom: 1.5pt solid #1e3a8a;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .pr-lib-row { margin-bottom: 12pt !important; }
+  .pr-lib-logo { width: 42pt !important; height: 42pt !important; }
+  .pr-lib-name { color: #172033 !important; font-size: 13pt !important; }
+  .pr-lib-tag, .pr-header-pill__label, .pr-date-line { color: #64748b !important; }
+  .pr-header-pill__value, .pr-status-label { color: #172033 !important; }
+  .pr-status-icon { width: 32pt !important; height: 32pt !important; }
+  .pr-status-icon svg { width: 18pt !important; height: 18pt !important; }
+  .pr-amount-big { color: #172033 !important; font-size: 28pt !important; }
+  .pr-tear { height: 10pt !important; }
+  .pr-receipt__body { padding: 12pt 18pt !important; }
+  .pr-member-chip { padding: 8pt 10pt !important; margin-bottom: 10pt !important; }
+  .pr-member-avatar { width: 30pt !important; height: 30pt !important; }
+  .pr-row { gap: 10pt !important; padding: 4pt 0 !important; break-inside: avoid; page-break-inside: avoid; }
+  .pr-row__label, .pr-row__value { font-size: 8pt !important; line-height: 1.25 !important; }
+  .pr-section__head { margin-bottom: 5pt !important; padding-bottom: 3pt !important; }
+  .pr-divider { margin: 8pt 0 !important; }
+  .pr-fine-item { padding: 4pt 0 !important; break-inside: avoid; page-break-inside: avoid; }
+  .pr-total { margin-top: 8pt !important; padding: 9pt 12pt !important; }
+  .pr-total__value { font-size: 16pt !important; }
+  .pr-receipt__footer { padding: 8pt 12pt !important; font-size: 8pt !important; }
+  a { color: inherit !important; text-decoration: none !important; }
 }
 
 /* ── Responsive ───────────────────────────────────────────── */

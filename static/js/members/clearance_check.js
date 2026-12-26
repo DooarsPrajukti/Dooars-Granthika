@@ -5,7 +5,7 @@
  *
  * Depends on: members.js  (getCsrfToken, postForm, showToast, applyStatusBadgeColors)
  *
- * "Issue Clearance Certificate" button flow:
+ * "Issue Clearance" button flow:
  *   1. Preflight POST { confirm: false }  →  blocking check (no DB write)
  *      If blocked: show red breakdown of what must be resolved.
  *      If clear:   show green confirmation modal.
@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
                padding:10px 20px;font-size:.9rem;font-weight:600;
                cursor:pointer;box-shadow:0 2px 8px rgba(16,185,129,.35);
                transition:opacity .15s;">
-        <i class="fas fa-file-certificate"></i> Issue Clearance Certificate
+        <i class="fas fa-file-certificate"></i> Issue Clearance
       </button>`;
 
     resultBox.innerHTML = `
@@ -180,7 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
       .then(({ ok, data }) => {
         if (btn) {
           btn.disabled  = false;
-          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance Certificate';
+          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance';
         }
 
         if (!ok || !data.success) {
@@ -198,7 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('Network error. Please try again.', 'error');
         if (btn) {
           btn.disabled  = false;
-          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance Certificate';
+          btn.innerHTML = '<i class="fas fa-file-certificate"></i> Issue Clearance';
         }
       });
   };
@@ -272,6 +272,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (noteEl) {
       if (roleCode === 'teacher') {
         noteEl.textContent = 'Library clearance will be recorded and the Faculty Clearance Certificate PDF will download.';
+      } else if (roleCode === 'general') {
+        noteEl.textContent = 'The Library Clearance Certificate will be issued. The General Member status will remain unchanged.';
       } else {
         noteEl.textContent = currentStatus !== 'passout'
           ? 'The member will be moved to Passout status and a PDF certificate will be downloaded.'

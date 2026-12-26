@@ -95,9 +95,9 @@
 }
 
 .settings-tab.active {
-  background: linear-gradient(135deg, rgba(26,111,212,0.1), rgba(96,180,255,0.08));
-  color: var(--ink-accent);
-  font-weight: 600;
+  background: #E4F4FC;
+  color: #009EAE;
+  font-weight: 700;
 }
 
 .tab-icon { font-size: 16px; width: 18px; text-align: center; flex-shrink: 0; }
@@ -159,7 +159,7 @@
 }
 
 .avatar-placeholder {
-  background: linear-gradient(135deg, var(--ink-accent), var(--ink-glow));
+  background: #009EAE;
   display: flex;
   align-items: center;
   justify-content: center;

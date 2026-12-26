@@ -15,8 +15,8 @@
 
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/books/books.css' %}" />
-<link rel="stylesheet" href="{% static 'css/books/book_form.css' %}" />
+<link rel="stylesheet" href="{% static 'css/books/books.css' %}?v=20261226d" />
+<link rel="stylesheet" href="{% static 'css/books/book_form.css' %}?v=20261226d" />
 {% endblock %}
 
 
@@ -38,7 +38,7 @@
   </nav>
 
   {# ── Page header ── #}
-  <div class="books-page-header animate-in" style="margin-bottom:24px;">
+  <div class="books-page-header animate-in" style="margin-bottom:20px;">
     <div class="header-text">
       <h1>
         <i class="fas fa-{% if form.instance.pk %}pen{% else %}plus-circle{% endif %}"></i>
@@ -51,7 +51,7 @@
     </div>
     <div class="header-actions">
       <a href="{% url 'books:book_list' %}" class="btn btn-ghost btn-sm">
-        <i class="fas fa-times"></i> Cancel
+        <i class="fas fa-arrow-left"></i> Back to Books
       </a>
     </div>
   </div>
@@ -60,10 +60,10 @@
   {# ── Tab bar (add / import mode only) ── #}
   {% if not form.instance.pk %}
   <div class="form-tabs">
-    <button class="form-tab-btn active" data-tab="manual">
+    <button type="button" class="form-tab-btn active" data-tab="manual">
       <i class="fas fa-pen"></i> Manual Entry
     </button>
-    <button class="form-tab-btn" data-tab="import">
+    <button type="button" class="form-tab-btn" data-tab="import">
       <i class="fas fa-file-excel"></i> Import from Excel
     </button>
   </div>
@@ -74,254 +74,350 @@
      TAB 1 — MANUAL ENTRY
   ═══════════════════════════════════════════ #} {% endcomment %}
   <div class="tab-panel active" id="tab-manual">
-    <div class="card form-card animate-in">
+    <form id="bookForm" method="POST" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="form_type" value="manual">
 
-      <div class="card-header">
-        <span class="card-title">
-          <i class="fas fa-book" style="color:var(--ink-accent);"></i>
-          Book Information
-        </span>
-        <span class="text-sm text-muted">
-          Fields marked <span style="color:var(--red);">*</span> are required
-        </span>
+      {% if form.non_field_errors %}
+      <div class="book-form-alert" role="alert">
+        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+        <div>{{ form.non_field_errors|join:", " }}</div>
       </div>
+      {% endif %}
 
-      <div class="card-body">
-        <form id="bookForm" method="POST" enctype="multipart/form-data" novalidate>
-          {% csrf_token %}
-          <input type="hidden" name="form_type" value="manual">
+      <div class="book-form-layout animate-in">
 
-          <div class="form-grid">
+        {# ── Left Column: Structured Book Information Card ── #}
+        <div class="card book-form-main">
+          <div class="card-header">
+            <span class="card-title">
+              <i class="fas fa-book-open" style="color:var(--primary);"></i>
+              Book Information
+            </span>
+            <span class="book-form-required-note">
+              Fields marked <span class="required">*</span> are required
+            </span>
+          </div>
 
-            {# ── Section: Basic Information ── #}
-            <div class="form-divider">
-              <i class="fas fa-info-circle" style="color:var(--ink-accent);"></i>
-              Basic Information
-            </div>
+          <div class="card-body book-form-sections">
 
-            <div class="form-group full-width">
-              <label class="form-label" for="id_title">Book Title <span class="required">*</span></label>
-              <input type="text" id="id_title" name="title"
-                class="form-control {% if form.title.errors %}is-invalid{% endif %}"
-                placeholder="e.g. The Great Gatsby"
-                value="{{ form.title.value|default:'' }}" required>
-              <div class="invalid-feedback">
-                <i class="fas fa-exclamation-circle"></i>
-                {% if form.title.errors %}{{ form.title.errors|join:", " }}{% else %}Book title is required.{% endif %}
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_author">Author <span class="required">*</span></label>
-              <input type="text" id="id_author" name="author"
-                class="form-control {% if form.author.errors %}is-invalid{% endif %}"
-                placeholder="e.g. F. Scott Fitzgerald"
-                value="{{ form.author.value|default:'' }}" required>
-              <div class="invalid-feedback">
-                <i class="fas fa-exclamation-circle"></i>
-                {% if form.author.errors %}{{ form.author.errors|join:", " }}{% else %}Author name is required.{% endif %}
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_isbn">ISBN <span class="required">*</span></label>
-              <input type="text" id="id_isbn" name="isbn"
-                class="form-control {% if form.isbn.errors %}is-invalid{% endif %}"
-                placeholder="e.g. 978-0-7432-7356-5"
-                value="{{ form.isbn.value|default:'' }}" required>
-              <div class="invalid-feedback">
-                <i class="fas fa-exclamation-circle"></i>
-                {% if form.isbn.errors %}{{ form.isbn.errors|join:", " }}{% else %}ISBN is required.{% endif %}
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_category">Category</label>
-              <select id="id_category" name="category" class="form-control">
-                <option value="">— Select existing category —</option>
-                {% for cat in categories %}
-                  <option value="{{ cat.pk }}"
-                    {% if form.category.value|stringformat:"s" == cat.pk|stringformat:"s" %}selected{% endif %}>
-                    {{ cat.name }}
-                  </option>
-                {% endfor %}
-              </select>
-              {% if form.category.errors %}
-                <div class="invalid-feedback" style="display:block;">
-                  <i class="fas fa-exclamation-circle"></i>
-                  {{ form.category.errors|join:", " }}
+            {# ── Section 1: Basic Information ── #}
+            <section class="form-section-block">
+              <div class="form-section-head">
+                <span class="form-section-icon"><i class="fas fa-info-circle"></i></span>
+                <div>
+                  <h3>Basic Information</h3>
+                  <p>Title, authorship, ISBN, and catalog classification</p>
                 </div>
-              {% endif %}
-            </div>
-
-            <div class="form-group" style="position:relative;">
-              <label class="form-label" for="id_new_category">Or create a new category</label>
-              <div style="position:relative;">
-                <input type="text" id="id_new_category" name="new_category"
-                  class="form-control"
-                  placeholder="e.g. Science Fiction"
-                  autocomplete="off"
-                  value="{{ form.new_category.value|default:'' }}">
-                <span id="newCatHint"></span>
               </div>
-              <div class="form-text" style="font-size:.73rem;color:var(--text-muted);margin-top:4px;">
-                <i class="fas fa-info-circle"></i>
-                If a matching category already exists it will be reused automatically.
-              </div>
-            </div>
 
-            <div class="form-group">
-              <label class="form-label" for="id_publisher">Publisher</label>
-              <input type="text" id="id_publisher" name="publisher"
-                class="form-control" placeholder="e.g. Penguin Books"
-                value="{{ form.publisher.value|default:'' }}">
-            </div>
+              <div class="book-form-grid">
+                <div class="form-group full-width">
+                  <label class="form-label" for="id_title">Book Title <span class="required">*</span></label>
+                  <input type="text" id="id_title" name="title"
+                    class="form-control {% if form.title.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. The Great Gatsby"
+                    value="{{ form.title.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.title.errors %}{{ form.title.errors|join:", " }}{% else %}Book title is required.{% endif %}</span>
+                  </div>
+                </div>
 
-            <div class="form-group">
-              <label class="form-label" for="id_publication_year">Publication Year</label>
-              <input type="number" id="id_publication_year" name="publication_year"
-                class="form-control" placeholder="e.g. 2020" min="1000" max="2099"
-                value="{{ form.publication_year.value|default:'' }}">
-            </div>
+                <div class="form-group">
+                  <label class="form-label" for="id_author">Author <span class="required">*</span></label>
+                  <input type="text" id="id_author" name="author"
+                    class="form-control {% if form.author.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. F. Scott Fitzgerald"
+                    value="{{ form.author.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.author.errors %}{{ form.author.errors|join:", " }}{% else %}Author name is required.{% endif %}</span>
+                  </div>
+                </div>
 
-            <div class="form-group">
-              <label class="form-label" for="id_language">Language</label>
-              <select id="id_language" name="language" class="form-control">
-                <option value="">— Select Language —</option>
-                <option value="English"  {% if form.language.value == "English"  %}selected{% endif %}>English</option>
-                <option value="Bengali"  {% if form.language.value == "Bengali"  %}selected{% endif %}>Bengali</option>
-                <option value="Hindi"    {% if form.language.value == "Hindi"    %}selected{% endif %}>Hindi</option>
-                <option value="Sanskrit" {% if form.language.value == "Sanskrit" %}selected{% endif %}>Sanskrit</option>
-                <option value="Nepali"   {% if form.language.value == "Nepali"   %}selected{% endif %}>Nepali</option>
-              </select>
-            </div>
+                <div class="form-group">
+                  <label class="form-label" for="id_isbn">ISBN <span class="required">*</span></label>
+                  <input type="text" id="id_isbn" name="isbn"
+                    class="form-control {% if form.isbn.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. 978-0-7432-7356-5"
+                    value="{{ form.isbn.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.isbn.errors %}{{ form.isbn.errors|join:", " }}{% else %}ISBN is required.{% endif %}</span>
+                  </div>
+                </div>
 
-            <div class="form-group">
-              <label class="form-label" for="id_edition">Edition</label>
-              <input type="text" id="id_edition" name="edition"
-                class="form-control" placeholder="e.g. 3rd Edition"
-                value="{{ form.edition.value|default:'' }}">
-            </div>
-
-            {# ── Section: Stock & Location ── #}
-            <div class="form-divider">
-              <i class="fas fa-boxes" style="color:var(--ink-accent);"></i>
-              Stock &amp; Location
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_total_copies">Total Copies <span class="required">*</span></label>
-              <input type="number" id="id_total_copies" name="total_copies"
-                class="form-control" placeholder="e.g. 10" min="0"
-                value="{{ form.total_copies.value|default:'' }}" required>
-              <div class="invalid-feedback">
-                <i class="fas fa-exclamation-circle"></i> Total copies is required.
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_shelf_location">Shelf Location</label>
-              <input type="text" id="id_shelf_location" name="shelf_location"
-                class="form-control" placeholder="e.g. A-12-F"
-                value="{{ form.shelf_location.value|default:'' }}">
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="id_price">
-                Price (₹) <span class="required">*</span>
-              </label>
-              <input type="number" id="id_price" name="price"
-                class="form-control" placeholder="e.g. 350.00"
-                min="0" step="0.01" required
-                value="{{ form.price.value|default:'' }}">
-              <div class="invalid-feedback">
-                <i class="fas fa-exclamation-circle"></i>
-                {% if form.price.errors %}{{ form.price.errors|join:", " }}{% else %}Price is required.{% endif %}
-              </div>
-            </div>
-
-            <div class="form-group full-width">
-              <label class="form-label" for="id_cover_image">Cover Image</label>
-
-              <div class="cover-upload-panel">
-
-                {# ── Preview pane ── #}
-                <div class="cover-preview-pane" id="coverPreviewPane">
-                  {% if form.instance.cover_image %}
-                    <img id="coverPreviewImg"
-                         src="{% url 'books:book_cover' form.instance.pk %}?v={{ form.instance.updated_at.timestamp|floatformat:0 }}"
-                         alt="Book cover">
-                    <div class="cover-preview-overlay">
-                      <i class="fas fa-camera"></i> Change cover
+                <div class="form-group">
+                  <label class="form-label" for="id_category">
+                    Category {% if can_manage_categories %}<span class="required">*</span>{% endif %}
+                  </label>
+                  <select id="id_category" name="category" class="form-control {% if form.category.errors %}is-invalid{% endif %}" {% if can_manage_categories %}required{% endif %}>
+                    <option value="">— Select existing category —</option>
+                    {% for cat in categories %}
+                      <option value="{{ cat.pk }}"
+                        {% if form.category.value|stringformat:"s" == cat.pk|stringformat:"s" %}selected{% endif %}>
+                        {{ cat.name }}
+                      </option>
+                    {% endfor %}
+                    {% if can_manage_categories %}
+                      <option value="__new__"
+                        {% if form.creating_new_category or form.new_category.value or form.new_category.errors %}selected{% endif %}>
+                        + Or create a new category
+                      </option>
+                    {% endif %}
+                  </select>
+                  {% if form.category.errors %}
+                    <div class="invalid-feedback" style="display:flex;">
+                      <i class="fas fa-exclamation-circle"></i>
+                      <span>{{ form.category.errors|join:", " }}</span>
                     </div>
+                  {% endif %}
+
+                  {% if can_manage_categories %}
+                  <div id="newCategoryFieldWrap"
+                       class="new-category-inline"
+                       {% if not form.creating_new_category and not form.new_category.value and not form.new_category.errors %}hidden{% endif %}>
+                    <div class="new-cat-input-wrap">
+                      <input type="text" id="id_new_category" name="new_category"
+                        class="form-control {% if form.new_category.errors %}is-invalid{% endif %}"
+                        placeholder="Enter new category name (e.g. Science Fiction)"
+                        autocomplete="off"
+                        value="{{ form.new_category.value|default:'' }}">
+                      <span id="newCatHint"></span>
+                    </div>
+                    <div class="invalid-feedback" {% if form.new_category.errors %}style="display:flex;"{% endif %}>
+                      <i class="fas fa-exclamation-circle"></i>
+                      <span>{% if form.new_category.errors %}{{ form.new_category.errors|join:", " }}{% else %}Please enter a new category name.{% endif %}</span>
+                    </div>
+                    <div class="form-text book-form-hint">
+                      <i class="fas fa-info-circle"></i>
+                      If a matching category already exists it will be reused automatically.
+                    </div>
+                  </div>
                   {% else %}
-                    <div class="cover-placeholder" id="coverPlaceholder">
-                      <i class="fas fa-image"></i>
-                      <span>No cover yet</span>
-                    </div>
-                    <img id="coverPreviewImg" src="" alt="Cover preview" style="display:none;">
-                    <div class="cover-preview-overlay" style="display:none;">
-                      <i class="fas fa-camera"></i> Change cover
-                    </div>
+                  <div class="form-text book-form-hint">
+                    Your plan allows selecting existing categories, but category creation is not included.
+                  </div>
                   {% endif %}
                 </div>
 
-                {# ── Upload controls ── #}
-                <div class="cover-upload-controls">
-                  <label class="btn btn-outline btn-sm cover-upload-btn" for="id_cover_image">
-                    <i class="fas fa-upload"></i>
-                    {% if form.instance.cover_image %}Replace Cover{% else %}Upload Cover{% endif %}
-                  </label>
-                  <input type="file" id="id_cover_image" name="cover_image"
-                    accept="image/*" style="display:none;">
+                <div class="form-group">
+                  <label class="form-label" for="id_language">Language</label>
+                  <select id="id_language" name="language" class="form-control">
+                    <option value="">— Select Language —</option>
+                    <option value="English"  {% if form.language.value == "English"  %}selected{% endif %}>English</option>
+                    <option value="Bengali"  {% if form.language.value == "Bengali"  %}selected{% endif %}>Bengali</option>
+                    <option value="Hindi"    {% if form.language.value == "Hindi"    %}selected{% endif %}>Hindi</option>
+                    <option value="Sanskrit" {% if form.language.value == "Sanskrit" %}selected{% endif %}>Sanskrit</option>
+                    <option value="Nepali"   {% if form.language.value == "Nepali"   %}selected{% endif %}>Nepali</option>
+                  </select>
+                </div>
+              </div>
 
-                  <div class="cover-filename-wrap" id="coverFilenameWrap" style="display:none;">
-                    <i class="fas fa-check-circle" style="color:#22c55e;"></i>
-                    <span id="coverFilenameTxt"></span>
-                    <button type="button" class="cover-clear-btn" id="coverClearBtn" title="Remove selection">
-                      <i class="fas fa-times"></i>
-                    </button>
+              <div class="book-form-grid book-form-grid--3" style="margin-top:16px;">
+                <div class="form-group">
+                  <label class="form-label" for="id_publisher">Publisher <span class="required">*</span></label>
+                  <input type="text" id="id_publisher" name="publisher"
+                    class="form-control {% if form.publisher.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. Penguin Books"
+                    value="{{ form.publisher.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.publisher.errors %}{{ form.publisher.errors|join:", " }}{% else %}Publisher is required.{% endif %}</span>
                   </div>
-
-                  <p class="form-text" style="margin-top:6px;">
-                    JPEG / PNG / WEBP / GIF &nbsp;·&nbsp; max 5 MB
-                    {% if form.instance.cover_image %}
-                      <br><span style="color:var(--text-muted);">Upload a new file to replace the current cover.</span>
-                    {% endif %}
-                  </p>
                 </div>
 
-              </div>{# /cover-upload-panel #}
-            </div>
+                <div class="form-group">
+                  <label class="form-label" for="id_publication_year">Publication Year <span class="required">*</span></label>
+                  <input type="number" id="id_publication_year" name="publication_year"
+                    class="form-control {% if form.publication_year.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. 2020" min="1000" max="2099"
+                    value="{{ form.publication_year.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.publication_year.errors %}{{ form.publication_year.errors|join:", " }}{% else %}Publication year is required (1000–2099).{% endif %}</span>
+                  </div>
+                </div>
 
-            {# ── Section: Description ── #}
-            <div class="form-divider">
-              <i class="fas fa-align-left" style="color:var(--ink-accent);"></i>
-              Description
-            </div>
+                <div class="form-group">
+                  <label class="form-label" for="id_edition">Edition</label>
+                  <input type="text" id="id_edition" name="edition"
+                    class="form-control" placeholder="e.g. 3rd Edition"
+                    value="{{ form.edition.value|default:'' }}">
+                </div>
+              </div>
+            </section>
 
-            <div class="form-group full-width">
-              <label class="form-label" for="id_description">Book Description</label>
-              <textarea id="id_description" name="description"
-                class="form-control" placeholder="A brief description of the book…"
-                rows="4">{{ form.description.value|default:'' }}</textarea>
-            </div>
+            {# ── Section 2: Stock & Pricing ── #}
+            <section class="form-section-block">
+              <div class="form-section-head">
+                <span class="form-section-icon"><i class="fas fa-boxes"></i></span>
+                <div>
+                  <h3>Stock &amp; Location</h3>
+                  <p>Copy count, shelf placement, and book value</p>
+                </div>
+              </div>
+
+              <div class="book-form-grid book-form-grid--3">
+                <div class="form-group">
+                  <label class="form-label" for="id_total_copies">Total Copies <span class="required">*</span></label>
+                  <input type="number" id="id_total_copies" name="total_copies"
+                    class="form-control {% if form.total_copies.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. 10" min="{% if form.instance.pk %}0{% else %}1{% endif %}"
+                    value="{{ form.total_copies.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.total_copies.errors %}{{ form.total_copies.errors|join:", " }}{% else %}Please enter at least 1 copy.{% endif %}</span>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="id_shelf_location">Shelf Location <span class="required">*</span></label>
+                  <input type="text" id="id_shelf_location" name="shelf_location"
+                    class="form-control {% if form.shelf_location.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. A-12-F"
+                    value="{{ form.shelf_location.value|default:'' }}" required>
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.shelf_location.errors %}{{ form.shelf_location.errors|join:", " }}{% else %}Shelf location is required.{% endif %}</span>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="id_price">
+                    Price (₹) <span class="required">*</span>
+                  </label>
+                  <input type="number" id="id_price" name="price"
+                    class="form-control {% if form.price.errors %}is-invalid{% endif %}"
+                    placeholder="e.g. 350.00"
+                    min="0" step="0.01" required
+                    value="{{ form.price.value|default:'' }}">
+                  <div class="invalid-feedback">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span>{% if form.price.errors %}{{ form.price.errors|join:", " }}{% else %}Price is required.{% endif %}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {# ── Section 3: Description ── #}
+            <section class="form-section-block">
+              <div class="form-section-head">
+                <span class="form-section-icon"><i class="fas fa-align-left"></i></span>
+                <div>
+                  <h3>Description</h3>
+                  <p>Short synopsis or catalog notes visible to members</p>
+                </div>
+              </div>
+
+              <div class="form-group full-width">
+                <label class="form-label" for="id_description">Book Description</label>
+                <textarea id="id_description" name="description"
+                  class="form-control" placeholder="A brief description of the book…"
+                  rows="4">{{ form.description.value|default:'' }}</textarea>
+              </div>
+            </section>
 
             {# ── Form actions ── #}
-            <div class="form-actions">
+            <div class="form-actions book-form-actions">
               <a href="{% url 'books:book_list' %}" class="btn btn-outline">
                 <i class="fas fa-times"></i> Cancel
               </a>
-              <button type="submit" class="btn btn-primary">
+              <button type="submit" class="btn btn-primary" id="saveBookBtn">
                 <i class="fas fa-save"></i>
                 {% if form.instance.pk %}Update Book{% else %}Save Book{% endif %}
               </button>
             </div>
 
-          </div>{# /form-grid #}
-        </form>
-      </div>{# /card-body #}
-    </div>{# /card #}
+          </div>{# /card-body #}
+        </div>{# /card #}
+
+        {# ── Right Column: Cover Image Studio & Live Preview ── #}
+        <aside class="card cover-studio-card">
+          <div class="card-header">
+            <span class="card-title">
+              <i class="fas fa-image" style="color:var(--primary);"></i>
+              Book Cover
+            </span>
+            <span class="cover-badge-spec">Optional</span>
+          </div>
+
+          <div class="card-body">
+            <div class="cover-dropzone" id="coverDropzone">
+              <div class="cover-preview-pane" id="coverPreviewPane" role="button" tabindex="0" aria-label="Choose or drop book cover image">
+                {% if form.instance.cover_image %}
+                  <img id="coverPreviewImg"
+                       src="{% url 'books:book_cover' form.instance.pk %}?v={{ form.instance.updated_at.timestamp|floatformat:0 }}"
+                       alt="Book cover">
+                  <div class="cover-preview-overlay">
+                    <i class="fas fa-camera"></i> Change cover
+                  </div>
+                {% else %}
+                  <div class="cover-placeholder" id="coverPlaceholder">
+                    <span class="cover-placeholder__icon"><i class="fas fa-cloud-upload-alt"></i></span>
+                    <strong>Drop cover here</strong>
+                    <span>or click to browse</span>
+                  </div>
+                  <img id="coverPreviewImg" src="" alt="Cover preview" style="display:none;">
+                  <div class="cover-preview-overlay" style="display:none;">
+                    <i class="fas fa-camera"></i> Change cover
+                  </div>
+                {% endif %}
+              </div>
+
+              <input type="file"
+                     id="id_cover_image"
+                     name="cover_image"
+                     class="cover-file-input"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+
+              <div class="cover-upload-actions">
+                <label class="btn btn-primary btn-sm cover-upload-btn" for="id_cover_image">
+                  <i class="fas fa-upload"></i>
+                  {% if form.instance.cover_image %}Replace Cover{% else %}Upload Cover{% endif %}
+                </label>
+              </div>
+
+              <div class="cover-filename-wrap" id="coverFilenameWrap" style="display:none;">
+                <i class="fas fa-check-circle" style="color:#16a34a;"></i>
+                <span id="coverFilenameTxt"></span>
+                <button type="button" class="cover-clear-btn" id="coverClearBtn" title="Remove selected image" aria-label="Remove selected image">
+                  <i class="fas fa-times"></i>
+                </button>
+              </div>
+
+              <div class="cover-error-box" id="coverErrorBox" {% if not form.cover_image.errors %}hidden{% endif %} role="alert">
+                <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                <span id="coverErrorTxt">{% if form.cover_image.errors %}{{ form.cover_image.errors|join:", " }}{% endif %}</span>
+              </div>
+
+              <p class="cover-spec-hint">
+                JPEG, PNG, or WEBP &middot; Max 5 MB
+                {% if form.instance.cover_image %}
+                  <br>Upload a new file to replace the current cover.
+                {% endif %}
+              </p>
+            </div>
+
+            <div class="cover-live-summary">
+              <div class="cover-live-summary__eyebrow">Catalog Preview</div>
+              <div class="cover-live-summary__title" id="previewBookTitle">
+                {{ form.title.value|default:"Untitled Book" }}
+              </div>
+              <div class="cover-live-summary__author" id="previewBookAuthor">
+                {{ form.author.value|default:"Author name" }}
+              </div>
+              <div class="cover-live-summary__meta">
+                <span id="previewBookIsbn">{% if form.isbn.value %}ISBN: {{ form.isbn.value }}{% else %}ISBN: —{% endif %}</span>
+                <strong id="previewBookPrice">{% if form.price.value %}₹{{ form.price.value }}{% else %}₹0.00{% endif %}</strong>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+      </div>{# /book-form-layout #}
+    </form>
   </div>{# /tab-manual #}
 
 
@@ -563,5 +659,5 @@
 
 
 {% block extra_js %}
-<script src="{% static 'js/books/book_form.js' %}"></script>
+<script src="{% static 'js/books/book_form.js' %}?v=20261226e"></script>
 {% endblock %}

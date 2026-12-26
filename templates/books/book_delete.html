@@ -47,19 +47,25 @@
 
       <div class="delete-warning">
         <i class="fas fa-exclamation-circle delete-warning-icon"></i>
-        This action <strong>cannot be undone</strong>. All issue records related to this book will also be affected.
+        {% if has_transaction_history %}
+          This book has transaction history and cannot be deleted. It will be kept so existing loan records stay intact.
+        {% else %}
+          This action <strong>cannot be undone</strong>. The book and its registered copies will be removed.
+        {% endif %}
       </div>
 
       <div class="delete-actions">
         <a href="{% url 'books:book_detail' book.pk %}" class="btn btn-outline btn-delete-cancel">
-          <i class="fas fa-arrow-left"></i> Cancel
+          <i class="fas fa-arrow-left"></i> {% if has_transaction_history %}Back to Book{% else %}Cancel{% endif %}
         </a>
+        {% if not has_transaction_history %}
         <form method="POST" class="delete-form">
           {% csrf_token %}
           <button type="submit" class="btn btn-danger btn-delete-confirm">
             <i class="fas fa-trash"></i> Yes, Delete Book
           </button>
         </form>
+        {% endif %}
       </div>
 
       <p class="delete-return-hint">

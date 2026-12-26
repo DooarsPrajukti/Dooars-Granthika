@@ -1,0 +1,14 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Edit Catalog Feature{% endblock %}
+{% block breadcrumb %}Feature Catalog{% endblock %}
+{% block nav_feature_catalog %}active{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-title">Edit Catalog Feature</h1><p class="page-subtitle">Feature key is stable. Update display metadata and implementation status.</p></div><div class="page-actions"><a class="btn btn-secondary" href="{% url 'superuser:feature_catalog' %}">Back to Catalog</a></div></div>
+<form method="post" class="card">{% csrf_token %}<div class="card-body">
+  <div class="form-row"><div class="form-group"><label class="form-label">Feature Name</label><input class="form-control" name="name" value="{{ feature.name }}" required></div><div class="form-group"><label class="form-label">Stable Key</label><input class="form-control" value="{{ feature.key }}" disabled></div></div>
+  <div class="form-group"><label class="form-label">Description</label><textarea class="form-control" name="description" rows="4" required>{{ feature.description }}</textarea></div>
+  <div class="form-row"><div class="form-group"><label class="form-label">Implementation Status</label><select class="form-control" name="implementation_status">{% for value, label in feature.STATUS_CHOICES %}<option value="{{ value }}" {% if feature.implementation_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="is_active" {% if feature.is_active %}checked{% endif %}> Active in catalog</label></div>
+  <div class="alert alert-info"><span class="alert-icon">i</span><div class="alert-text">Deactivating or changing implementation status can block access for plans that currently include this feature. Existing plan entitlement records will be retained.</div></div>
+  <label style="display:flex;align-items:flex-start;gap:8px;margin-top:14px;"><input type="checkbox" name="confirm_access_impact"><span>I confirm the effect on active subscriptions if this change affects access.</span></label>
+</div><div class="card-footer" style="display:flex;justify-content:flex-end;gap:8px;"><a class="btn btn-ghost" href="{% url 'superuser:feature_catalog' %}">Cancel</a><button class="btn btn-primary" type="submit">Save Feature</button></div></form>
+{% endblock %}

@@ -5,6 +5,8 @@
 (function () {
   'use strict';
 
+  function initTransactionList() {
+
   /* ── Select All ── */
   const selectAll = document.getElementById('selectAll');
   const rowChecks = document.querySelectorAll('.row-check');
@@ -105,4 +107,8 @@
     });
   });
 
+  }
+
+  window.addEventListener("dg:transaction-fragment-replaced", initTransactionList);
+  initTransactionList();
 })();

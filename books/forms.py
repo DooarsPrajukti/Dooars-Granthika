@@ -64,12 +64,31 @@ class BookForm(forms.ModelForm):
     # ------------------------------------------------------------------
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user", None)
+        self.allow_category_management = kwargs.pop("allow_category_management", True)
+        self.creating_new_category = False
+
+        data = args[0] if args else kwargs.get("data")
+        if data is not None and data.get("category") == "__new__":
+            mutable = data.copy()
+            mutable["category"] = ""
+            if args:
+                args = (mutable,) + args[1:]
+            else:
+                kwargs["data"] = mutable
+            self.creating_new_category = True
+
         super().__init__(*args, **kwargs)
 
         if self.user is not None:
             self.fields["category"].queryset = Category.objects.filter(owner=self.user)
         self.fields["category"].required    = False
         self.fields["category"].empty_label = "— Select existing category —"
+        self.fields["publisher"].required = True
+        self.fields["publication_year"].required = True
+        self.fields["shelf_location"].required = True
+        self.fields["publisher"].error_messages["required"] = "Publisher is required."
+        self.fields["publication_year"].error_messages["required"] = "Publication year is required."
+        self.fields["shelf_location"].error_messages["required"] = "Shelf location is required."
 
     # ------------------------------------------------------------------
     # Validation
@@ -95,6 +114,26 @@ class BookForm(forms.ModelForm):
             raise forms.ValidationError(str(exc))
 
         return {"data": raw, "mime": mime}
+
+    def clean_publisher(self):
+        publisher = (self.cleaned_data.get("publisher") or "").strip()
+        if not publisher:
+            raise forms.ValidationError("Publisher is required.")
+        return publisher
+
+    def clean_publication_year(self):
+        year = self.cleaned_data.get("publication_year")
+        if year is None:
+            raise forms.ValidationError("Publication year is required.")
+        if year < 1000 or year > 2099:
+            raise forms.ValidationError("Enter a valid 4-digit publication year (1000–2099).")
+        return year
+
+    def clean_shelf_location(self):
+        shelf_location = (self.cleaned_data.get("shelf_location") or "").strip()
+        if not shelf_location:
+            raise forms.ValidationError("Shelf location is required.")
+        return shelf_location
 
     def clean_isbn(self):
         isbn = (self.cleaned_data.get("isbn") or "").strip()
@@ -127,11 +166,18 @@ class BookForm(forms.ModelForm):
             self.add_error("price", "Price cannot be negative.")
 
         # ── 2. Category required ──────────────────────────────────────
-        if not chosen_cat and not new_cat_name:
-            self.add_error(
-                "category",
-                "Please select an existing category or type a new one below.",
-            )
+        if new_cat_name and not self.allow_category_management:
+            self.add_error("new_category", "Category management is not included in this library's plan.")
+            return cleaned
+
+        if not chosen_cat and not new_cat_name and self.allow_category_management:
+            if self.creating_new_category:
+                self.add_error("new_category", "Please enter a name for the new category.")
+            else:
+                self.add_error(
+                    "category",
+                    'Please select an existing category or choose "+ Or create a new category".',
+                )
             return cleaned
 
         # ── 3. Auto-create / reuse category only when form is valid ───
@@ -231,7 +277,7 @@ class ExcelImportForm(forms.Form):
         return upload
 
 
-def parse_excel_rows(file_obj, user):
+def parse_excel_rows(file_obj, user, *, allow_new_categories=True):
     """
     Parse an uploaded Excel file and return a list of row-result dicts:
 
@@ -243,7 +289,7 @@ def parse_excel_rows(file_obj, user):
           "book":   Book | None,   # existing Book instance if duplicate
         }
 
-    Auto-creates categories (per user) when they don't exist yet.
+    Auto-creates categories only when category management is enabled.
     Does NOT save any Book records — that is the view's job after confirmation.
     """
     import io as _io
@@ -427,6 +473,10 @@ def parse_excel_rows(file_obj, user):
             cat_qs = Category.objects.filter(owner=user, name__iexact=cat_name)
             if cat_qs.exists():
                 data_out["category"] = cat_qs.first()
+                data_out["_category_created"] = False
+            elif not allow_new_categories:
+                errors.append(f'Category "{cat_name}" does not exist and this plan cannot create categories.')
+                data_out["category"] = None
                 data_out["_category_created"] = False
             else:
                 new_cat = Category.objects.create(

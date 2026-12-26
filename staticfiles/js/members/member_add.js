@@ -88,7 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const ROLE_LABELS = {
-    'roll-label':  { student: 'Roll Number',              teacher: 'Employee ID',              general: 'Government ID'  },
+    'roll-label':  { student: 'Roll Number',              teacher: 'Employee ID',              general: 'Government ID Number'  },
     'spec-label':  { student: 'Specialization / Subject', teacher: 'Designation / Post',       general: 'Occupation'     },
     'notes-label': { student: 'Notes / Remarks',          teacher: 'Notes / Remarks',          general: 'Notes / Remarks'},
     'dept-star':   { student: '*',                        teacher: '*',                        general: ''               },
@@ -189,20 +189,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      // ── Show the side preview box ──────────────────────────────
       if (previewImg) {
         previewImg.src = e.target.result;
-        previewImg.style.cssText =
-          'width:100%;height:100%;object-fit:cover;display:block;border-radius:8px;';
+        previewImg.style.width = '100%';
+        previewImg.style.height = '100%';
+        previewImg.style.objectFit = 'cover';
+        previewImg.style.display = 'block';
       }
       if (previewBox) {
-        previewBox.style.cssText =
-          'display:flex;position:relative;width:130px;height:130px;' +
-          'border-radius:10px;overflow:hidden;border:2px solid #e5e7eb;' +
-          'box-shadow:0 2px 8px rgba(0,0,0,.08);flex-shrink:0;';
+        previewBox.style.display = 'flex';
       }
 
-      // ── Swap drop-zone to show filename + "change" prompt ─────
       if (dropZone) {
         dropZone.style.borderColor  = '#10b981';
         dropZone.style.background   = '#f0fdf4';
@@ -223,7 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function hidePhotoPreview() {
     if (fileInput)  fileInput.value  = '';
     if (previewImg) previewImg.src   = '';
-    if (previewBox) previewBox.style.cssText = 'display:none;';
+    if (previewBox) previewBox.style.display = 'none';
 
     // Reset drop zone appearance
     if (dropZone) {
@@ -269,6 +266,69 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Remove button (on the side preview box)
   removeBtn?.addEventListener('click', hidePhotoPreview);
+
+
+  // ── Government ID upload feedback & live profile preview ──────────────────
+
+  const govtIdInput = $('govtIdUpload');
+  const govtIdDropLabel = $('govtIdDropLabel');
+  const govtIdFileTitle = $('govtIdFileTitle');
+  const govtIdFileSub = $('govtIdFileSub');
+
+  govtIdInput?.addEventListener('change', () => {
+    const file = govtIdInput.files && govtIdInput.files[0];
+    if (!file) {
+      govtIdDropLabel?.classList.remove('has-file');
+      if (govtIdFileTitle) govtIdFileTitle.textContent = 'Click to attach Government ID card';
+      if (govtIdFileSub) govtIdFileSub.textContent = 'JPG, PNG, WebP or PDF · Max 5 MB · Stored encrypted';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Government ID file must be 5 MB or less.', 'error');
+      govtIdInput.value = '';
+      return;
+    }
+    govtIdDropLabel?.classList.add('has-file');
+    if (govtIdFileTitle) govtIdFileTitle.textContent = file.name;
+    if (govtIdFileSub) {
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      govtIdFileSub.textContent = `${kb} KB · Ready to upload (encrypted)`;
+    }
+  });
+
+  const ROLE_BADGE_MAP = {
+    student: 'Student',
+    teacher: 'Teacher / Faculty',
+    general: 'General Member',
+  };
+
+  function syncMemberCardPreview() {
+    const first = ($('firstName')?.value || '').trim();
+    const last = ($('lastName')?.value || '').trim();
+    const nameEl = $('mfPreviewName');
+    if (nameEl) nameEl.textContent = `${first} ${last}`.trim() || 'New Member';
+
+    const roleVal = document.querySelector('input[name="role"]:checked')?.value || 'general';
+    const roleEl = $('mfPreviewRole');
+    if (roleEl) roleEl.textContent = ROLE_BADGE_MAP[roleVal] || 'Member';
+
+    const emailEl = $('mfPreviewEmail');
+    if (emailEl) emailEl.textContent = ($('email')?.value || '').trim() || '—';
+
+    const phoneEl = $('mfPreviewPhone');
+    if (phoneEl) phoneEl.textContent = ($('phone')?.value || '').trim() || '—';
+
+    const idEl = $('mfPreviewId');
+    if (idEl) idEl.textContent = ($('rollNumber')?.value || '').trim() || '—';
+  }
+
+  ['firstName', 'lastName', 'email', 'phone', 'rollNumber'].forEach(id => {
+    $(id)?.addEventListener('input', syncMemberCardPreview);
+  });
+  document.querySelectorAll('.role-option').forEach(opt => {
+    opt.addEventListener('click', syncMemberCardPreview);
+  });
+  syncMemberCardPreview();
 
 
   // ── Submit spinner ────────────────────────────────────────────────────────

@@ -26,6 +26,16 @@ def _extract_otp(mail_message):
     return match.group(1) if match else ""
 
 
+def _make_logo_upload(name="logo.png"):
+    import io
+    from PIL import Image
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color="teal").save(buf, format="PNG")
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class PasswordlessOTPLibraryAndPortalTests(TestCase):
     def setUp(self):
@@ -33,11 +43,11 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
 
     @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
     def test_library_otp_registration_and_admin_user_id_login(self, _mock_mail):
-        # Home page exposes ONLY Sign In and Admin buttons (no Sign Up or separate portal login links)
+        # Home page exposes Sign In, Admin, and Register your library CTA (no separate portal login links)
         home_html = self.client.get(reverse("home")).content.decode("utf-8")
         self.assertIn(reverse("accounts:signin"), home_html)
         self.assertIn(reverse("accounts:admin_signin"), home_html)
-        self.assertNotIn(reverse("accounts:signup"), home_html)
+        self.assertIn(reverse("accounts:signup"), home_html)
         self.assertNotIn(reverse("portal:student_login"), home_html)
         self.assertNotIn(reverse("portal:teacher_login"), home_html)
         self.assertNotIn(reverse("portal:member_login"), home_html)
@@ -62,15 +72,16 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "country": "India",
             "admin_full_name": "Arindam Das",
             "declaration": "accepted",
+            "library_logo": _make_logo_upload(),
         })
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(mail.outbox), 1)
         reg_otp = _extract_otp(mail.outbox[-1])
         self.assertEqual(len(reg_otp), 6)
 
-        # Step 2: Verify registration OTP -> Library & User created
+        # Step 2: The shared auth script disables the submit button, which can
+        # omit its name/value from POST. An OTP-only POST must still verify.
         verify_resp = self.client.post(reverse("accounts:signup"), {
-            "action": "verify_otp",
             "otp_code": reg_otp,
         })
         self.assertRedirects(verify_resp, reverse("accounts:admin_signin"), fetch_redirect_response=False)
@@ -99,7 +110,6 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertEqual(len(mail.outbox), before_count + 1)
         otp_adm = _extract_otp(mail.outbox[-1])
         login_adm = self.client.post(reverse("accounts:admin_signin"), {
-            "action": "verify_otp",
             "otp_code": otp_adm,
         })
         self.assertRedirects(login_adm, "/authentication/admin_dashboard/", fetch_redirect_response=False)
@@ -107,7 +117,7 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn("Login Confirmation", mail.outbox[-1].subject)
         self.assertIn(lib.user.username, mail.outbox[-1].body)
         logout_resp = self.client.post(reverse("accounts:signout"))
-        self.assertRedirects(logout_resp, reverse("accounts:admin_signin"), fetch_redirect_response=False)
+        self.assertRedirects(logout_resp, "/?signed_out=1", fetch_redirect_response=False)
 
         # Admin User ID MUST be rejected on the Teacher/Student/Member Sign In portal
         mail_count_before_block = len(mail.outbox)
@@ -151,6 +161,8 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             tier=Plan.TIER_PRO,
             price=999,
             duration_days=30,
+            is_active=True,
+            is_draft=False,
             allow_student_portal=True,
         )
         admin_user = User.objects.create_user(username="libowner", password=None)
@@ -363,12 +375,14 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
                 "library_name": "SMTP Fail Library",
                 "institute_type": "public_library",
                 "institute_email": "smtpfail@example.com",
+                "phone_number": "9876543210",
                 "address": "Road",
                 "district": "Alipurduar",
                 "state": "West Bengal",
                 "country": "India",
                 "admin_full_name": "Test Admin",
                 "declaration": "accepted",
+                "library_logo": _make_logo_upload("smtp.png"),
             })
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Unable to send verification OTP email")
@@ -383,6 +397,8 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             slug="pro-all",
             tier=Plan.TIER_PRO,
             price=999,
+            is_active=True,
+            is_draft=False,
             duration_days=30,
             allow_teacher_portal=True,
             allow_member_portal=True,
@@ -433,14 +449,14 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertEqual(t_user.username, teacher.member_id)
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": teacher.member_id})
         t_otp = _extract_otp(mail.outbox[-1])
-        t_resp = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": t_otp})
+        t_resp = self.client.post(reverse("accounts:signin"), {"otp_code": t_otp})
         self.assertRedirects(t_resp, reverse("portal:teacher_dashboard"))
         self.client.post(reverse("portal:portal_logout"))
 
         # General member login through unified Sign In (User ID / Email -> member_dashboard)
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": m_user.username})
         m_otp = _extract_otp(mail.outbox[-1])
-        m_resp = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": m_otp})
+        m_resp = self.client.post(reverse("accounts:signin"), {"otp_code": m_otp})
         self.assertRedirects(m_resp, reverse("portal:member_dashboard"))
 
     def test_security_regression_clearance_xss_webhook_and_uploads(self):
@@ -935,6 +951,7 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
                 "declaration_terms": "accepted",
                 "declaration_privacy": "accepted",
                 "declaration_authority": "accepted",
+                "library_logo": _make_logo_upload(f"{lib_name}.png"),
             })
             self.assertEqual(r1.status_code, 200)
             otp_code = _extract_otp(mail.outbox[-1])

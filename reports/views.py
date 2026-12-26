@@ -217,11 +217,39 @@ def member_report(request):
         return guard
 
     date_from, date_to = resolve_date_range(request.GET, default_days=30)
+    is_academic = library.is_academic_institution
+    allowed_codes = set(library.allowed_role_codes)
     role   = request.GET.get("role", "").strip()
+    if role and role not in allowed_codes:
+        role = ""
     status = request.GET.get("status", "").strip()
 
     members       = get_member_report(library, date_from, date_to, role or None, status or None)
     top_borrowers = get_top_borrowers(library, limit=10)
+
+    if is_academic:
+        role_choices = [
+            ("",        "All Roles"),
+            ("student", "Student"),
+            ("teacher", "Teacher"),
+        ]
+        status_choices = [
+            ("",         "All Statuses"),
+            ("active",   "Active"),
+            ("inactive", "Inactive"),
+            ("passout",  "Passed Out"),
+            ("retired",  "Retired"),
+        ]
+    else:
+        role_choices = [
+            ("general", "General Member"),
+        ]
+        status_choices = [
+            ("",                  "All Statuses"),
+            ("active",            "Active"),
+            ("inactive",          "Inactive"),
+            ("membership_closed", "Membership Closed"),
+        ]
 
     return render(request, "reports/member_report.html", {
         "members":      members,
@@ -230,19 +258,8 @@ def member_report(request):
         "date_to":      date_to,
         "role":         role,
         "status":       status,
-        "role_choices": [
-            ("",        "All Roles"),
-            ("student", "Student"),
-            ("teacher", "Teacher"),
-            ("general", "General"),
-        ],
-        "status_choices": [
-            ("",        "All Statuses"),
-            ("active",  "Active"),
-            ("inactive","Inactive"),
-            ("passout", "Passed Out"),
-            ("retired", "Retired"),
-        ],
+        "role_choices": role_choices,
+        "status_choices": status_choices,
     })
 
 

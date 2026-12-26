@@ -26,11 +26,11 @@
 
 .btn-topbar {
   display: inline-flex; align-items: center; gap: .45rem;
-  padding: .5rem 1rem; background: #1d4ed8; color: #fff;
-  border-radius: .5rem; font-size: .82rem; font-weight: 600;
+  padding: .55rem 1.05rem; background: #009EAE; color: #fff;
+  border-radius: .55rem; font-size: .82rem; font-weight: 600;
   text-decoration: none; transition: background .2s;
 }
-.btn-topbar:hover { background: #1e40af; }
+.btn-topbar:hover { background: #008493; color: #fff; }
 
 /* ── Hero lead ───────────────────────────────────────────────── */
 .plans-hero { padding: 1.5rem 1.75rem .25rem; }

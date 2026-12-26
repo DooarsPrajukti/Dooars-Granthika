@@ -11,12 +11,17 @@ from decimal import Decimal
 
 from django.db.models import Avg, Count, Q, Sum
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 
 from books.models import Book, BookCopy
+from core.realtime import publish_live_update
 from finance.models import Fine, Payment
 from members.views import _build_blocking_reasons
 from portal.models import (
@@ -75,34 +80,146 @@ class PortalBookViewSet(viewsets.ReadOnlyModelViewSet):
     def prebook(self, request, pk=None):
         member = request.user.member_profile
         lib = member.owner.library
+
         if not library_has_feature(lib, "advance_booking"):
-            return Response({"detail": "Advance booking is not enabled on this library's plan."}, status=status.HTTP_403_FORBIDDEN)
+            return Response(
+                {"detail": "Advance booking is not enabled on this library's plan."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         book = self.get_object()
+
         existing = BookPreBooking.objects.filter(
-            library=lib, book=book, member=member,
-            status__in=(BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY),
+            library=lib,
+            book=book,
+            member=member,
+            status__in=(
+                BookPreBooking.STATUS_PENDING,
+                BookPreBooking.STATUS_READY,
+            ),
         ).first()
+
         if existing:
             return Response(BookPreBookingSerializer(existing).data)
 
         expire_stale_prebookings(lib, book)
+
         avail = book.available_copy_count
-        ready_cnt = BookPreBooking.objects.filter(library=lib, book=book, status=BookPreBooking.STATUS_READY).count()
+        ready_cnt = BookPreBooking.objects.filter(
+            library=lib,
+            book=book,
+            status=BookPreBooking.STATUS_READY,
+        ).count()
+
         if avail > 0 and ready_cnt < avail:
-            cp = assign_copy_for_prebooking(lib, book, prefer_available=True)
-            pb = BookPreBooking.objects.create(
-                library=lib, book=book, book_copy=cp, member=member,
-                status=BookPreBooking.STATUS_READY,
-                expires_at=date.today() + timedelta(days=3),
+            cp = assign_copy_for_prebooking(
+                lib, book, prefer_available=True
             )
-        else:
-            cp = assign_copy_for_prebooking(lib, book, prefer_available=False)
+            expires_at = date.today() + timedelta(days=3)
+
             pb = BookPreBooking.objects.create(
-                library=lib, book=book, book_copy=cp, member=member,
+                library=lib,
+                book=book,
+                book_copy=cp,
+                member=member,
+                status=BookPreBooking.STATUS_READY,
+                notified_at=timezone.now(),
+                expires_at=expires_at,
+            )
+
+            copy_note = f" (Book ID: {cp.copy_id})" if cp else ""
+
+            portal_notif_title = f"Pre-booking ready: {book.title}"
+            portal_notif_message = (
+                f'"{book.title}"{copy_note} is available at '
+                f'{lib.library_name}. Hold valid until '
+                f'{expires_at.strftime("%d %b %Y")}.'
+            )
+            portal_notif_type = PortalNotification.TYPE_PREBOOKING_READY
+
+            admin_message = (
+                f"{member.full_name} ({member.get_role_display()} · "
+                f"{member.member_id}) pre-booked "
+                f'"{book.title}"{copy_note} — Ready for Pickup until '
+                f'{expires_at.strftime("%d %b %Y")}.'
+            )
+
+        else:
+            cp = assign_copy_for_prebooking(
+                lib, book, prefer_available=False
+            )
+
+            pb = BookPreBooking.objects.create(
+                library=lib,
+                book=book,
+                book_copy=cp,
+                member=member,
                 status=BookPreBooking.STATUS_PENDING,
             )
-        return Response(BookPreBookingSerializer(pb).data, status=status.HTTP_201_CREATED)
 
+            copy_note = f" (Book ID: {cp.copy_id})" if cp else ""
+
+            portal_notif_title = f"Pre-booking queued: {book.title}"
+            portal_notif_message = (
+                f'You will be notified in-app and by email when '
+                f'"{book.title}"{copy_note} is returned at '
+                f'{lib.library_name}.'
+            )
+            portal_notif_type = PortalNotification.TYPE_PREBOOKING_CONFIRMED
+
+            admin_message = (
+                f"{member.full_name} ({member.get_role_display()} · "
+                f"{member.member_id}) placed a pre-booking request for "
+                f'"{book.title}"{copy_note} (Waiting in Queue).'
+            )
+
+        # Select the correct portal page for this member.
+        if member.role == "student":
+            portal_path = reverse("portal:student_prebookings")
+        elif member.role == "teacher":
+            portal_path = reverse("portal:teacher_prebookings")
+        else:
+            portal_path = reverse("portal:member_prebookings")
+
+        # Notify the member.
+        create_portal_notification(
+            library=lib,
+            member=member,
+            title=portal_notif_title,
+            message=portal_notif_message,
+            notif_type=portal_notif_type,
+            related_book=book,
+            link_url=portal_path,
+        )
+
+        # Notify the library administrator.
+        from dashboards.models import LibraryNotification
+        from dashboards.services import create_library_notification
+
+        create_library_notification(
+            library=lib,
+            title=f"New Pre-Booking ({member.get_role_display()}): {book.title}",
+            message=admin_message,
+            notif_type=LibraryNotification.TYPE_PREBOOKING,
+            member=member,
+            book=book,
+            book_copy=cp,
+            prebooking=pb,
+            link_url=reverse("dashboard:notifications"),
+        )
+
+        # Publish only after the booking and notifications are created.
+        publish_live_update(
+            lib.pk,
+            "prebookings",
+            "created",
+            member_id=member.pk,
+        )
+
+        return Response(
+            BookPreBookingSerializer(pb).data,
+            status=status.HTTP_201_CREATED,
+        )
     @action(detail=True, methods=["get", "post"])
     def reviews(self, request, pk=None):
         member = request.user.member_profile
@@ -153,6 +270,30 @@ class PortalPreBookingViewSet(viewsets.ReadOnlyModelViewSet):
         if pb.status in (BookPreBooking.STATUS_PENDING, BookPreBooking.STATUS_READY):
             pb.status = BookPreBooking.STATUS_CANCELLED
             pb.save(update_fields=["status", "updated_at"])
+
+            from dashboards.models import LibraryNotification
+            from dashboards.services import create_library_notification
+
+            create_library_notification(
+                library=pb.library,
+                title=f"Pre-Booking Cancelled: {pb.book.title}",
+                message=(
+                    f"{pb.member.full_name} ({pb.member.member_id}) "
+                    f'cancelled their pre-booking for "{pb.book.title}".'
+                ),
+                notif_type=LibraryNotification.TYPE_PREBOOKING_CANCELLED,
+                member=pb.member,
+                book=pb.book,
+                prebooking=pb,
+                link_url=reverse("dashboard:notifications"),
+            )
+
+            publish_live_update(
+                pb.library_id,
+                "prebookings",
+                "status_changed",
+                member_id=pb.member_id,
+            )
         return Response(self.get_serializer(pb).data)
 
 
@@ -196,16 +337,21 @@ class PortalBookAcquisitionRequestViewSet(viewsets.ModelViewSet):
 class PortalFineSummaryAPIView(APIView):
     permission_classes = [IsPortalMember]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         member = request.user.member_profile
         lib = member.owner.library
         unpaid = Fine.objects.for_library(lib).filter(transaction__member=member, status=Fine.STATUS_UNPAID).select_related("transaction")
-        payments = Payment.objects.filter(library=lib, fine__transaction__member=member, status=Payment.STATUS_SUCCESS).select_related("fine")
+        from subscriptions.features import library_has_feature
+        role_prefix = "member" if member.role == "general" else "student"
+        history_enabled = library_has_feature(lib, f"{role_prefix}_payment_history")
+        payments = Payment.objects.filter(library=lib, fine__transaction__member=member, status=Payment.STATUS_SUCCESS).select_related("fine") if history_enabled else Payment.objects.none()
         total_due = unpaid.aggregate(t=Sum("amount"))["t"] or Decimal("0.00")
         return Response({
             "total_due": str(total_due),
             "unpaid_fines": FineSerializer(unpaid, many=True).data,
             "payments": PaymentSerializer(payments, many=True).data,
+            "payment_history_enabled": history_enabled,
         })
 
 

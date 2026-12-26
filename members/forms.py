@@ -134,7 +134,13 @@ _TEACHER_EDITABLE_STATUSES = [
 
 def allowed_member_status_transitions(current_status: str, *, role: str = "student") -> list[tuple[str, str]]:
     """Return allowed target status choices when editing an existing member."""
-    pool = _TEACHER_EDITABLE_STATUSES if role == "teacher" else _EDITABLE_MEMBER_STATUSES
+    if role == "teacher":
+        pool = _TEACHER_EDITABLE_STATUSES
+    elif role == "general":
+        pool = []
+    else:
+        pool = _EDITABLE_MEMBER_STATUSES
+
     return [(val, label) for val, label in pool if val != current_status]
 
 
@@ -144,7 +150,8 @@ class _MemberStatusPolicyMixin:
       - Creating a member allows only 'active'.
       - Editing a member allows leaving status unchanged ('') or changing to
         another valid status (excluding the member's current status).
-      - Teachers use Active / Inactive / Retired (never Pass Out).
+      - Teachers and students may use Pass Out; general members are managed by
+        clearance and renewal instead.
     """
 
     def _effective_role(self) -> str:
@@ -190,8 +197,12 @@ class _MemberStatusPolicyMixin:
         if not val:
             return self._original_status
         role = self._effective_role()
-        if role == "teacher" and val == "passout":
-            raise ValidationError("Teachers cannot be marked Pass Out. Use Inactive or Retired.")
+
+        if role == "general" and val != self._original_status:
+            raise ValidationError(
+                "General Member status is managed through clearance and membership renewal."
+            )
+
         if role != "teacher" and val == "retired":
             raise ValidationError("Only Teachers / Faculty can be marked Retired.")
         return val
@@ -1200,12 +1211,29 @@ class GeneralMemberForm(_BaseMemberForm):
         label="Area Type",
         help_text="Rural / Urban classification.",
     )
+    govt_id_type = forms.ChoiceField(
+        required=False,
+        choices=[("", "– Select ID card type –"), *Member.GOVT_ID_TYPE_CHOICES],
+        widget=_select(),
+        label="Government ID Type",
+    )
     govt_id = forms.CharField(
         required=False,
         max_length=50,
         widget=_text("Aadhaar / Voter ID / PAN / Other govt. ID"),
         label="Government ID Number",
         help_text="Stored in the Roll Number field.",
+    )
+    govt_id_upload = forms.FileField(
+        required=False,
+        widget=_file(accept="image/jpeg,image/png,image/webp,application/pdf"),
+        label="Government ID Card Photo / PDF",
+        help_text="Upload JPG, PNG, WebP, or PDF (max 5 MB). Stored encrypted.",
+    )
+    clear_govt_id = forms.BooleanField(
+        required=False,
+        initial=False,
+        label="Remove existing Government ID document",
     )
     notes = forms.CharField(
         required=False,
@@ -1242,8 +1270,13 @@ class GeneralMemberForm(_BaseMemberForm):
 
         # Populate extra fields from instance on edit
         if self.instance and self.instance.pk:
+            app_record = getattr(self.instance, "application_record", None)
             self.fields["occupation"].initial = self.instance.specialization or ""
             self.fields["govt_id"].initial    = self.instance.roll_number or ""
+            self.fields["govt_id_type"].initial = (
+                self.instance.govt_id_type
+                or (app_record.id_type if app_record else "")
+            )
 
             # Parse area_type out of academic_notes if stored as "[area_type] …"
             import re
@@ -1255,6 +1288,40 @@ class GeneralMemberForm(_BaseMemberForm):
                 self.fields["notes"].initial     = notes_raw[m.end():]
             else:
                 self.fields["notes"].initial = notes_raw
+
+    def clean_govt_id_upload(self):
+        upload = self.cleaned_data.get("govt_id_upload")
+        if not upload:
+            return None
+        from core.security import validate_uploaded_image, validate_uploaded_pdf
+        ext = (getattr(upload, "name", "") or "").rsplit(".", 1)[-1].lower()
+        is_pdf = ext == "pdf" or getattr(upload, "content_type", "") == "application/pdf"
+        try:
+            if is_pdf:
+                raw, mime = validate_uploaded_pdf(upload, max_bytes=5 * 1024 * 1024)
+            else:
+                raw, mime = validate_uploaded_image(
+                    upload,
+                    max_bytes=5 * 1024 * 1024,
+                    allowed_mimes=("image/jpeg", "image/png", "image/webp"),
+                )
+        except ValueError as exc:
+            raise ValidationError(str(exc))
+        from .models import encrypt_application_identity_document
+        import re as _re
+        safe_name = (
+            _re.sub(
+                r"[^A-Za-z0-9._-]",
+                "_",
+                (getattr(upload, "name", "") or "govt-id").split("/")[-1].split("\\")[-1],
+            )
+            or "govt-id"
+        )[:180]
+        return {
+            "data": encrypt_application_identity_document(raw),
+            "mime": mime,
+            "name": safe_name,
+        }
 
     def save_with_create(self, commit=True):
         import re
@@ -1271,6 +1338,20 @@ class GeneralMemberForm(_BaseMemberForm):
             or self.data.get("roll_number")
             or ""
         ).strip() or None
+
+        govt_id_type_val = (self.cleaned_data.get("govt_id_type") or "").strip()
+        if govt_id_type_val or "govt_id_type" in self.data:
+            self.instance.govt_id_type = govt_id_type_val
+
+        govt_id_doc = self.cleaned_data.get("govt_id_upload")
+        if govt_id_doc:
+            self.instance.govt_id_document = govt_id_doc["data"]
+            self.instance.govt_id_document_mime = govt_id_doc["mime"]
+            self.instance.govt_id_document_name = govt_id_doc["name"]
+        elif self.cleaned_data.get("clear_govt_id"):
+            self.instance.govt_id_document = None
+            self.instance.govt_id_document_mime = ""
+            self.instance.govt_id_document_name = ""
 
         # Pack area_type + notes → academic_notes
         area  = self.cleaned_data.get("area_type", "").strip()
@@ -1311,7 +1392,13 @@ class MemberImportForm(forms.Form):
         return upload
 
 
-def parse_member_import_rows(file_obj, user, *, default_role: str = "student"):
+def parse_member_import_rows(
+    file_obj,
+    user,
+    *,
+    default_role: str = "student",
+    allowed_roles: tuple[str, ...] | None = None,
+):
     """
     Parse an uploaded .xlsx or .csv file into preview row dicts:
         {
@@ -1453,8 +1540,18 @@ def parse_member_import_rows(file_obj, user, *, default_role: str = "student"):
         if not gender:
             errors.append("Gender must be M, F, or O.")
 
-        r_raw = str(row_dict.get("role") or default_role).strip().lower()
-        role = r_raw if r_raw in ("student", "teacher", "general") else default_role
+        if allowed_roles is None:
+            lib = getattr(user, "library", None)
+            effective_allowed = (
+                lib.allowed_role_codes
+                if lib is not None and hasattr(lib, "allowed_role_codes")
+                else ("student", "teacher", "general")
+            )
+        else:
+            effective_allowed = tuple(allowed_roles)
+        fallback_role = default_role if default_role in effective_allowed else effective_allowed[0]
+        r_raw = str(row_dict.get("role") or fallback_role).strip().lower()
+        role = r_raw if r_raw in effective_allowed else fallback_role
 
         adm_raw = row_dict.get("admission_year")
         adm_year = None

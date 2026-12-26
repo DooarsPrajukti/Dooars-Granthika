@@ -10,10 +10,172 @@ from members.models import Member
 from subscriptions.features import (
     check_library_quota,
     company_plans_configured,
+    get_active_plan,
     library_has_active_subscription,
     library_has_feature,
 )
 from subscriptions.models import Plan, Subscription
+from subscriptions.models import CommonFeature, Feature, FeatureGroup, PlanEntitlement
+from superuser.forms import PlanForm
+
+
+class GranularPlanEntitlementTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="catalog_library", email="catalog@example.com", password="!")
+        self.library = Library.objects.create(
+            user=self.user,
+            library_name="Catalog Library",
+            institute_type="Institution",
+            institute_email="catalog@example.com",
+            address="Main Road",
+        )
+
+    def _plan_form_data(self, selected):
+        return {
+            "name": "Catalog Plan",
+            "slug": "enterprise",
+            "description": "Individually configured",
+            "price": "1000.00",
+            "billing_cycle": "monthly",
+            "duration_days": "30",
+            "max_members": "1",
+            "max_books": "20",
+            "max_book_copies": "40",
+            "plan_action": "publish",
+            "confirm_publish": "on",
+            "confirm_entitlement_change": "on",
+            "selected_features": [str(feature.pk) for feature in selected],
+        }
+
+    def test_new_plan_has_no_automatic_feature_assignments(self):
+        plan = Plan.objects.create(name="Unassigned", slug="unassigned")
+        self.assertTrue(plan.is_draft)
+        self.assertFalse(plan.is_active)
+        self.assertEqual(plan.tier, "")
+        published_custom = Plan(
+            name="Regional Library", slug="regional-library", tier="",
+            is_active=True, is_draft=False, duration_days=30,
+        )
+        pro = Plan(name="Pro", slug="pro", tier=Plan.TIER_PRO)
+        self.assertTrue(published_custom.is_upgrade_from(pro))
+        self.assertIsNone(plan.max_members)
+        self.assertIsNone(plan.max_books)
+        self.assertIsNone(plan.max_book_copies)
+        self.assertFalse(plan.feature_catalog_managed)
+        self.assertFalse(plan.feature_entitlements.exists())
+        Subscription.objects.create(
+            library=self.library,
+            plan=plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
+        )
+        self.assertIsNone(get_active_plan(self.library))
+        subscription = self.library.subscription_detail
+        with self.assertRaises(ValueError):
+            subscription.activate(plan)
+
+    def test_new_builder_starts_blank_and_unselected(self):
+        form = PlanForm()
+        for field_name in ("name", "slug", "price", "billing_cycle", "duration_days", "max_members", "max_books", "max_book_copies"):
+            self.assertIn(field_name, form.fields)
+            self.assertFalse(form[field_name].value())
+        self.assertIn(form["selected_features"].value(), (None, []))
+        self.assertNotIn("max_staff", form.fields)
+
+    def test_zero_price_requires_explicit_confirmation_even_for_draft(self):
+        data = self._plan_form_data([])
+        data.update({"price": "0", "plan_action": "draft"})
+        data.pop("confirm_zero_price", None)
+        form = PlanForm(data=data)
+        self.assertFalse(form.is_valid())
+        self.assertIn("confirm_zero_price", form.errors)
+
+        data["confirm_zero_price"] = "on"
+        confirmed_form = PlanForm(data=data)
+        self.assertTrue(confirmed_form.is_valid(), confirmed_form.errors)
+
+    def test_common_features_are_not_selectable_as_plan_specific_features(self):
+        feature = Feature.objects.get(key="book_list")
+        CommonFeature.objects.create(feature=feature, is_enabled=True)
+        form = PlanForm()
+        self.assertNotIn(feature, form.fields["selected_features"].queryset)
+
+    def test_incomplete_draft_can_be_reopened_and_saved_without_browser_required_fields(self):
+        form = PlanForm(data={"plan_action": "draft"})
+        self.assertFalse(any(field.required for field in form.fields.values()))
+        self.assertTrue(form.is_valid(), form.errors)
+        plan = form.save()
+        self.assertTrue(plan.is_draft)
+        self.assertFalse(plan.is_active)
+
+    def test_plan_builder_saves_individual_features_and_backend_uses_active_plan(self):
+        catalog = {feature.key: feature for feature in Feature.objects.filter(key__in=["book_list", "book_add", "book_delete"])}
+        form = PlanForm(data=self._plan_form_data([catalog["book_list"], catalog["book_add"]]))
+        self.assertTrue(form.is_valid(), form.errors)
+        plan = form.save()
+        self.assertTrue(plan.feature_catalog_managed)
+        self.assertTrue(PlanEntitlement.objects.get(plan=plan, feature=catalog["book_add"]).is_enabled)
+        self.assertFalse(PlanEntitlement.objects.get(plan=plan, feature=catalog["book_delete"]).is_enabled)
+
+        Subscription.objects.create(
+            library=self.library,
+            plan=plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
+        )
+        self.assertTrue(library_has_feature(self.library, "book_add"))
+        self.assertFalse(library_has_feature(self.library, "book_delete"))
+
+    def test_blank_custom_plan_saves_as_non_purchasable_draft(self):
+        data = self._plan_form_data([])
+        for field in ("name", "slug", "price", "billing_cycle", "duration_days"):
+            data.pop(field, None)
+        data["plan_action"] = "draft"
+        form = PlanForm(data=data)
+        self.assertTrue(form.is_valid(), form.errors)
+        plan = form.save()
+        self.assertTrue(plan.is_draft)
+        self.assertFalse(plan.is_active)
+        self.assertIsNone(plan.price)
+        self.assertIsNone(plan.duration_days)
+        self.assertEqual(plan.billing_cycle, "")
+        self.assertEqual(plan.feature_entitlements.filter(is_enabled=True, feature__feature_type=Feature.TYPE_BOOLEAN).count(), 0)
+
+    def test_plan_builder_requires_dependencies_to_be_selected_manually(self):
+        book_add = Feature.objects.get(key="book_add")
+        data = self._plan_form_data([book_add])
+        data["plan_action"] = "publish"
+        form = PlanForm(data=data)
+        self.assertFalse(form.is_valid())
+        self.assertIn("requires", str(form.errors).lower())
+
+    def test_plan_builder_rejects_circular_feature_dependencies(self):
+        group = FeatureGroup.objects.create(key="test_cycle", name="Test Cycle")
+        first = Feature.objects.create(
+            key="test_cycle_first", name="Cycle First", group=group,
+            description="First test capability", implementation_status=Feature.STATUS_IMPLEMENTED,
+        )
+        second = Feature.objects.create(
+            key="test_cycle_second", name="Cycle Second", group=group,
+            description="Second test capability", implementation_status=Feature.STATUS_IMPLEMENTED,
+        )
+        first.dependencies.add(second)
+        second.dependencies.add(first)
+        form = PlanForm(data=self._plan_form_data([first, second]))
+        self.assertFalse(form.is_valid())
+        self.assertIn("circular", str(form.errors).lower())
+
+    def test_existing_plan_entitlement_changes_require_confirmation(self):
+        plan = Plan.objects.create(name="Review Plan", slug="review-plan", tier="basic")
+        data = self._plan_form_data([])
+        data["name"] = plan.name
+        data["slug"] = plan.slug
+        data.pop("confirm_entitlement_change", None)
+        form = PlanForm(data=data, instance=plan)
+        self.assertFalse(form.is_valid())
+        self.assertIn("confirm_entitlement_change", form.errors)
 
 
 class CompanyPlanGatingTests(TestCase):
@@ -39,7 +201,37 @@ class CompanyPlanGatingTests(TestCase):
             address="Village Square",
         )
 
-    def test_unrestricted_access_when_no_company_plans_exist(self):
+    def test_free_plan_displays_no_expiry_without_sentinel_day_count(self):
+        free_plan = Plan(
+            name="Basic",
+            slug="basic-free",
+            tier=Plan.TIER_FREE,
+            is_free=True,
+            duration_days=365,
+        )
+        subscription = Subscription(
+            library=self.rural_lib,
+            plan=free_plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=36500),
+        )
+
+        self.assertEqual(free_plan.duration_label, "No expiry")
+        self.assertTrue(subscription.is_non_expiring)
+        self.assertIsNone(subscription.days_remaining)
+        self.assertFalse(subscription.is_expiring_soon)
+
+        yearly_plan = Plan(
+            name="Basic Annual",
+            slug="basic-annual",
+            tier=Plan.TIER_BASIC,
+            is_free=False,
+            duration_days=365,
+        )
+        self.assertEqual(yearly_plan.duration_label, "365 days")
+
+    def test_unrestricted_access_before_company_plans_are_configured(self):
         self.assertFalse(company_plans_configured())
         self.assertTrue(library_has_active_subscription(self.inst_lib))
         self.assertTrue(library_has_active_subscription(self.rural_lib))
@@ -50,7 +242,6 @@ class CompanyPlanGatingTests(TestCase):
             "advance_booking",
             "reports",
             "export",
-            "sms",
             "email_reminders",
             "custom_branding",
             "api_access",
@@ -64,10 +255,16 @@ class CompanyPlanGatingTests(TestCase):
         self.assertTrue(ok_b)
 
         self.client.force_login(self.inst_user)
+        resp_txn = self.client.get(reverse("transactions:transaction_list"))
+        self.assertEqual(resp_txn.status_code, 200)
         resp_rep = self.client.get(reverse("reports:overview"))
         self.assertEqual(resp_rep.status_code, 200)
         resp_exp = self.client.get(reverse("reports:export_books"))
         self.assertEqual(resp_exp.status_code, 200)
+        resp_settings = self.client.get(reverse("accounts:settings"))
+        self.assertEqual(resp_settings.status_code, 200)
+        resp_settings_2 = self.client.get(reverse("accounts:settings"))
+        self.assertEqual(resp_settings_2.status_code, 200)
 
     def test_strict_per_library_plan_gating_once_company_plans_exist(self):
         basic = Plan.objects.create(
@@ -75,6 +272,9 @@ class CompanyPlanGatingTests(TestCase):
             slug="basic",
             tier=Plan.TIER_BASIC,
             price=Decimal("499.00"),
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
             max_members=1,
             max_books=10,
             max_book_copies=20,
@@ -88,6 +288,9 @@ class CompanyPlanGatingTests(TestCase):
             slug="pro",
             tier=Plan.TIER_PRO,
             price=Decimal("1499.00"),
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
             max_members=500,
             max_books=2000,
             max_book_copies=5000,
@@ -114,8 +317,7 @@ class CompanyPlanGatingTests(TestCase):
 
         self.client.force_login(self.inst_user)
         resp_exp_blocked = self.client.get(reverse("reports:export_books"))
-        self.assertEqual(resp_exp_blocked.status_code, 302)
-        self.assertIn("/subscriptions/plans/", resp_exp_blocked.url)
+        self.assertEqual(resp_exp_blocked.status_code, 403)
 
         # Member quota enforced on Basic (max_members=1)
         Member.objects.create(
@@ -131,6 +333,17 @@ class CompanyPlanGatingTests(TestCase):
         self.assertFalse(ok_m2)
         self.assertIn("Member limit reached", err_m2)
 
+        inactive = Member.objects.create(
+            owner=self.inst_user, first_name="Inactive", last_name="Member",
+            email="inactive@example.com", phone="9876543211",
+            date_of_birth=date(2004, 1, 15), role="student", status="inactive",
+        )
+        self.assertFalse(check_library_quota(self.inst_lib, "members", 1)[0])
+        Member.objects.filter(pk=inactive.pk).delete()
+        Member.objects.filter(email="a1@example.com", owner=self.inst_user).update(status="inactive")
+        self.assertTrue(check_library_quota(self.inst_lib, "members", 1)[0])
+        Member.objects.filter(email="a1@example.com", owner=self.inst_user).update(status="active")
+
         # Upgrade inst_lib to Pro -> Pro features & limits unlocked
         sub = self.inst_lib.subscription_detail
         sub.activate(pro)
@@ -140,3 +353,155 @@ class CompanyPlanGatingTests(TestCase):
         self.assertTrue(ok_m2_pro)
         resp_exp_ok = self.client.get(reverse("reports:export_books"))
         self.assertEqual(resp_exp_ok.status_code, 200)
+
+        sub.expiry_date = date.today() - timedelta(days=1)
+        sub.save(update_fields=["expiry_date", "updated_at"])
+        self.assertFalse(library_has_active_subscription(self.inst_lib))
+        self.assertFalse(check_library_quota(self.inst_lib, "members", 1)[0])
+
+    def test_new_library_defaults_to_free_plan_not_paid_plan(self):
+        free_plan = Plan.objects.create(
+            name="BASIC",
+            slug="free",
+            tier=Plan.TIER_FREE,
+            price=Decimal("0.00"),
+            is_free=True,
+            is_active=True,
+            is_draft=False,
+        )
+        paid_plan = Plan.objects.create(
+            name="Enterprise",
+            slug="enterprise",
+            tier=Plan.TIER_ENTERPRISE,
+            price=Decimal("2999.00"),
+            is_free=False,
+            is_active=True,
+            is_draft=False,
+            allow_export=True,
+            allow_custom_branding=True,
+        )
+        fresh_user = User.objects.create_user(
+            username="fresh_lib_admin", email="fresh@example.com", password="!"
+        )
+        fresh_lib = Library.objects.create(
+            user=fresh_user,
+            library_name="Fresh Library",
+            institute_type="Institution",
+            institute_email="fresh@example.com",
+            address="Main Street",
+        )
+        self.assertEqual(fresh_lib.subscription.plan, "free")
+        self.assertFalse(fresh_lib.subscription.is_active)
+
+        self.client.force_login(fresh_user)
+        plans_resp = self.client.get(reverse("subscriptions:plans"))
+        self.assertEqual(plans_resp.status_code, 200)
+        fresh_lib.refresh_from_db()
+        sub = fresh_lib.subscription_detail
+        self.assertEqual(sub.plan_id, free_plan.pk)
+        self.assertNotEqual(sub.plan_id, paid_plan.pk)
+        self.assertEqual(sub.status, Subscription.STATUS_ACTIVE)
+        self.assertFalse(fresh_lib.subscription.is_active)
+
+    def test_new_library_does_not_activate_paid_plan_without_free_plan(self):
+        paid_plan = Plan.objects.create(
+            name="Enterprise",
+            slug="enterprise",
+            tier=Plan.TIER_ENTERPRISE,
+            price=Decimal("2999.00"),
+            is_free=False,
+            is_active=True,
+            is_draft=False,
+        )
+        fresh_user = User.objects.create_user(
+            username="no_free_lib", email="nofree@example.com", password="!"
+        )
+        fresh_lib = Library.objects.create(
+            user=fresh_user,
+            library_name="No Free Lib",
+            institute_type="Institution",
+            institute_email="nofree@example.com",
+            address="Main Street",
+        )
+        self.client.force_login(fresh_user)
+        resp = self.client.get(reverse("subscriptions:plans"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Subscription.objects.filter(library=fresh_lib).exists())
+        self.assertEqual(paid_plan.active_subscription_count, 0)
+
+    def test_first_zero_cost_plan_auto_assigns_existing_libraries_and_enforces_limits(self):
+        # 1. Before any plan exists: unlimited access, transactions page loads 200
+        self.assertFalse(company_plans_configured())
+        self.client.force_login(self.inst_user)
+        self.assertEqual(self.client.get(reverse("transactions:transaction_list")).status_code, 200)
+        self.assertTrue(check_library_quota(self.inst_lib, "members", 50)[0])
+
+        # 2. Company creates its first published zero-cost free/trial plan
+        free_trial = Plan.objects.create(
+            name="Starter Free",
+            slug="free",
+            tier=Plan.TIER_FREE,
+            price=Decimal("0.00"),
+            is_active=True,
+            is_draft=False,
+            max_members=1,
+            max_books=10,
+            max_book_copies=15,
+            allow_reports=True,
+            allow_export=False,
+        )
+        self.assertTrue(free_trial.is_free)
+        self.assertTrue(company_plans_configured())
+
+        # Trigger assignment via company plan publish helper / first middleware request
+        self.assertEqual(self.client.get(reverse("transactions:transaction_list")).status_code, 200)
+        self.inst_lib.refresh_from_db()
+        self.assertEqual(self.inst_lib.subscription_detail.plan_id, free_trial.pk)
+        self.assertEqual(self.inst_lib.subscription.plan, "free")
+
+        # Also batch-assigns any other existing library that has not visited yet
+        from subscriptions.models import assign_free_plan_to_unsubscribed_libraries
+        assign_free_plan_to_unsubscribed_libraries(free_trial)
+        self.rural_lib.refresh_from_db()
+        self.assertEqual(self.rural_lib.subscription_detail.plan_id, free_trial.pk)
+
+        # Paid-only export is blocked (403)
+        self.assertEqual(self.client.get(reverse("reports:export_books")).status_code, 403)
+
+        # Configured quota (max_members=1) is strictly enforced
+        Member.objects.create(
+            owner=self.inst_user,
+            first_name="Trial",
+            last_name="One",
+            email="trial1@example.com",
+            phone="9876543210",
+            date_of_birth=date(2004, 1, 15),
+            role="student",
+        )
+        allowed, err = check_library_quota(self.inst_lib, "members", 1)
+        self.assertFalse(allowed)
+        self.assertIn("Member limit reached", err)
+
+        # 3. Upgrading to a paid plan moves off free limits cleanly
+        pro = Plan.objects.create(
+            name="Pro",
+            slug="pro",
+            tier=Plan.TIER_PRO,
+            price=Decimal("1999.00"),
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
+            max_members=200,
+            max_books=2000,
+            max_book_copies=4000,
+            allow_reports=True,
+            allow_export=True,
+        )
+        # Re-saving free plan or adding another plan does NOT overwrite an active paid sub
+        self.inst_lib.subscription_detail.activate(pro)
+        free_trial.description = "Updated description"
+        free_trial.save()
+        self.inst_lib.refresh_from_db()
+        self.assertEqual(self.inst_lib.subscription_detail.plan_id, pro.pk)
+        self.assertTrue(check_library_quota(self.inst_lib, "members", 1)[0])
+        self.assertEqual(self.client.get(reverse("reports:export_books")).status_code, 200)

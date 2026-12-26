@@ -1,0 +1,195 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Notifications &amp; Pre-Bookings — {{ library.library_name }}{% endblock %}
+{% block nav_notifications %}active{% endblock %}
+
+{% block content %}
+<div class="dashboard-container" style="display:flex; flex-direction:column; gap:22px;">
+
+  <div class="notif-page-header">
+    <div>
+      <h1 class="notif-page-title">
+        <i class="fas fa-bell"></i> Notifications &amp; Pre-Booking Alerts
+      </h1>
+      <p class="notif-page-subtitle">
+        Track student, teacher, and member book pre-bookings for {{ library.library_name }}.
+      </p>
+    </div>
+
+    <div class="pb-actions">
+      {% if unread_count %}
+      <form method="post" action="{% url 'dashboard:notifications_read_all' %}" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+        <button type="submit" class="pb-btn pb-btn--primary">
+          <i class="fas fa-check-double"></i> Mark All Read ({{ unread_count }})
+        </button>
+      </form>
+      {% endif %}
+      <a href="{% url 'dashboard:admin_dashboard' %}" class="pb-btn">
+        <i class="fas fa-arrow-left"></i> Back to Dashboard
+      </a>
+    </div>
+  </div>
+
+  <div class="notif-filter-tabs">
+    <a href="{% url 'dashboard:notifications' %}?filter=all" class="notif-tab {% if active_filter == 'all' %}is-active{% endif %}">
+      <i class="fas fa-inbox"></i> All Notifications
+    </a>
+    <a href="{% url 'dashboard:notifications' %}?filter=unread" class="notif-tab {% if active_filter == 'unread' %}is-active{% endif %}">
+      <i class="fas fa-circle-dot"></i> Unread
+      <span class="notif-tab__count">{{ unread_count }}</span>
+    </a>
+    <a href="{% url 'dashboard:notifications' %}?filter=prebookings" class="notif-tab {% if active_filter == 'prebookings' %}is-active{% endif %}">
+      <i class="fas fa-bookmark"></i> Pre-Booking Alerts
+    </a>
+  </div>
+
+  <div class="prebookings-panel">
+    <div class="prebookings-panel__header">
+      <h2 class="prebookings-panel__title">
+        <i class="fas fa-inbox"></i> Notification Feed
+        <span class="pb-pill pb-pill--neutral">{{ notifications|length }}</span>
+      </h2>
+    </div>
+
+    {% for n in notifications %}
+    <div class="notif-feed-row {% if not n.is_read %}notif-feed-row--unread{% endif %}">
+      <div class="notif-feed-icon {% if n.notif_type == 'prebooking_ready' %}notif-feed-icon--ready{% elif n.notif_type == 'prebooking_cancelled' %}notif-feed-icon--cancelled{% else %}notif-feed-icon--prebooking{% endif %}" aria-hidden="true">
+        <i class="fas {% if n.notif_type == 'prebooking_ready' %}fa-check-circle{% elif n.notif_type == 'prebooking_cancelled' %}fa-times-circle{% else %}fa-bookmark{% endif %}"></i>
+      </div>
+
+      <div class="notif-feed-content">
+        <div class="notif-feed-head">
+          <strong>{{ n.title }}</strong>
+          {% if not n.is_read %}
+            <span class="pb-pill pb-pill--unread">Unread</span>
+          {% endif %}
+          <span class="pb-pill pb-pill--neutral">{{ n.get_notif_type_display }}</span>
+        </div>
+        <p class="notif-feed-msg">{{ n.message }}</p>
+        {% if n.member or n.target_copy_id %}
+        <div class="pb-member-meta" style="margin-bottom:6px;">
+          {% if n.member %}
+            <span class="pb-pill pb-pill--{{ n.member.role|default:'general' }}">Member ID: {{ n.member.member_id }}</span>
+          {% endif %}
+          {% if n.target_copy_id %}
+            <span class="pb-pill pb-pill--neutral">Book ID: {{ n.target_copy_id }}</span>
+          {% endif %}
+        </div>
+        {% endif %}
+        <small class="notif-feed-time">
+          <i class="far fa-clock"></i> {{ n.created_at|date:"d M Y, h:i A" }} ({{ n.created_at|timesince }} ago)
+        </small>
+      </div>
+
+      <div class="pb-actions">
+        {% if n.member and n.notif_type != 'prebooking_cancelled' %}
+        <a href="{% url 'transactions:issue_book' %}?member_id={{ n.member.member_id|urlencode }}{% if n.target_copy_id %}&book_id={{ n.target_copy_id|urlencode }}{% endif %}" class="pb-btn pb-btn--primary">
+          <i class="fas fa-hand-holding"></i> Issue Book
+        </a>
+        {% endif %}
+        {% if not n.is_read %}
+        <form method="post" action="{% url 'dashboard:notification_read' n.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+          <button type="submit" class="pb-btn">
+            <i class="fas fa-check"></i> Mark Read
+          </button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="notif-empty-state">
+      <i class="fas fa-bell-slash"></i>
+      <p>No notifications matching this filter yet.</p>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="prebookings-panel">
+    <div class="prebookings-panel__header">
+      <h2 class="prebookings-panel__title">
+        <i class="fas fa-bookmark"></i> Active Book Pre-Bookings
+        <span class="pb-pill {% if active_prebookings %}pb-pill--pending{% else %}pb-pill--neutral{% endif %}">{{ active_prebookings|length }} Active</span>
+      </h2>
+    </div>
+
+    {% if active_prebookings %}
+    <div class="pb-table-wrap">
+      <table class="pb-table">
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Book</th>
+            <th>Status</th>
+            <th>Requested</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pb in active_prebookings %}
+          <tr>
+            <td>
+              <strong style="display:block; margin-bottom:4px; color:#0f172a;">{{ pb.member.full_name }}</strong>
+              <span class="pb-member-meta">
+                <span class="pb-pill pb-pill--{{ pb.member.role|default:'general' }}">{{ pb.member.get_role_display }}</span>
+                <span>{{ pb.member.member_id }}</span>
+              </span>
+            </td>
+            <td>
+              <strong style="display:block; color:#0f172a;">{{ pb.book.title }}</strong>
+              <small style="color:#64748b;">{{ pb.book.author }}</small>
+              {% if pb.book_copy %}
+                <div style="margin-top:4px;"><span class="pb-pill pb-pill--neutral">Book ID: {{ pb.book_copy.copy_id }}</span></div>
+              {% endif %}
+            </td>
+            <td>
+              {% if pb.status == 'ready' %}
+                <span class="pb-pill pb-pill--ready">Ready for Pickup</span>
+                {% if pb.expires_at %}
+                  <div style="font-size:11px; color:#64748b; margin-top:4px;">Hold until {{ pb.expires_at|date:"d M Y" }}</div>
+                {% endif %}
+              {% else %}
+                <span class="pb-pill pb-pill--pending">Waiting in Queue</span>
+              {% endif %}
+            </td>
+            <td>{{ pb.created_at|date:"d M Y, h:i A" }}</td>
+            <td>
+              <div class="pb-actions">
+                <a href="{% url 'transactions:issue_book' %}?member_id={{ pb.member.member_id|urlencode }}{% if pb.book_copy %}&book_id={{ pb.book_copy.copy_id|urlencode }}{% endif %}" class="pb-btn pb-btn--primary">
+                  <i class="fas fa-hand-holding"></i> Issue
+                </a>
+                {% if pb.status == 'pending' and pb.book.available_copy_count > 0 %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="ready" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--success">Mark Ready</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="cancelled" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--danger">Cancel</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="notif-empty-state">
+      <i class="fas fa-bookmark"></i>
+      <p>No active pre-bookings right now.</p>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

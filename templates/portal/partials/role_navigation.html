@@ -1,0 +1,22 @@
+{% if member.role == "student" %}
+  <a href="{% url 'portal:student_dashboard' %}" class="{% if request.resolver_match.url_name == 'student_dashboard' %}active{% endif %}"><i class="fas fa-home"></i> Dashboard</a>
+  <a href="{% url 'portal:student_books' %}" class="{% if request.resolver_match.url_name == 'student_books' or request.resolver_match.url_name == 'student_download_material' %}active{% endif %}"><i class="fas fa-book"></i> Library Books</a>
+  <a href="{% url 'portal:student_loans' %}" class="{% if request.resolver_match.url_name == 'student_loans' or request.resolver_match.url_name == 'student_loans_fragment' %}active{% endif %}"><i class="fas fa-clock"></i> My Loans &amp; Time Period</a>
+  <a href="{% url 'portal:student_prebookings' %}" class="{% if request.resolver_match.url_name == 'student_prebookings' or request.resolver_match.url_name == 'student_prebookings_fragment' %}active{% endif %}"><i class="fas fa-bookmark"></i> My Pre-Bookings</a>
+  <a href="{% url 'portal:student_classrooms' %}" class="{% if request.resolver_match.url_name == 'student_classrooms' or request.resolver_match.url_name == 'student_classroom_detail' %}active{% endif %}"><i class="fas fa-chalkboard"></i> Classrooms &amp; Notes</a>
+{% elif member.role == "teacher" %}
+  <a href="{% url 'portal:teacher_dashboard' %}" class="{% if request.resolver_match.url_name == 'teacher_dashboard' %}active{% endif %}"><i class="fas fa-home"></i> Dashboard</a>
+  <a href="{% url 'portal:teacher_classrooms' %}" class="{% if request.resolver_match.url_name == 'teacher_classrooms' or request.resolver_match.url_name == 'teacher_classroom_detail' or request.resolver_match.url_name == 'teacher_enroll_students' or request.resolver_match.url_name == 'teacher_remove_student' or request.resolver_match.url_name == 'teacher_upload_material' or request.resolver_match.url_name == 'teacher_delete_material' %}active{% endif %}"><i class="fas fa-chalkboard-teacher"></i> My Classrooms</a>
+  <a href="{% url 'portal:teacher_classroom_create' %}" class="{% if request.resolver_match.url_name == 'teacher_classroom_create' %}active{% endif %}"><i class="fas fa-plus-circle"></i> Create Classroom</a>
+  <a href="{% url 'portal:teacher_books' %}" class="{% if request.resolver_match.url_name == 'teacher_books' or request.resolver_match.url_name == 'teacher_download_material' %}active{% endif %}"><i class="fas fa-book"></i> Library Books</a>
+  <a href="{% url 'portal:teacher_loans' %}" class="{% if request.resolver_match.url_name == 'teacher_loans' or request.resolver_match.url_name == 'teacher_loans_fragment' %}active{% endif %}"><i class="fas fa-clock"></i> My Borrowed Books</a>
+  <a href="{% url 'portal:teacher_prebookings' %}" class="{% if request.resolver_match.url_name == 'teacher_prebookings' or request.resolver_match.url_name == 'teacher_prebookings_fragment' %}active{% endif %}"><i class="fas fa-bookmark"></i> Pre-Bookings</a>
+{% else %}
+  <a href="{% url 'portal:member_dashboard' %}" class="{% if request.resolver_match.url_name == 'member_dashboard' %}active{% endif %}"><i class="fas fa-home"></i> Dashboard</a>
+  {% if member.status == "active" %}
+  <a href="{% url 'portal:member_books' %}" class="{% if request.resolver_match.url_name == 'member_books' %}active{% endif %}"><i class="fas fa-book"></i> My Library Books</a>
+  <a href="{% url 'portal:member_library_catalog' %}" class="{% if request.resolver_match.url_name == 'member_library_catalog' %}active{% endif %}"><i class="fas fa-university"></i> Find Books Across Libraries</a>
+  <a href="{% url 'portal:member_loans' %}" class="{% if request.resolver_match.url_name == 'member_loans' or request.resolver_match.url_name == 'member_loans_fragment' %}active{% endif %}"><i class="fas fa-clock"></i> My Time Period &amp; Loans</a>
+  <a href="{% url 'portal:member_prebookings' %}" class="{% if request.resolver_match.url_name == 'member_prebookings' or request.resolver_match.url_name == 'member_prebookings_fragment' %}active{% endif %}"><i class="fas fa-bookmark"></i> Pre-Bookings</a>
+  {% endif %}
+{% endif %}

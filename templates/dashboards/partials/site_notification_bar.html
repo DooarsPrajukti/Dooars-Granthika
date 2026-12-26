@@ -1,0 +1,29 @@
+{% if site_notification %}
+<div class="site-notif-bar site-notif-bar--{{ site_notification.level|default:'info' }}"
+     role="alert"
+     id="siteNotifBar"
+     data-notif-id="{{ site_notification.id|default:'' }}"
+     data-seen-url="{% url 'dashboard:notifications_mark_seen' %}"
+     data-notif-key="{{ site_notification.message|slugify }}">
+  <span class="site-notif-bar__icon" aria-hidden="true">
+    <i class="fas {% if site_notification.level == 'warning' %}fa-exclamation-triangle{% elif site_notification.level == 'error' %}fa-exclamation-circle{% elif site_notification.level == 'success' %}fa-check-circle{% else %}fa-bell{% endif %}"></i>
+  </span>
+  <span class="site-notif-bar__msg">{{ site_notification.message }}</span>
+  {% if site_notification.action_link %}
+    <a class="site-notif-bar__link site-notif-bar__link--cta" href="{{ site_notification.action_link }}">
+      {{ site_notification.action_text|default:"Open →" }}
+    </a>
+  {% endif %}
+  {% if site_notification.link %}
+    <a class="site-notif-bar__link" href="{{ site_notification.link }}">
+      {{ site_notification.link_text|default:"View →" }}
+    </a>
+  {% endif %}
+  <button type="button"
+          class="site-notif-bar__close"
+          id="siteNotifClose"
+          aria-label="Dismiss notification">
+    <i class="fas fa-times"></i>
+  </button>
+</div>
+{% endif %}

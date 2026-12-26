@@ -10,6 +10,7 @@ All admin classes enforce owner-based multi-tenancy:
 """
 
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 
 from .models import Department, Course, AcademicYear, Semester, Member, Transaction
@@ -124,6 +125,32 @@ class MemberAdmin(OwnerScopedMixin, admin.ModelAdmin):
     ]
     ordering = ["-date_joined"]
     readonly_fields = ["date_joined", "created_at", "updated_at"]
+
+    def save_model(self, request, obj, form, change):
+        if not obj.pk:
+            obj.owner = obj.owner or request.user
+
+        previous = None
+        if change and obj.pk:
+            previous = Member.objects.filter(pk=obj.pk).values_list("status", "owner_id").first()
+        needs_slot = obj.status == "active" and (
+            previous is None
+            or previous[0] != "active"
+            or previous[1] != obj.owner_id
+        )
+        if not needs_slot:
+            return super().save_model(request, obj, form, change)
+
+        try:
+            from accounts.models import Library
+            from subscriptions.features import member_capacity_lock
+            library = Library.objects.get(user_id=obj.owner_id)
+            with member_capacity_lock(library, 1):
+                return super().save_model(request, obj, form, change)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        except Library.DoesNotExist as exc:
+            raise ValidationError("The member owner does not have a library subscription.") from exc
 
     fieldsets = (
         (

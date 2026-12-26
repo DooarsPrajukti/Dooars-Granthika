@@ -1,0 +1,38 @@
+<div class="notif-dropdown__head">
+  <span class="notif-dropdown__title">
+    Notifications{% if unread_notifications_count %} ({{ unread_notifications_count }} unread){% endif %}
+  </span>
+  {% if unread_notifications_count %}
+  <form method="post" action="{% url 'portal:notifications_read_all' %}" class="portal-notif-mark-all">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.path }}" />
+    <button type="submit" class="notif-dropdown__mark-all">Mark all read</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="notif-dropdown__list">
+  {% for n in recent_notifications %}
+  <div class="notif-dropdown__item {% if not n.is_read %}notif-dropdown__item--unread{% endif %}" data-notification-id="{{ n.pk }}" {% if not n.is_read %}data-unread="true"{% endif %}>
+    <span class="notif-dropdown__dot {% if n.is_read %}notif-dropdown__dot--read{% endif %}" aria-hidden="true"></span>
+    <div class="notif-dropdown__body">
+      <strong>{{ n.title }}</strong>
+      <p>{{ n.message }}</p>
+      <small>{{ n.created_at|timesince }} ago</small>
+      <form method="post" action="{% url 'portal:notification_read' n.pk %}" class="portal-notif-open-form">
+        {% csrf_token %}
+        <button type="submit" class="portal-notif-open">Open <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+      </form>
+    </div>
+  </div>
+  {% empty %}
+  <div class="notif-dropdown__empty">
+    <i class="fas fa-bell-slash" aria-hidden="true"></i>
+    No notifications yet.
+  </div>
+  {% endfor %}
+</div>
+
+<div class="notif-dropdown__foot">
+  <span>Portal notifications</span>
+</div>

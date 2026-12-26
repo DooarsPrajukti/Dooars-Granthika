@@ -4,6 +4,83 @@
 {% block page_heading %}Library Member Dashboard{% endblock %}
 
 {% block content %}
+{% if membership_closed %}
+<div class="card" style="max-width:820px;margin:0 auto;border:1px solid #fed7aa;">
+  <h2 style="color:#9a3412;margin:0 0 8px;">
+    <i class="fas fa-lock"></i> Membership Closed
+  </h2>
+  <p style="color:#64748b;">
+    Your portal login remains active, but library facilities are unavailable until renewal approval.
+  </p>
+
+  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">
+    <strong>{{ member.full_name }}</strong><br>
+    Member ID: <code>{{ member.member_id }}</code><br>
+    Library: {{ library.library_name }}
+    {% if member.membership_expires_at %}
+      <br>Previous expiry: {{ member.membership_expires_at|date:"d M Y" }}
+    {% endif %}
+  </div>
+
+  <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:15px;margin:18px 0;">
+    <div style="font-size:13px;color:#1e40af;">Monthly Renewal Fee</div>
+    <div style="font-size:25px;font-weight:800;color:#1e3a8a;">
+      ₹{{ monthly_membership_fee|floatformat:2 }} / month
+    </div>
+  </div>
+
+  {% if renewal_request %}
+  <div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">
+    <strong>Latest Renewal Request</strong>
+    <p>Request: <code>{{ renewal_request.request_code }}</code></p>
+    <p>
+      Period: {{ renewal_request.billing_months }} month(s)
+      · Fee: ₹{{ renewal_request.fee_amount|floatformat:2 }}
+    </p>
+    <p>Status: <strong>{{ renewal_request.get_status_display }}</strong></p>
+    <p>Payment: {{ renewal_request.get_payment_status_display }}</p>
+
+    {% if renewal_request.status == "pending_payment" %}
+      <a class="btn btn-primary" href="{% url 'portal:member_renewal_payment' renewal_request.request_code %}">
+        Continue Payment
+      </a>
+      <a class="btn btn-secondary" href="{% url 'portal:member_renewal_status' renewal_request.request_code %}">
+        View Status
+      </a>
+    {% elif renewal_request.status == "pending_approval" %}
+      <a class="btn btn-primary" href="{% url 'portal:member_renewal_status' renewal_request.request_code %}">
+        View Approval Status
+      </a>
+    {% elif renewal_request.status == "rejected" %}
+      {% if renewal_request.rejection_reason %}
+        <p style="color:#991b1b;">Reason: {{ renewal_request.rejection_reason }}</p>
+      {% endif %}
+      <a class="btn btn-primary" href="{% url 'portal:member_renewal_request' %}">
+        Submit New Renewal Request
+      </a>
+    {% else %}
+      <a class="btn btn-secondary" href="{% url 'portal:member_renewal_status' renewal_request.request_code %}">
+        View Renewal Details
+      </a>
+    {% endif %}
+  </div>
+  {% else %}
+  <h3>Restore Your Membership</h3>
+  <p style="color:#64748b;">
+    Select your renewal period, pay the applicable fee and wait for administrator approval.
+    Your Member ID and portal account will remain unchanged.
+  </p>
+  <a href="{% url 'portal:member_renewal_request' %}" class="btn btn-primary">
+    <i class="fas fa-sync-alt"></i> Request Membership Renewal
+  </a>
+  {% endif %}
+
+  <div style="border-top:1px solid #e2e8f0;padding-top:14px;margin-top:18px;color:#64748b;font-size:12.5px;">
+    Your old transactions and account history are retained.
+    Book browsing, borrowing and pre-booking return after renewal approval.
+  </div>
+</div>
+{% else %}
 {% if member.is_membership_expired %}
 <div class="alert alert-danger" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
   <div>
@@ -12,12 +89,12 @@
 </div>
 {% endif %}
 
-<div class="card" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;border:none;">
+<div class="card" style="background:linear-gradient(135deg,#06B6D4 0%,#0E7490 100%);color:#FFFFFF;border:none;">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
     <div>
-      <div style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#93c5fd;font-weight:700;">Digital Membership Card</div>
-      <div style="font-size:20px;font-weight:800;margin-top:4px;">{{ member.full_name }} · <code style="color:#bfdbfe;">{{ member.member_id }}</code></div>
-      <div style="font-size:13px;color:#dbeafe;margin-top:4px;">
+      <div style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:rgba(255,255,255,0.9);font-weight:700;">Digital Membership Card</div>
+      <div style="font-size:20px;font-weight:800;margin-top:4px;">{{ member.full_name }} · <code style="color:#FFFFFF;background:rgba(255,255,255,0.18);padding:2px 6px;border-radius:6px;">{{ member.member_id }}</code></div>
+      <div style="font-size:13px;color:rgba(255,255,255,0.95);margin-top:4px;">
         {% if member.membership_expires_at %}
           Valid From: <strong>{{ member.membership_valid_from|date:"d M Y"|default:member.date_joined|date:"d M Y" }}</strong>
           · Valid Until: <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>
@@ -30,7 +107,7 @@
       </div>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <a href="{% url 'portal:id_card' %}" class="btn btn-primary" style="background:#fff;color:#1e3a8a;">
+      <a href="{% url 'portal:id_card_download' %}" class="btn" style="background:#FFFFFF;color:#0E7490;border-color:#FFFFFF;">
         <i class="fas fa-id-card"></i> Download Card PDF
       </a>
       <a href="{{ member_card_verify_url }}" target="_blank" class="btn btn-secondary" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
@@ -128,4 +205,5 @@
   <p style="color:#64748b; font-size:13.5px;">No active pre-bookings.</p>
   {% endif %}
 </div>
+{% endif %}
 {% endblock %}

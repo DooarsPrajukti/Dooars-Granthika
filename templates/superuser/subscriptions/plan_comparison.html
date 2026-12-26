@@ -1,0 +1,10 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Plan Feature Comparison{% endblock %}
+{% block breadcrumb %}Plan Comparison{% endblock %}
+{% block nav_plan_comparison %}active{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-title">Plan Feature Comparison</h1><p class="page-subtitle">Every active catalog feature against every configured plan. “Review” means that plan still uses its original settings.</p></div><div class="page-actions"><a class="btn btn-secondary" href="{% url 'superuser:feature_catalog' %}">Feature Catalog</a></div></div>
+<div class="card"><div class="table-wrapper" style="overflow:auto;"><table style="min-width:760px;"><thead><tr><th style="position:sticky;left:0;z-index:2;background:var(--bg-raised);">Feature</th><th>Group</th>{% for plan in plans %}<th>{{ plan.name }}{% if not plan.is_active %}<small> · inactive</small>{% endif %}</th>{% endfor %}</tr></thead><tbody>
+{% for feature in features %}<tr><td style="position:sticky;left:0;background:var(--bg-base);"><strong>{{ feature.name }}</strong><div class="text-muted" style="font-size:11px;max-width:280px;white-space:normal;">{{ feature.description }}</div></td><td>{{ feature.group.name }}</td>{% for state in feature.plan_states %}<td>{% if state.state == 'included' %}{% if feature.feature_type == 'limit' %}{% if state.value == None %}Unlimited{% else %}{{ state.value }}{% endif %}{% else %}<span class="badge badge-active">Included</span>{% endif %}{% elif state.state == 'review' %}<span class="badge badge-warning">Review</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ plans|length|add:2 }}">No active catalog features.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

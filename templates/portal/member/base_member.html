@@ -1,18 +1,20 @@
 {% extends "portal/portal_base.html" %}
 {% block portal_nav %}
-  <a href="{% url 'portal:member_dashboard' %}" class="{% block nav_home %}{% endblock %}">
+  {% if portal_feature_access.member_dashboard %}<a href="{% url 'portal:member_dashboard' %}" class="{% block nav_home %}{% endblock %}">
     <i class="fas fa-home"></i> Dashboard
-  </a>
-  <a href="{% url 'portal:member_books' %}" class="{% block nav_books %}{% endblock %}">
+  </a>{% endif %}
+  {% if member.status == "active" %}
+  {% if portal_feature_access.member_book_catalog %}<a href="{% url 'portal:member_books' %}" class="{% block nav_books %}{% endblock %}">
     <i class="fas fa-book"></i> My Library Books
   </a>
   <a href="{% url 'portal:member_library_catalog' %}" class="{% block nav_catalog %}{% endblock %}">
     <i class="fas fa-university"></i> Find Books Across Libraries
-  </a>
-  <a href="{% url 'portal:member_loans' %}" class="{% block nav_loans %}{% endblock %}">
+  </a>{% endif %}
+  {% if portal_feature_access.member_borrowing_history %}<a href="{% url 'portal:member_loans' %}" class="{% block nav_loans %}{% endblock %}">
     <i class="fas fa-clock"></i> My Time Period &amp; Loans
-  </a>
-  <a href="{% url 'portal:member_prebookings' %}" class="{% block nav_prebook %}{% endblock %}">
+  </a>{% endif %}
+  {% if portal_feature_access.member_prebooking %}<a href="{% url 'portal:member_prebookings' %}" class="{% block nav_prebook %}{% endblock %}">
     <i class="fas fa-bookmark"></i> Pre-Bookings
-  </a>
+  </a>{% endif %}
+  {% endif %}
 {% endblock %}

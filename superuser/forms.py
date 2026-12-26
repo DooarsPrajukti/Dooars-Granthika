@@ -6,9 +6,10 @@ All forms align with the REAL accounts.Library / accounts.Subscription models.
 """
 
 from django import forms
+from django.db import transaction
 from django.utils.text import slugify
 from .models import Invoice, BillingTransaction
-from subscriptions.models import Plan
+from subscriptions.models import CommonFeature, Feature, Plan, PlanEntitlement
 
 # ─────────────────────────────────────────────
 #  Plan Forms
@@ -27,20 +28,30 @@ PLAN_SLUG_CHOICES = [
 
 
 class PlanForm(forms.ModelForm):
-    """Create or edit a Plan definition, including Superuser-controlled portal flags."""
+    """Edit plan details and its independently selected feature entitlements."""
+
+    max_books = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Leave blank for unlimited'}))
+    max_book_copies = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Leave blank for unlimited'}))
+    max_members = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Leave blank for unlimited'}))
+    selected_features = forms.ModelMultipleChoiceField(
+        queryset=Feature.objects.none(), required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label='Feature access',
+    )
+    confirm_entitlement_change = forms.BooleanField(
+        required=False,
+        label='I reviewed these entitlements and understand they apply to this plan’s active subscriptions.',
+    )
+    confirm_publish = forms.BooleanField(required=False, label='I reviewed this plan and confirm it can be published.')
+    confirm_zero_price = forms.BooleanField(required=False, label='I explicitly confirm this is a zero-price plan.')
 
     class Meta:
         model  = Plan
         fields = [
             'name', 'slug', 'description', 'price', 'billing_cycle',
             'duration_days', 'max_books', 'max_book_copies',
-            'max_members', 'max_staff',
-            'allow_student_portal', 'allow_teacher_portal',
-            'allow_member_portal', 'allow_advance_booking',
-            'allow_reports', 'allow_export', 'allow_sms',
-            'allow_email_reminders', 'allow_api_access',
-            'allow_custom_branding', 'priority_support',
-            'is_popular', 'is_active',
+            'max_members',
+            'is_popular',
         ]
         widgets = {
             'name': forms.TextInput(attrs={
@@ -78,24 +89,39 @@ class PlanForm(forms.ModelForm):
                 'class': 'form-control',
                 'placeholder': 'Leave blank for unlimited',
             }),
-            'max_staff': forms.NumberInput(attrs={
-                'class': 'form-control',
-                'placeholder': 'Leave blank for unlimited',
-            }),
-            'allow_student_portal':  forms.CheckboxInput(attrs={'id': 'allow_student_portal'}),
-            'allow_teacher_portal':  forms.CheckboxInput(attrs={'id': 'allow_teacher_portal'}),
-            'allow_member_portal':   forms.CheckboxInput(attrs={'id': 'allow_member_portal'}),
-            'allow_advance_booking': forms.CheckboxInput(attrs={'id': 'allow_advance_booking'}),
-            'allow_reports':         forms.CheckboxInput(attrs={'id': 'allow_reports'}),
-            'allow_export':          forms.CheckboxInput(attrs={'id': 'allow_export'}),
-            'allow_sms':             forms.CheckboxInput(attrs={'id': 'allow_sms'}),
-            'allow_email_reminders': forms.CheckboxInput(attrs={'id': 'allow_email_reminders'}),
-            'allow_api_access':      forms.CheckboxInput(attrs={'id': 'allow_api_access'}),
-            'allow_custom_branding': forms.CheckboxInput(attrs={'id': 'allow_custom_branding'}),
-            'priority_support':      forms.CheckboxInput(attrs={'id': 'priority_support'}),
             'is_popular':            forms.CheckboxInput(attrs={'id': 'is_popular'}),
-            'is_active':             forms.CheckboxInput(attrs={'id': 'is_active'}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        action = (self.data.get('plan_action') or ('save' if self.instance and self.instance.pk else 'draft')) if self.is_bound else ('save' if self.instance and self.instance.pk else 'draft')
+        self.plan_action = action if action in {'draft', 'save', 'publish'} else ('save' if self.instance and self.instance.pk else 'draft')
+        if not (self.instance and self.instance.pk):
+            self.initial.update({
+                'name': '', 'slug': '', 'description': '', 'price': None,
+                'billing_cycle': '', 'duration_days': None,
+                'max_members': None, 'max_books': None, 'max_book_copies': None,
+            })
+        # Browser-level required attributes would block the Save as Draft button
+        # on an incomplete draft. Enforce these requirements per action below.
+        for field_name in ('name', 'slug', 'price', 'billing_cycle', 'duration_days'):
+            self.fields[field_name].required = False
+        self.fields['slug'].widget = forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'custom-plan-name', 'autocomplete': 'off'})
+        selectable = Feature.objects.filter(
+            is_active=True,
+            implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+        ).exclude(key='staff_limit').exclude(feature_type=Feature.TYPE_LIMIT).exclude(common_configuration__is_enabled=True)
+        if self.instance and self.instance.pk:
+            selectable = selectable | Feature.objects.filter(
+                plan_entitlements__plan=self.instance,
+                plan_entitlements__is_enabled=True,
+            ).exclude(feature_type=Feature.TYPE_LIMIT).exclude(key='staff_limit').exclude(common_configuration__is_enabled=True)
+            self.fields['selected_features'].initial = self.instance.feature_entitlements.filter(
+                is_enabled=True
+            ).exclude(feature__feature_type=Feature.TYPE_LIMIT).exclude(feature__key='staff_limit').exclude(feature__common_configuration__is_enabled=True).values_list('feature_id', flat=True)
+        self.fields['selected_features'].queryset = selectable.distinct().order_by(
+            'group__sort_order', 'sort_order', 'name'
+        )
 
     def clean_price(self):
         price = self.cleaned_data.get('price')
@@ -103,13 +129,129 @@ class PlanForm(forms.ModelForm):
             raise forms.ValidationError('Price cannot be negative.')
         return price
 
+    def clean(self):
+        cleaned = super().clean()
+        price = cleaned.get('price')
+        if price is not None and price == 0 and not cleaned.get('confirm_zero_price'):
+            self.add_error('confirm_zero_price', 'Confirm the zero-price plan explicitly.')
+        if self.plan_action == 'draft':
+            return cleaned
+        if not cleaned.get('name', '').strip():
+            self.add_error('name', 'Enter a plan name before saving changes or publishing.')
+        if not cleaned.get('slug', '').strip():
+            self.add_error('slug', 'Enter a unique URL-safe slug before saving changes or publishing.')
+        if cleaned.get('price') is None:
+            self.add_error('price', 'Enter a price before saving changes or publishing.')
+        if not cleaned.get('billing_cycle'):
+            self.add_error('billing_cycle', 'Select a billing cycle before saving changes or publishing.')
+        if cleaned.get('duration_days') is None:
+            self.add_error('duration_days', 'Enter a duration before saving changes or publishing.')
+        elif cleaned.get('duration_days') <= 0:
+            self.add_error('duration_days', 'Duration must be a positive number of days.')
+        if self.plan_action == 'publish':
+            if not cleaned.get('confirm_publish'):
+                self.add_error('confirm_publish', 'Confirm the plan configuration before publishing.')
+            if cleaned.get('max_members') is None or cleaned.get('max_books') is None or cleaned.get('max_book_copies') is None:
+                if not cleaned.get('confirm_entitlement_change'):
+                    self.add_error('confirm_entitlement_change', 'Review blank usage limits as Unlimited and confirm before publishing.')
+        selected = cleaned.get('selected_features')
+        if selected is None:
+            return cleaned
+        selected_ids = {feature.pk for feature in selected}
+        common_ids = set(CommonFeature.objects.filter(
+            is_enabled=True,
+            feature__is_active=True,
+            feature__implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+        ).values_list('feature_id', flat=True))
+        provided_ids = selected_ids | common_ids
+        for feature in selected:
+            missing = feature.dependencies.exclude(pk__in=provided_ids)
+            if missing.exists():
+                names = ', '.join(missing.values_list('name', flat=True))
+                self.add_error('selected_features', f'{feature.name} requires: {names}. Select those features manually.')
+        graph = {feature.pk: set(feature.dependencies.values_list('pk', flat=True)) for feature in Feature.objects.filter(is_active=True)}
+        visiting, visited = set(), set()
+        def has_cycle(node):
+            if node in visiting:
+                return True
+            if node in visited:
+                return False
+            visiting.add(node)
+            if any(has_cycle(child) for child in graph.get(node, set())):
+                return True
+            visiting.remove(node)
+            visited.add(node)
+            return False
+        if any(has_cycle(node) for node in selected_ids if node not in visited):
+            self.add_error('selected_features', 'The selected feature dependencies contain a circular requirement. Correct the catalog before publishing.')
+        if self.instance and self.instance.pk and self.plan_action != 'draft':
+            current_ids = set(self.instance.feature_entitlements.filter(is_enabled=True).exclude(feature__feature_type=Feature.TYPE_LIMIT).exclude(feature__key='staff_limit').exclude(feature__common_configuration__is_enabled=True).values_list('feature_id', flat=True))
+            limit_fields = ('max_members', 'max_books', 'max_book_copies')
+            limits_changed = any(
+                cleaned.get(field_name) != getattr(self.instance, field_name)
+                for field_name in limit_fields
+            )
+            changed = selected_ids != current_ids or limits_changed
+            if (not self.instance.feature_catalog_managed or changed) and not cleaned.get('confirm_entitlement_change'):
+                self.add_error('confirm_entitlement_change', 'Review and confirm the feature access change before saving this plan.')
+        return cleaned
+
+    @transaction.atomic
     def save(self, commit=True):
         plan = super().save(commit=False)
+        if not (plan.slug or '').strip():
+            plan.slug = None
+        else:
+            plan.slug = plan.slug.strip().lower()
+        plan.name = (plan.name or '').strip()
         if plan.slug in Plan.TIER_RANK:
             plan.tier = plan.slug
-        plan.is_free = (plan.slug == Plan.TIER_FREE or plan.price == 0)
+        plan.is_free = bool(plan.price == 0 and plan.price is not None)
+        if self.plan_action == 'draft':
+            plan.is_draft = True
+            plan.is_active = False
+        elif self.plan_action == 'publish':
+            plan.is_draft = False
+            plan.is_active = True
+        elif not (self.instance and self.instance.pk):
+            plan.is_draft = True
+            plan.is_active = False
         if commit:
             plan.save()
+            selected = list(self.cleaned_data.get('selected_features', []))
+            selected_ids = {feature.pk for feature in selected}
+            selectable = Feature.objects.filter(
+                is_active=True,
+                implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+            ).exclude(key='staff_limit').exclude(feature_type=Feature.TYPE_LIMIT).exclude(common_configuration__is_enabled=True)
+            legacy_fields = set(selectable.exclude(legacy_plan_field='').exclude(legacy_plan_field__startswith='max_').values_list('legacy_plan_field', flat=True))
+            for legacy_field in legacy_fields:
+                if legacy_field.startswith('max_'):
+                    continue
+                setattr(plan, legacy_field, any(
+                    feature.pk in selected_ids and feature.legacy_plan_field == legacy_field
+                    for feature in selectable
+                ))
+            plan.feature_catalog_managed = True
+            plan.save()
+            for feature in selectable:
+                PlanEntitlement.objects.update_or_create(
+                    plan=plan,
+                    feature=feature,
+                    defaults={'is_enabled': feature.pk in selected_ids, 'value': {}},
+                )
+            for key, field_name in (
+                ('member_limit', 'max_members'),
+                ('book_limit', 'max_books'),
+                ('book_copy_limit', 'max_book_copies'),
+            ):
+                feature = Feature.objects.filter(key=key, is_active=True).first()
+                if feature:
+                    PlanEntitlement.objects.update_or_create(
+                        plan=plan,
+                        feature=feature,
+                        defaults={'is_enabled': True, 'value': {'limit': getattr(plan, field_name)}},
+                    )
         return plan
 
 

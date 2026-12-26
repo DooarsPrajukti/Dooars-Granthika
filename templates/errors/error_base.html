@@ -1,0 +1,42 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ status_code }} — {{ error_title }} | Dooars Granthika</title>
+  <link rel="stylesheet" href="{% static 'css/design_tokens.css' %}?v=20261226b" />
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#FFFFFF;color:#263445;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+    .err-card{width:min(100%,540px);background:#FFFFFF;border:1px solid #E5E9EF;border-top:4px solid #009EAE;border-radius:16px;padding:34px 30px;box-shadow:0 4px 16px rgba(15,23,42,.06);text-align:center}
+    .err-code{display:inline-flex;align-items:center;justify-content:center;padding:6px 14px;border-radius:999px;background:#E4F4FC;color:#009EAE;font-size:13px;font-weight:800;letter-spacing:.05em}
+    .err-title{margin:16px 0 10px;font-size:26px;font-weight:800;color:#263445;letter-spacing:-.02em}
+    .err-msg{margin:0 0 22px;font-size:15px;line-height:1.6;color:#64748B}
+    .err-meta{display:grid;gap:6px;padding:12px 14px;margin:0 0 22px;border-radius:10px;background:#F8F5EF;border:1px solid #E5E9EF;font-size:12.5px;color:#263445;text-align:left}
+    .err-meta code{font-family:ui-monospace,monospace;font-weight:700;color:#008493}
+    .err-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+    .err-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer}
+    .err-btn--primary{background:#009EAE;color:#FFFFFF}
+    .err-btn--primary:hover{background:#008493}
+    .err-btn--secondary{background:#FFFFFF;border-color:#E5E9EF;color:#263445}
+    .err-btn--secondary:hover{border-color:#009EAE;color:#009EAE}
+  </style>
+</head>
+<body>
+  <main class="err-card" role="main">
+    <span class="err-code">HTTP {{ status_code }}</span>
+    <h1 class="err-title">{{ error_title }}</h1>
+    <p class="err-msg">{{ error_message }}</p>
+    {% if error_id or request_id %}
+    <div class="err-meta">
+      {% if error_id %}<div>Error Reference: <code>{{ error_id }}</code></div>{% endif %}
+      {% if request_id %}<div>Request ID: <code>{{ request_id }}</code></div>{% endif %}
+    </div>
+    {% endif %}
+    <div class="err-actions">
+      <a href="{% url 'home' %}" class="err-btn err-btn--primary">Back to Home</a>
+      <button type="button" class="err-btn err-btn--secondary" onclick="window.history.back()">Go Back</button>
+    </div>
+  </main>
+</body>
+</html>

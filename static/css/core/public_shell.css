@@ -1,0 +1,104 @@
+/* Shared public-site palette and chrome for Home, Features, About, Pricing,
+   FAQ, Contact and legal pages. Content layouts stay page-specific. */
+body.public-site {
+  --public-cyan: #0E7490;
+  --public-cyan-hover: #0B657D;
+  --public-cyan-active: #07566B;
+  --public-cyan-soft: #F0FAFB;
+  --public-cyan-line: #CDE3E8;
+}
+
+body.public-site .main-header {
+  background: var(--public-cyan);
+  border-bottom-color: rgba(255,255,255,.16);
+  box-shadow: 0 2px 14px rgba(14,78,96,.18);
+}
+body.public-site .main-header.scrolled {
+  background: var(--public-cyan-hover);
+  box-shadow: 0 4px 18px rgba(14,78,96,.22);
+}
+body.public-site .main-nav .nav-link:hover { background: var(--public-cyan-hover); }
+body.public-site .main-nav .nav-link.active { background: var(--public-cyan-active); }
+body.public-site .main-nav.mobile-open { background: var(--public-cyan); }
+body.public-site .main-nav .nav-link:hover,
+body.public-site .main-nav .nav-link.active { background: var(--public-cyan-active); }
+body.public-site .auth-buttons .btn-primary {
+  border: 1px solid rgba(255,255,255,.72);
+  background: #fff;
+  color: var(--public-cyan);
+  box-shadow: 0 3px 10px rgba(14,78,96,.14);
+}
+body.public-site .auth-buttons .btn-primary:hover {
+  background: var(--public-cyan-soft);
+  color: var(--public-cyan-active);
+}
+
+body.public-site .public-page { --pub-cyan: var(--public-cyan); }
+body.public-site .public-button--primary,
+body.public-site .home-button--primary {
+  border-color: var(--public-cyan);
+  background: var(--public-cyan);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(14,116,144,.15);
+}
+body.public-site .public-button--primary:hover,
+body.public-site .home-button--primary:hover {
+  border-color: var(--public-cyan-hover);
+  background: var(--public-cyan-hover);
+  color: #fff;
+}
+body.public-site .public-text-link,
+body.public-site .home-text-link,
+body.public-site .home-footer__column>a.home-company-access {
+  color: var(--public-cyan);
+}
+body.public-site .public-text-link:hover,
+body.public-site .home-text-link:hover,
+body.public-site .home-footer__column>a.home-company-access:hover {
+  color: var(--public-cyan-active);
+}
+body.public-site .public-button--quiet:hover,
+body.public-site .public-button--outline-light:hover {
+  border-color: var(--public-cyan-line);
+}
+
+body.public-site .pricing-card .btn-primary,
+body.public-site .contact-form .btn-primary,
+body.public-site .contact-info-wrapper .btn-primary {
+  border-color: var(--public-cyan);
+  background: var(--public-cyan);
+  color: #fff;
+}
+body.public-site .pricing-card .btn-primary:hover,
+body.public-site .contact-form .btn-primary:hover,
+body.public-site .contact-info-wrapper .btn-primary:hover {
+  border-color: var(--public-cyan-hover);
+  background: var(--public-cyan-hover);
+}
+body.public-site .pricing-card .btn-outline,
+body.public-site .contact-info-wrapper a,
+body.public-site .legal-section a,
+body.public-site .contact-box a { color: var(--public-cyan); }
+body.public-site .pricing-card,
+body.public-site .pricing-card:hover,
+body.public-site .pricing-card.featured,
+body.public-site .pricing-card.featured:hover {
+  transform: none;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+body.public-site .pricing-card:hover {
+  border-color: #B8DCE3;
+  box-shadow: 0 14px 32px rgba(26,75,90,.08);
+}
+body.public-site .pricing-features .check { color: #0D9488; }
+body.public-site .form-input:focus,
+body.public-site .form-select:focus,
+body.public-site .form-textarea:focus {
+  border-color: #0E9AB0;
+  box-shadow: 0 0 0 3px rgba(14,154,176,.12);
+}
+body.public-site .reading-progress { background: var(--public-cyan); }
+
+@media (max-width: 768px) {
+  body.public-site .main-nav.mobile-open { background: var(--public-cyan); }
+}

@@ -13,48 +13,32 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
 
   <!-- Base dashboard layout & component styles -->
-  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261222a" />
+  <link rel="stylesheet" href="{% static 'css/design_tokens.css' %}?v=20261226b" />
+  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261226c" />
 
   <!-- Admin-specific styles (stats, charts, overdue, members table, etc.) -->
   {% block page_css %}{% endblock %}
 
   <!-- Notification bar styles -->
-  <link rel="stylesheet" href="{% static 'css/notification.css' %}?v=20261221c" />
+  <link rel="stylesheet" href="{% static 'css/notification.css' %}?v=20261226b" />
 
   <!-- Per-page extra CSS -->
   {% block extra_css %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'css/admin_design.css' %}?v=20261226c" />
+  <link rel="stylesheet" href="{% static 'css/components/tables.css' %}?v=20261226c" />
+  <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261226e" />
 </head>
 <body>
 
 <!-- ════════════════════════════════════════════
-     SITE-WIDE 1-LINE NOTIFICATION BANNER
-     Shown only when context provides a banner.
+     SITE-WIDE 1-LINE NOTIFICATION BANNER (LIVE)
 ════════════════════════════════════════════ -->
-{% if site_notification %}
-<div class="site-notif-bar site-notif-bar--{{ site_notification.level|default:'info' }}"
-     role="alert"
-     id="siteNotifBar"
-     data-notif-key="{{ site_notification.message|slugify }}">
-  <span class="site-notif-bar__icon" aria-hidden="true">
-    <i class="fas {% if site_notification.level == 'warning' %}fa-exclamation-triangle{% elif site_notification.level == 'error' %}fa-exclamation-circle{% elif site_notification.level == 'success' %}fa-check-circle{% else %}fa-bell{% endif %}"></i>
-  </span>
-  <span class="site-notif-bar__msg">{{ site_notification.message }}</span>
-  {% if site_notification.link %}
-    <a class="site-notif-bar__link" href="{{ site_notification.link }}">
-      {{ site_notification.link_text|default:"View →" }}
-    </a>
-  {% endif %}
-  <button type="button"
-          class="site-notif-bar__close"
-          id="siteNotifClose"
-          aria-label="Dismiss notification">
-    <i class="fas fa-times"></i>
-  </button>
-</div>
-{% endif %}
+{% if admin_feature_access.in_app_notifications %}<div id="dg-site-notif-live" data-refresh-url="{% url 'dashboard:site_notification_fragment' %}">
+  {% include "dashboards/partials/site_notification_bar.html" %}
+</div>{% endif %}
 
 <!-- Fixed open-trigger (mobile only, shown when sidebar is closed) -->
-<button class="hamburger-open-trigger" id="sidebarOpenTrigger" aria-label="Open navigation">
+<button type="button" class="hamburger-open-trigger" id="sidebarOpenTrigger" aria-label="Open navigation">
   <i class="fas fa-bars"></i>
 </button>
 
@@ -66,98 +50,205 @@
   <!-- ════════════════════════════════════════
        SIDEBAR
   ════════════════════════════════════════ -->
-  <nav class="sidebar">
+  <nav class="sidebar" aria-label="Admin navigation">
     <!-- Hamburger / close button — mobile only, sits above the logo -->
-    <button class="hamburger" id="hamburgerBtn" aria-label="Open navigation">
+    <button type="button" class="hamburger" id="hamburgerBtn" aria-label="Toggle navigation">
       <i class="fas fa-bars"></i>
     </button>
     <div class="sidebar-header">
       <div class="logo-container">
         <img src="{% static 'assets/img/logo2.png' %}" alt="Logo" />
       </div>
-      <span class="logo-text">Dooars Granthika</span>
+      <div class="logo-brand">
+        <span class="logo-text">Dooars Granthika</span>
+        <span class="logo-sub">{{ admin_library_name|default:"Library Management System" }}</span>
+      </div>
     </div>
 
     <ul class="sidebar-nav">
-      <li>
+      {% if admin_feature_access.library_dashboard %}<li>
         <a class="nav-item {% block nav_dashboard %}{% endblock %}"
            href="{% url 'accounts:admin_dashboard' %}">
-          <span class="nav-icon"><i class="fas fa-chart-bar"></i></span> Dashboard
+          <span class="nav-icon"><i class="fas fa-home"></i></span>
+          <span class="nav-label">Dashboard</span>
         </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_books %}{% endblock %}"
-           href="{% url 'books:book_list' %}">
-          <span class="nav-icon"><i class="fas fa-book"></i></span> Books
-        </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_members %}{% endblock %}"
-           href="{% url 'members:members_list' %}">
-          <span class="nav-icon"><i class="fas fa-users"></i></span> Members
-        </a>
-      </li>
-      {% if not admin_is_academic %}
-      <li>
-        <a class="nav-item {% block nav_registrations %}{% endblock %}"
-           href="{% url 'members:member_registrations' %}">
-          <span class="nav-icon"><i class="fas fa-id-badge"></i></span>
-          <span>Registrations</span>
-          {% if admin_pending_registrations_count %}
-            <span class="nav-notif-badge">{{ admin_pending_registrations_count }}</span>
+      </li>{% endif %}
+      {% if admin_feature_access.book_list %}<li class="nav-group" data-nav-group="books" data-nav-prefixes="/books/">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_books %}{% endblock %}"
+             href="{% url 'books:book_list' %}">
+            <span class="nav-icon"><i class="fas fa-book"></i></span>
+            <span class="nav-label">Books</span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="booksSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Books submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="booksSubmenu" hidden>
+          <li><a href="{% url 'books:book_list' %}" class="nav-subitem">All Books</a></li>
+          {% if admin_feature_access.book_add %}<li><a href="{% url 'books:book_create' %}" class="nav-subitem">Add New Book</a></li>{% endif %}
+          <li><a href="{% url 'books:stock_dashboard' %}" class="nav-subitem">Stock Dashboard</a></li>
+          {% if admin_feature_access.stock_audit %}<li><a href="{% url 'books:stock_audit_list' %}" class="nav-subitem">Stock Audit</a></li>{% endif %}
+          {% if admin_feature_access.request_review %}<li><a href="{% url 'books:acquisition_requests' %}" class="nav-subitem">Book Requests</a></li>{% endif %}
+        </ul>
+      </li>{% endif %}
+      {% if admin_feature_access.member_profiles %}<li class="nav-group" data-nav-group="members">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_members %}{% endblock %}"
+             href="{% url 'members:members_list' %}">
+            <span class="nav-icon"><i class="fas fa-users"></i></span>
+            <span class="nav-label">Members</span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="membersSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Members submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="membersSubmenu" hidden>
+          <li><a href="{% url 'members:members_list' %}" class="nav-subitem">All Members</a></li>
+          {% if admin_feature_access.member_registration %}<li><a href="{% url 'members:member_add' %}" class="nav-subitem">Add New Member</a></li>{% endif %}
+          <li><a href="{% url 'members:members_active' %}" class="nav-subitem">Active Members</a></li>
+          <li><a href="{% url 'members:members_inactive' %}" class="nav-subitem">Inactive Members</a></li>
+          {% if admin_is_academic %}
+          <li><a href="{% url 'members:members_passout' %}" class="nav-subitem">Pass Out Students</a></li>
+          <li><a href="{% url 'members:teachers_active' %}" class="nav-subitem">Active Teachers</a></li>
+          <li><a href="{% url 'members:teachers_inactive_retired' %}" class="nav-subitem">Inactive &amp; Retired Teachers</a></li>
           {% endif %}
-        </a>
-      </li>
-      {% endif %}
-      <li>
-        <a class="nav-item {% block nav_transactions %}{% endblock %}"
-           href="{% url 'transactions:transaction_list' %}">
-          <span class="nav-icon"><i class="fas fa-exchange-alt"></i></span> Transactions
-        </a>
-      </li>
-      <li>
+          {% if admin_feature_access.member_registration %}<li><a href="{% url 'members:member_import_bulk' %}" class="nav-subitem">Bulk Import</a></li>{% endif %}
+          {% if admin_feature_access.clearance_certificates %}<li><a href="{% url 'members:clearance_check' %}" class="nav-subitem">Clearance Check</a></li>{% endif %}
+        </ul>
+      </li>{% endif %}
+      {% if admin_feature_access.member_applications %}<li class="nav-group" data-nav-group="registrations" data-nav-prefixes="/members/registrations/,/members/applications/">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_registrations %}{% endblock %}"
+             href="{% if not admin_is_academic %}{% url 'members:member_registrations' %}{% else %}{% url 'members:member_applications' %}{% endif %}">
+            <span class="nav-icon"><i class="fas fa-id-badge"></i></span>
+            <span class="nav-label">Registrations</span>
+            <span id="dg-admin-registration-badge" data-refresh-url="{% url 'dashboard:registrations_badge_fragment' %}">
+              {% include "dashboards/partials/registrations_badge.html" with pending_count=admin_pending_registrations_count %}
+            </span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="registrationsSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Registrations submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="registrationsSubmenu" hidden>
+          {% if not admin_is_academic %}<li><a href="{% url 'members:member_registrations' %}" class="nav-subitem">Self-Registrations</a></li>{% endif %}
+          <li><a href="{% url 'members:member_applications' %}" class="nav-subitem">Membership Applications</a></li>
+          {% if not admin_is_academic %}
+          <li><a href="{% url 'members:member_registrations' %}?status=pending_payment" class="nav-subitem">Pending Payment</a></li>
+          <li><a href="{% url 'members:member_registrations' %}?status=waiting_list" class="nav-subitem">Waiting List</a></li>
+          {% endif %}
+        </ul>
+      </li>{% endif %}
+      {% if admin_feature_access.circulation_history %}<li class="nav-group" data-nav-group="transactions" data-nav-prefixes="/transactions/">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_transactions %}{% endblock %}"
+             href="{% url 'transactions:transaction_list' %}">
+            <span class="nav-icon"><i class="fas fa-exchange-alt"></i></span>
+            <span class="nav-label">Transactions</span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="transactionsSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Transactions submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="transactionsSubmenu" hidden>
+          <li><a href="{% url 'transactions:transaction_list' %}" class="nav-subitem">All Transactions</a></li>
+          {% if admin_feature_access.book_issue %}<li><a href="{% url 'transactions:issue_book' %}" class="nav-subitem">Issue Book</a></li>{% endif %}
+          <li><a href="{% url 'transactions:overdue_list' %}" class="nav-subitem">Overdue Books</a></li>
+          {% if admin_feature_access.fine_management %}<li><a href="{% url 'transactions:fine_list' %}" class="nav-subitem">Fines</a></li>{% endif %}
+          <li><a href="{% url 'transactions:missing_books' %}" class="nav-subitem">Missing / Lost Books</a></li>
+        </ul>
+      </li>{% endif %}
+      {% if admin_feature_access.reports %}<li class="nav-group" data-nav-group="reports" data-nav-prefixes="/reports/">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_reports %}{% endblock %}"
+             href="{% url 'reports:overview' %}">
+            <span class="nav-icon"><i class="fas fa-chart-line"></i></span>
+            <span class="nav-label">Reports</span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="reportsSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Reports submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="reportsSubmenu" hidden>
+          <li><a href="{% url 'reports:overview' %}" class="nav-subitem">Reports Overview</a></li>
+          <li><a href="{% url 'reports:transactions' %}" class="nav-subitem">Transactions Report</a></li>
+          <li><a href="{% url 'reports:books' %}" class="nav-subitem">Books Report</a></li>
+          <li><a href="{% url 'reports:members' %}" class="nav-subitem">Members Report</a></li>
+          <li><a href="{% url 'reports:fines' %}" class="nav-subitem">Fines Report</a></li>
+          <li><a href="{% url 'reports:overdue' %}" class="nav-subitem">Overdue Report</a></li>
+          <li><a href="{% url 'reports:inventory' %}" class="nav-subitem">Inventory Report</a></li>
+        </ul>
+      </li>{% endif %}
+      {% if admin_feature_access.in_app_notifications %}<li>
         <a class="nav-item {% block nav_notifications %}{% endblock %}"
            href="{% url 'dashboard:notifications' %}">
           <span class="nav-icon"><i class="fas fa-bell"></i></span>
-          <span>Notifications</span>
-          {% if admin_unread_notifications_count %}
-            <span class="nav-notif-badge">{{ admin_unread_notifications_count }}</span>
+          <span class="nav-label">Notifications</span>
+          <span id="dg-admin-notification-badge"
+                data-refresh-url="{% url 'dashboard:notification_badge_fragment' %}">
+            {% if admin_unread_notifications_count %}
+              <span class="nav-notif-badge">{{ admin_unread_notifications_count }}</span>
+            {% endif %}
+          </span>
+        </a>
+      </li>{% endif %}
+      {% if admin_feature_access.finance_operations %}<li class="nav-group" data-nav-group="finance" data-nav-prefixes="/finance/">
+        <div class="nav-group__row">
+          <a class="nav-item nav-group__link {% block nav_finance %}{% endblock %}"
+             href="{% url 'finance:overview' %}">
+            <span class="nav-icon"><i class="fas fa-indian-rupee-sign"></i></span>
+            <span class="nav-label">Finance</span>
+          </a>
+          <button type="button"
+                  class="nav-group__chevron-btn"
+                  data-submenu-toggle="financeSubmenu"
+                  aria-expanded="false"
+                  aria-label="Toggle Finance submenu">
+            <i class="fas fa-chevron-right nav-group__caret" aria-hidden="true"></i>
+          </button>
+        </div>
+        <ul class="nav-submenu" id="financeSubmenu" hidden>
+          <li><a href="{% url 'finance:overview' %}" class="nav-subitem">Finance Overview</a></li>
+          {% if admin_feature_access.payment_management %}<li><a href="{% url 'finance:process_payment' %}" class="nav-subitem">Process Payment</a></li>{% endif %}
+          {% if admin_feature_access.income_management %}<li><a href="{% url 'finance:income_list' %}" class="nav-subitem">Income</a></li>{% endif %}
+          {% if admin_feature_access.expense_management %}<li><a href="{% url 'finance:expense_list' %}" class="nav-subitem">Expenses</a></li>{% endif %}
+          {% if admin_feature_access.procurement_management %}
+          <li><a href="{% url 'finance:vendor_list' %}" class="nav-subitem">Vendors</a></li>
+          <li><a href="{% url 'finance:purchase_list' %}" class="nav-subitem">Purchases</a></li>
           {% endif %}
-        </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_reports %}{% endblock %}"
-           href="{% url 'reports:overview' %}">
-          <span class="nav-icon"><i class="fas fa-chart-line"></i></span> Reports
-        </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_finance %}{% endblock %}"
-           href="{% url 'finance:overview' %}">
-          <span class="nav-icon"><i class="fas fa-coins"></i></span> Finance
-        </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_subscription %}{% endblock %}"
-           href="{% url 'subscriptions:my_subscription' %}">
-          <span class="nav-icon"><i class="fas fa-crown"></i></span> Subscription
-        </a>
-      </li>
-      <li>
-        <a class="nav-item {% block nav_settings %}{% endblock %}"
-           href="{% url 'accounts:settings' %}">
-          <span class="nav-icon"><i class="fas fa-cog"></i></span> Settings
-        </a>
-      </li>
+          {% if admin_feature_access.finance_reports %}
+          <li><a href="{% url 'finance:daily_collection' %}" class="nav-subitem">Daily Collection</a></li>
+          <li><a href="{% url 'finance:cash_book' %}" class="nav-subitem">Cash Book</a></li>
+          <li><a href="{% url 'finance:profit_loss' %}" class="nav-subitem">Profit &amp; Loss</a></li>
+          {% endif %}
+          {% if admin_feature_access.finance_audit_log %}<li><a href="{% url 'finance:audit_log' %}" class="nav-subitem">Audit Log</a></li>{% endif %}
+        </ul>
+      </li>{% endif %}
     </ul>
 
     <div class="sidebar-footer">
-      <form method="post" action="{% url 'accounts:signout' %}" style="margin:0;">
-        {% csrf_token %}
-        <button type="submit" class="nav-item logout" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;font-family:inherit;">
-          <span class="nav-icon"><i class="fas fa-sign-out-alt"></i></span> Sign Out
-        </button>
-      </form>
+      <div class="sidebar-motto" style="margin-top:0;">Read &bull; Learn &bull; Grow</div>
     </div>
   </nav>
 
@@ -166,7 +257,7 @@
   ════════════════════════════════════════ -->
   <main class="main-content">
 
-    <!-- Top bar — overridden per page -->
+    {% include "components/admin_topbar.html" %}
     {% block topbar %}{% endblock %}
 
     <!-- Django messages (success / error / warning toasts) -->
@@ -192,13 +283,57 @@
   </main>
 </div><!-- /.dashboard-wrapper -->
 
+<div id="pickupApprovalModal" class="pickup-approval-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pickupApprovalTitle" aria-describedby="pickupApprovalSummary" data-pending-url="{% url 'portal:pickup_approval_pending' %}" data-dismiss-url="{% url 'portal:pickup_dismiss' %}">
+  <section class="pickup-approval-modal__card">
+    <button type="button" id="pickupApprovalClose" class="pickup-approval-modal__close" aria-label="Close pickup approval">&times;</button>
+    <span class="pickup-approval-modal__eyebrow"><i class="fas fa-bell" aria-hidden="true"></i> Pickup approval needed</span>
+    <h2 id="pickupApprovalTitle">A member scanned a reserved book</h2>
+    <p id="pickupApprovalSummary" class="pickup-approval-modal__summary"></p>
+    <div class="pickup-approval-modal__meta">
+      <span>Member</span><strong id="pickupApprovalMember"></strong>
+      <span>Book copy</span><strong id="pickupApprovalCopy"></strong>
+      <span>Reservation</span><strong id="pickupApprovalReservation"></strong>
+      <span>Request expires</span><strong id="pickupApprovalExpires"></strong>
+    </div>
+    <form method="post" id="pickupApprovalForm" action="{% url 'portal:pickup_decide' %}" class="pickup-approval-modal__actions">
+      {% csrf_token %}
+      <input type="hidden" name="booking_id" id="pickupApprovalBookingId" />
+      <button type="submit" name="decision" value="approve" class="pickup-approval-modal__approve">
+        <i class="fas fa-check-circle" aria-hidden="true"></i> Approve &amp; Issue
+      </button>
+      <button type="submit" name="decision" value="reject" class="pickup-approval-modal__reject">
+        <i class="fas fa-times-circle" aria-hidden="true"></i> Reject
+      </button>
+    </form>
+  </section>
+</div>
+
+<style>
+  .pickup-approval-modal{position:fixed;inset:0;z-index:30000;display:grid;place-items:center;padding:16px;background:rgba(15,23,42,.24);backdrop-filter:blur(1px)}
+  .pickup-approval-modal[hidden]{display:none!important}
+  .pickup-approval-modal__card{position:relative;width:min(100%,520px);padding:26px;border:1px solid #dbeafe;border-top:5px solid #2563eb;border-radius:18px;background:#fff;box-shadow:0 24px 70px rgba(15,23,42,.28);color:#273244}
+  .pickup-approval-modal__close{position:absolute;top:12px;right:14px;width:36px;height:36px;border:0;border-radius:10px;background:#f1f5f9;color:#475569;font-size:25px;cursor:pointer}
+  .pickup-approval-modal__eyebrow{display:inline-flex;gap:8px;align-items:center;color:#1d4ed8;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+  .pickup-approval-modal__card h2{margin:12px 42px 8px 0;font-size:23px}
+  .pickup-approval-modal__summary{margin:0 0 18px;color:#64748b;line-height:1.55}
+  .pickup-approval-modal__meta{display:grid;grid-template-columns:110px 1fr;gap:9px 12px;padding:15px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;font-size:14px}
+  .pickup-approval-modal__meta span{color:#64748b}.pickup-approval-modal__meta strong{overflow-wrap:anywhere;color:#273244}
+  .pickup-approval-modal__actions{display:flex;gap:10px;margin-top:20px}
+  .pickup-approval-modal__actions button{flex:1;min-height:44px;padding:10px 14px;border:0;border-radius:10px;color:#fff;font:inherit;font-weight:750;cursor:pointer}
+  .pickup-approval-modal__approve{background:#0f766e}.pickup-approval-modal__approve:hover{background:#115e59}
+  .pickup-approval-modal__reject{background:#dc2626}.pickup-approval-modal__reject:hover{background:#b91c1c}
+  @media(max-width:480px){.pickup-approval-modal__card{padding:22px 18px}.pickup-approval-modal__meta{grid-template-columns:90px 1fr}.pickup-approval-modal__actions{flex-direction:column}}
+</style>
+
 <!-- ════════════════════════════════════════
      SCRIPTS
 ════════════════════════════════════════ -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/notifications.js' %}?v=20261221c"></script>
-<script src="{% static 'js/dashboard_base.js' %}?v=20261221c"></script>
+<script src="{% static 'js/notifications.js' %}?v=20261226d"></script>
+<script src="{% static 'js/dashboard_base.js' %}?v=20261226c"></script>
 {% block extra_js %}{% endblock %}
 
+<script src="{% static 'js/live_sync.js' %}?v=20261224a"></script>
+<script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
 </body>
 </html>

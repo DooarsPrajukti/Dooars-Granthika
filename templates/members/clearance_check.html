@@ -2,32 +2,131 @@
 {% load static %}
 
 {% block title %}Clearance Check - Dooars Granthika{% endblock %}
-
 {% block nav_members %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/members/clearance_check.css' %}" />
+<link rel="stylesheet" href="{% static 'css/members/members.css' %}?v=20261226d" />
+<link rel="stylesheet" href="{% static 'css/members/clearance_check.css' %}?v=20261226d" />
+<style>
+  .dg-clearance-shell {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0.35rem 0 2.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .dg-clearance-hero {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-left: 4px solid #009EAE;
+    border-radius: 14px;
+    padding: 1.25rem 1.45rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .dg-clearance-search {
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 14px;
+    padding: 1.5rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+  .dg-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+  @media (max-width: 900px) {
+    .dg-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .dg-quick-grid { grid-template-columns: 1fr; }
+  }
+  .dg-quick-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem 1.05rem;
+    background: #FFFFFF;
+    border: 1px solid #E5E9EF;
+    border-radius: 12px;
+    text-decoration: none;
+    color: #0F172A;
+    transition: all 0.15s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .dg-quick-tile:hover {
+    border-color: #009EAE;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 158, 174, 0.12);
+  }
+  .dg-quick-tile__ico {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+  .dg-rules-strip {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #2563EB;
+    border-radius: 12px;
+    padding: 1.25rem 1.4rem;
+  }
+  .dg-rules-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem 1.5rem;
+    margin-top: 0.75rem;
+  }
+  @media (max-width: 640px) {
+    .dg-rules-grid { grid-template-columns: 1fr; }
+  }
+  .dg-rule-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.88rem;
+    color: #334155;
+    font-weight: 500;
+  }
+</style>
 {% endblock %}
 
 {% block content %}
-<div class="clearance-container">
+<div class="dg-clearance-shell">
 
   <!-- Page Header -->
-  <div class="page-header" style="margin-bottom: 2rem; text-align: center;">
-    <h1 style="font-size: 2rem; font-weight: 700; color: #1f2937; margin: 0;">
-      <i class="fas fa-clipboard-check" style="color: #3b82f6;"></i> Member Clearance Check
-    </h1>
-    <p style="color: #6b7280; margin: 0.5rem 0 0;">Verify member clearance status for library dues and returns</p>
+  <div class="dg-clearance-hero">
+    <div>
+      <h1 style="font-size:1.5rem;font-weight:800;color:#0F172A;margin:0;display:flex;align-items:center;gap:0.55rem;">
+        <i class="fas fa-clipboard-check" style="color:#009EAE;"></i> Member Clearance Check
+      </h1>
+      <p style="color:#64748B;margin:0.3rem 0 0;font-size:0.9rem;">Verify member clearance eligibility across borrowed books, pending fines, and card returns.</p>
+    </div>
+    <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
+      <i class="fas fa-users"></i> All Members
+    </a>
   </div>
 
   <!-- Search Card -->
-  <div class="clearance-search-card">
-    <h2>Search Member</h2>
+  <div class="dg-clearance-search">
+    <h2 style="margin:0 0 0.4rem;font-size:1.15rem;font-weight:700;color:#0F172A;">Lookup Member Status</h2>
+    <p style="margin:0 0 1rem;font-size:0.85rem;color:#64748B;">Enter a Member ID (e.g. <code>DGAPDMEM...</code>) or 10-digit registered phone number.</p>
     {# CSRF token read by clearance_check.js via getCsrfToken() #}
     <form id="clearanceCheckForm" method="post" action="{% url 'members:clearance_check' %}">
       {% csrf_token %}
-      <div class="search-form">
-        <div class="search-input-group">
+      <div class="search-form" style="flex-wrap:wrap;">
+        <div class="search-input-group" style="min-width:240px;">
           <i class="fas fa-search"></i>
           <input
             type="text"
@@ -39,7 +138,7 @@
             value="{{ request.GET.member_id|default:'' }}"
           />
         </div>
-        <button type="submit" class="btn-search" id="searchBtn">
+        <button type="submit" class="btn-search" id="searchBtn" style="background:#009EAE;">
           <i class="fas fa-search"></i> Check Status
         </button>
       </div>
@@ -49,41 +148,59 @@
   <!-- Result Card — populated by clearance_check.js after AJAX response -->
   <div id="clearanceResult"></div>
 
-  <!-- Quick Links -->
-  <div style="background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-top: 2rem;">
-    <h3 style="margin: 0 0 1.5rem; font-size: 1.125rem; color: #1f2937;">
-      <i class="fas fa-link"></i> Quick Links
-    </h3>
-    <div class="clearance-quicklinks">
-      <a href="{% url 'members:cleared_members' %}" class="action-btn secondary" style="text-align: center; justify-content: center;">
-        <i class="fas fa-check-circle"></i>
-        <span>Cleared Members</span>
-      </a>
-      <a href="{% url 'members:pending_clearance' %}" class="action-btn secondary" style="text-align: center; justify-content: center;">
-        <i class="fas fa-clock"></i>
-        <span>Pending Clearance</span>
-      </a>
-      <a href="{% url 'members:members_passout' %}" class="action-btn secondary" style="text-align: center; justify-content: center;">
-        <i class="fas fa-user-graduate"></i>
-        <span>Pass Out Members</span>
-      </a>
-      <a href="{% url 'members:members_list' %}" class="action-btn secondary" style="text-align: center; justify-content: center;">
-        <i class="fas fa-users"></i>
-        <span>All Members</span>
-      </a>
-    </div>
+  <!-- Quick Links (Balanced 4-Column Row) -->
+  <div class="dg-quick-grid">
+    <a href="{% url 'members:cleared_members' %}" class="dg-quick-tile">
+      <div class="dg-quick-tile__ico" style="background:#DCFCE7;color:#16A34A;"><i class="fas fa-check-circle"></i></div>
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">Cleared Members</div>
+        <div style="font-size:0.78rem;color:#64748B;">Verified no dues</div>
+      </div>
+    </a>
+    <a href="{% url 'members:pending_clearance' %}" class="dg-quick-tile">
+      <div class="dg-quick-tile__ico" style="background:#FEF3C7;color:#D97706;"><i class="fas fa-clock"></i></div>
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">Pending Clearance</div>
+        <div style="font-size:0.78rem;color:#64748B;">Awaiting return or fine</div>
+      </div>
+    </a>
+    {% if institute_type == "Institution" %}
+    <a href="{% url 'members:members_passout' %}" class="dg-quick-tile">
+      <div class="dg-quick-tile__ico" style="background:#EDE9FE;color:#7C3AED;"><i class="fas fa-user-graduate"></i></div>
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">Pass Out Members</div>
+        <div style="font-size:0.78rem;color:#64748B;">Graduated students</div>
+      </div>
+    </a>
+    {% else %}
+    <a href="{% url 'members:members_active' %}" class="dg-quick-tile">
+      <div class="dg-quick-tile__ico" style="background:#E4F4FC;color:#0284C7;"><i class="fas fa-user-check"></i></div>
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">Active Members</div>
+        <div style="font-size:0.78rem;color:#64748B;">Current members</div>
+      </div>
+    </a>
+    {% endif %}
+    <a href="{% url 'members:members_list' %}" class="dg-quick-tile">
+      <div class="dg-quick-tile__ico" style="background:#DBEAFE;color:#2563EB;"><i class="fas fa-users"></i></div>
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">All Members</div>
+        <div style="font-size:0.78rem;color:#64748B;">Complete directory</div>
+      </div>
+    </a>
   </div>
 
   <!-- Information Box -->
-  <div class="clearance-info-box">
-    <h4><i class="fas fa-info-circle"></i> About Clearance Check</h4>
-    <p>Use this tool to verify if a member has cleared all library obligations including:</p>
-    <ul>
-      <li>Returned all borrowed books</li>
-      <li>Paid all pending fines</li>
-      <li>No damage or loss claims pending</li>
-      <li>Library card returned (if applicable)</li>
-    </ul>
+  <div class="dg-rules-strip">
+    <h4 style="margin:0;color:#1E3A8A;font-size:0.98rem;font-weight:700;">
+      <i class="fas fa-info-circle" style="margin-right:6px;"></i> Clearance Verification Checklist
+    </h4>
+    <div class="dg-rules-grid">
+      <div class="dg-rule-item"><i class="fas fa-check" style="color:#16A34A;"></i> Returned all borrowed books</div>
+      <div class="dg-rule-item"><i class="fas fa-check" style="color:#16A34A;"></i> Paid all pending library fines</div>
+      <div class="dg-rule-item"><i class="fas fa-check" style="color:#16A34A;"></i> No damage or lost-book claims pending</div>
+      <div class="dg-rule-item"><i class="fas fa-check" style="color:#16A34A;"></i> Library card verified or surrendered (if applicable)</div>
+    </div>
   </div>
 
 </div>

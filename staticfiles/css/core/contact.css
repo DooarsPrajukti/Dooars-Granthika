@@ -452,3 +452,15 @@ section, .content-section, .content-container,
   max-width: 100%;
   box-sizing: border-box;
 }
+
+/* Cyan public-site finish, preserving the existing form and contact data. */
+.page-header { padding:62px 24px 34px; background:linear-gradient(180deg,#f5fbfc,#fff); color:#173344; }
+.page-header h1 { color:#173344; font-size:clamp(36px,5vw,52px); letter-spacing:-.05em; }
+.page-header p { max-width:620px; margin:12px auto 0; color:#687c86; font-size:14px; line-height:1.7; }
+.contact-section { padding:36px 24px 78px; background:#fff; animation:none; opacity:1; }
+.contact-container { max-width:1120px; grid-template-columns:minmax(0,1.1fr) minmax(270px,.9fr); gap:22px; }
+.contact-form-wrapper,.contact-info-wrapper { padding:29px; border:1px solid #e2ecef; border-radius:15px; background:#fff; box-shadow:0 12px 32px rgba(25,69,84,.055); animation:none; opacity:1; }
+.contact-form-wrapper h2,.contact-info-wrapper h2 { padding-bottom:13px; border-bottom:1px solid #e5eef0; color:#203f4e; font-size:20px; }
+.form-group { animation:none; opacity:1; transform:none; }.form-group label { color:#314e5b; font-size:12px; }.form-input,.form-select,.form-textarea { min-height:45px; border:1px solid #d9e5e9; border-radius:9px; background:#fbfdfe; color:#203f4e; font-size:13px; }.form-textarea { min-height:130px; }.form-input:focus,.form-select:focus,.form-textarea:focus { border-color:#08a2bc; box-shadow:0 0 0 3px rgba(8,162,188,.12); }.form-input:hover:not(:focus),.form-select:hover:not(:focus),.form-textarea:hover:not(:focus) { border-color:#a8d4dc; }
+.contact-form .btn-primary,.contact-info-wrapper .btn-primary { min-height:45px; border-color:#087f9c; border-radius:9px; background:#087f9c; box-shadow:none; color:#fff; }.contact-info-wrapper a { color:#087f9c; }.form-alert { border-radius:10px; }
+@media(max-width:768px){.contact-section{padding:26px 20px 56px}.contact-container{grid-template-columns:1fr}.contact-form-wrapper,.contact-info-wrapper{padding:22px}.page-header{padding:50px 20px 26px}}

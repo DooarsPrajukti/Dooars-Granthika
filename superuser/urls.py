@@ -20,6 +20,8 @@ urlpatterns = [
 
     # ── Dashboard ────────────────────────────────────────────
     path('', views.dashboard, name='dashboard'),
+    path('notifications/', views.notifications_feed, name='notifications_feed'),
+    path('enquiries/', views.enquiries, name='enquiries'),
 
     # ── Libraries  (accounts.Library) ────────────────────────
     path('libraries/',
@@ -52,6 +54,11 @@ urlpatterns = [
          views.plan_edit,    name='plan_edit'),
     path('plans/<int:pk>/delete/',
          views.plan_delete,  name='plan_delete'),
+    path('plans/features/', views.feature_catalog, name='feature_catalog'),
+    path('plans/features/<int:pk>/edit/', views.feature_catalog_edit, name='feature_catalog_edit'),
+    path('plans/common-features/', views.common_features, name='common_features'),
+    path('plans/<int:pk>/duplicate/', views.plan_duplicate, name='plan_duplicate'),
+    path('plans/comparison/', views.plan_comparison, name='plan_comparison'),
 
     # ── Billing Transactions  (superuser.BillingTransaction) ─
     path('transactions/',
@@ -82,6 +89,10 @@ urlpatterns = [
          views.branding_cms,        name='branding_cms'),
     path('technical/',
          views.technical_overview,  name='technical_overview'),
+    path('errors/',
+         views.error_monitoring_list,   name='error_monitoring_list'),
+    path('errors/<int:pk>/',
+         views.error_monitoring_detail, name='error_monitoring_detail'),
 
     # ── Staff Hierarchy ───────────────────────────────────────
     path('staff/',

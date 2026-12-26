@@ -16,7 +16,7 @@
       <p class="rpt-sub">As of {{ today }}</p>
     </div>
     <div class="rpt-actions">
-      <a href="{% url 'reports:export_overdue' %}" class="rpt-btn-export"><i class="fas fa-download"></i> Export CSV</a>
+      {% if admin_feature_access.data_export %}<a href="{% url 'reports:export_overdue' %}" class="rpt-btn-export"><i class="fas fa-download"></i> Export CSV</a>{% endif %}
       <a href="{% url 'reports:overview' %}" class="rpt-btn-back"><i class="fas fa-arrow-left"></i> Overview</a>
     </div>
   </div>

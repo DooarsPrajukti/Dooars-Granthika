@@ -1,0 +1,71 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Registration Applications{% endblock %}
+{% block nav_registrations %}active{% endblock %}
+{% block content %}
+<style>
+  .appstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0}
+  .appstat{background:#FFFFFF;border:1px solid #E5E9EF;border-bottom:3px solid #009EAE;border-radius:14px;padding:15px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  .appstat:nth-child(3n+2){border-bottom-color:#00A6A6}
+  .appstat:nth-child(3n){border-bottom-color:#1677E8}
+  .appstat span{font-size:12.5px;color:#64748B;font-weight:600}
+  .appstat strong{display:block;font-size:24px;color:#263445;margin-top:4px;font-weight:800}
+  .appfilter-toggle{display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:9px 14px;border:1px solid #E5E9EF;border-radius:10px;background:#FFFFFF;color:#263445;font-weight:600;cursor:pointer}
+  .appfilter-toggle:hover{border-color:#009EAE;color:#009EAE;background:#F4FAFC}
+  .appfilter-panel{padding:16px;background:#F8FAFC;border:1px solid #E5E9EF;border-radius:14px;margin-bottom:16px}
+  .appfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;align-items:end}
+  .appfilters label{display:grid;gap:5px;color:#64748B;font-size:12px;font-weight:600}
+  .appfilters input,.appfilters select{width:100%;min-width:0;padding:9px 10px;border:1px solid #E5E9EF;border-radius:8px;min-height:40px;background:#fff;color:#263445;font:inherit}
+  .appfilters .btn{align-self:end;min-height:40px}
+  .apptable{width:100%;border-collapse:separate;border-spacing:0;background:#fff}
+  .apptable th,.apptable td{padding:12px 14px;border-bottom:1px solid #E5E9EF;text-align:left;vertical-align:middle}
+  .apptable th{font-size:12px;text-transform:uppercase;color:#263445;background:#E4F4FC;font-weight:700;letter-spacing:.04em}
+  .badge{display:inline-block;border-radius:999px;padding:4px 10px;background:#E4F4FC;color:#009EAE;font-size:12px;font-weight:600}
+  .scroll{overflow-x:auto;background:#fff;border:1px solid #E5E9EF;border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  @media(max-width:700px){.apptable{min-width:760px}.appfilters{grid-template-columns:1fr 1fr}}
+  @media(max-width:420px){.appfilters{grid-template-columns:1fr}}
+</style>
+<div id="dg-registrations-live" data-refresh-url="{{ request.get_full_path }}">
+<div class="page-header"><div><h1>Registration Applications</h1><p>{% if is_academic %}Review student and teacher applications for your institution.{% else %}Review general member applications for your library.{% endif %}</p></div></div>
+<div class="appstats">{% for status,label,count in status_rows %}<div class="appstat"><span>{{ label }}</span><strong>{{ count }}</strong></div>{% endfor %}</div>
+
+<button type="button" class="appfilter-toggle" id="applicationFilterToggle" aria-expanded="{% if query or status_filter or category_filter or department_filter or class_filter or submitted_after or submitted_before %}true{% else %}false{% endif %}" aria-controls="applicationFilterPanel">
+  <i class="fas fa-filter" aria-hidden="true"></i> Filters
+</button>
+<div class="appfilter-panel" id="applicationFilterPanel" {% if not query and not status_filter and not category_filter and not department_filter and not class_filter and not submitted_after and not submitted_before %}hidden{% endif %}>
+  <form method="get" class="appfilters">
+    <label>Search<input name="q" value="{{ query }}" placeholder="Number, name, phone or email"></label>
+    <label>Category<select name="category">{% if is_academic %}<option value="">All categories</option>{% endif %}{% for value,label in categories %}<option value="{{ value }}"{% if category_filter == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Status<select name="status"><option value="">All statuses</option>{% for value,label in statuses %}<option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    {% if is_academic %}
+    <label>Department<select name="department"><option value="">All departments</option>{% for item in departments %}<option value="{{ item.pk }}" {% if department_filter == item.pk|stringformat:'s' %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+    <label>Class<select name="class_course"><option value="">All classes</option>{% for item in classes %}<option value="{{ item.pk }}" {% if class_filter == item.pk|stringformat:'s' %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+    <label>Submitted from<input type="date" name="submitted_after" value="{{ submitted_after }}"></label>
+    <label>Submitted to<input type="date" name="submitted_before" value="{{ submitted_before }}"></label>
+    <button type="submit" class="btn btn-primary"><i class="fas fa-filter" aria-hidden="true"></i> Apply filters</button>
+  </form>
+</div>
+
+<div class="scroll"><table class="apptable dg-table"><thead><tr><th>Application</th><th>Applicant</th><th>Category</th><th>Phone / Email</th><th>Submitted</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+{% for application in applications %}
+<tr><td><strong>{{ application.application_number }}</strong></td><td>{{ application.full_name }}</td><td>{{ application.get_category_display }}</td><td>{{ application.phone }}<br><small>{{ application.email }}</small></td><td>{{ application.submitted_at|date:"d M Y" }}</td><td><span class="badge">{{ application.get_status_display }}</span></td><td>{% if application.category == 'general' and application.status == 'account_activated' and application.member_id %}<a class="btn btn-success btn-sm" href="{% url 'members:member_detail' application.member_id %}">Approved</a>{% elif application.status == 'account_activated' or application.status == 'rejected' %}<span class="badge">{{ application.get_status_display }}</span>{% else %}<a class="btn btn-secondary" href="{% url 'members:member_application_detail' application.pk %}">Review</a>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7" style="text-align:center;padding:28px;color:#64748b;">No registration applications found.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if page_obj.has_other_pages %}<div class="dg-pagination"><span class="dg-pagination__info">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span><span class="dg-pagination__links">{% if page_obj.has_previous %}<a class="dg-page-link" href="?page={{ page_obj.previous_page_number }}&q={{ query|urlencode }}&status={{ status_filter }}&category={{ category_filter }}&department={{ department_filter }}&class_course={{ class_filter }}&submitted_after={{ submitted_after }}&submitted_before={{ submitted_before }}">Previous</a>{% endif %} {% if page_obj.has_next %}<a class="dg-page-link" href="?page={{ page_obj.next_page_number }}&q={{ query|urlencode }}&status={{ status_filter }}&category={{ category_filter }}&department={{ department_filter }}&class_course={{ class_filter }}&submitted_after={{ submitted_after }}&submitted_before={{ submitted_before }}">Next</a>{% endif %}</span></div>{% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+  (() => {
+    const toggle = document.getElementById('applicationFilterToggle');
+    const panel = document.getElementById('applicationFilterPanel');
+    if (!toggle || !panel) return;
+    toggle.addEventListener('click', () => {
+      const willOpen = panel.hidden;
+      panel.hidden = !willOpen;
+      toggle.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) panel.querySelector('input, select')?.focus();
+    });
+  })();
+</script>
+{% endblock %}

@@ -34,7 +34,9 @@
 
 /* ── Summary card ────────────────────────────────────────────── */
 .co-summary {
-  background: #111827; color: #fff;
+  background: #FFFFFF; color: var(--text-primary, #273244);
+  border: 1px solid var(--border-color, #E5E7EB);
+  box-shadow: var(--shadow-md, 0 4px 12px rgba(0, 0, 0, 0.06));
   border-radius: 1rem; padding: 2rem 1.75rem;
   display: flex; flex-direction: column; gap: 1.5rem;
   height: fit-content; position: sticky; top: 80px;
@@ -42,7 +44,7 @@
 
 .co-plan-card {
   display: flex; align-items: center; gap: .85rem;
-  background: rgba(255,255,255,.07); border-radius: .65rem;
+  background: #ECFEFF; border: 1px solid #A5F3FC; border-radius: .65rem;
   padding: 1rem;
 }
 .co-plan-icon {
@@ -56,30 +58,30 @@
 .tier-pro        { background: #1e3a8a; color: #60a5fa; }
 .tier-enterprise { background: #3b0764; color: #c084fc; }
 .co-plan-name    { font-size: 1.1rem; font-weight: 700; }
-.co-plan-tagline { font-size: .77rem; color: rgba(255,255,255,.5); margin-top: .2rem; }
+.co-plan-tagline { font-size: .77rem; color: var(--text-secondary, #64748B); margin-top: .2rem; }
 
 .co-features { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
-.co-features li { display: flex; align-items: center; gap: .5rem; font-size: .82rem; color: rgba(255,255,255,.7); }
-.co-feat-check { color: #4ade80; font-size: .72rem; }
+.co-features li { display: flex; align-items: center; gap: .5rem; font-size: .82rem; color: var(--text-primary, #273244); }
+.co-feat-check { color: var(--success-color, #16A34A); font-size: .72rem; }
 
-.co-price-block { border-top: 1px solid rgba(255,255,255,.1); padding-top: 1.25rem; display: flex; flex-direction: column; gap: .55rem; }
-.co-price-row { display: flex; justify-content: space-between; font-size: .83rem; color: rgba(255,255,255,.55); }
+.co-price-block { border-top: 1px solid var(--border-color, #E5E7EB); padding-top: 1.25rem; display: flex; flex-direction: column; gap: .55rem; }
+.co-price-row { display: flex; justify-content: space-between; font-size: .83rem; color: var(--text-secondary, #64748B); }
 .co-price-total {
   display: flex; justify-content: space-between;
-  font-size: .95rem; font-weight: 700; color: #fff;
+  font-size: .95rem; font-weight: 700; color: var(--text-primary, #273244);
   margin-top: .4rem; padding-top: .6rem;
-  border-top: 1px solid rgba(255,255,255,.1);
+  border-top: 1px solid var(--border-color, #E5E7EB);
 }
 .free-tag {
-  background: #4ade80; color: #14532d;
+  background: #DCFCE7; color: #166534;
   padding: .1rem .55rem; border-radius: 99px; font-size: .75rem; font-weight: 700;
 }
 .co-upgrade-note {
-  background: rgba(251,191,36,.1); border-radius: .5rem; padding: .75rem;
+  background: #FFFBEB; border: 1px solid #FDE68A; border-radius: .5rem; padding: .75rem;
   display: flex; align-items: flex-start; gap: .5rem;
-  font-size: .8rem; color: rgba(255,255,255,.65);
+  font-size: .8rem; color: #92400E;
 }
-.co-upgrade-note i { color: #fbbf24; margin-top: .1rem; flex-shrink: 0; }
+.co-upgrade-note i { color: #D97706; margin-top: .1rem; flex-shrink: 0; }
 
 /* ── Form area ───────────────────────────────────────────────── */
 .co-form-area { display: flex; flex-direction: column; gap: 1.25rem; }

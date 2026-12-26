@@ -129,7 +129,7 @@ body { font-family: 'DM Sans', sans-serif; font-size: 14px; color: var(--grey-70
 .table-card__header { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1.5px solid var(--grey-100); }
 .table-card__info { font-size: 13px; color: var(--grey-500); }
 .table-card__info strong { color: var(--grey-700); }
-.table-responsive { overflow-x: visible; }
+.table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 /* Tab Toggle */
 .tab-toggle { display: flex; background: var(--grey-100); border-radius: var(--radius-md); padding: 3px; gap: 2px; }

@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block content %}
-<div style="display:grid; grid-template-columns: 1fr 2fr; gap:20px;">
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:20px; align-items:start;">
   <div class="card" style="padding:20px;">
     <h3 style="margin-bottom:12px;">Add Department</h3>
     <form method="post">
@@ -24,27 +24,31 @@
       <button type="submit" class="btn btn-primary" style="margin-top:8px;"><i class="fas fa-plus"></i> Add Department</button>
     </form>
   </div>
-  <div class="card" style="padding:20px;">
-    <h3 style="margin-bottom:12px;">Existing Departments ({{ departments.count }})</h3>
-    <table style="width:100%; border-collapse:collapse;">
-      <thead><tr><th style="text-align:left;padding:8px;">Name</th><th style="text-align:left;padding:8px;">Code</th><th style="text-align:right;padding:8px;">Action</th></tr></thead>
-      <tbody>
-        {% for dept in departments %}
-        <tr style="border-top:1px solid #e2e8f0;">
-          <td style="padding:8px;">{{ dept.name }}</td>
-          <td style="padding:8px;"><code>{{ dept.code }}</code></td>
-          <td style="padding:8px;text-align:right;">
-            <form method="post" action="{% url 'members:department_delete' dept.pk %}" style="display:inline;" onsubmit="return confirm('Delete this department?');">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-outline" style="color:#dc2626;">Delete</button>
-            </form>
-          </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="3" style="padding:16px;color:#64748b;">No departments added yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="dg-table-card" style="grid-column: span 1;">
+    <div class="dg-table-card__header">
+      <h3 class="dg-table-card__title"><i class="fas fa-building" style="color:#2563EB;"></i> Existing Departments ({{ departments.count }})</h3>
+    </div>
+    <div class="table-wrap">
+      <table class="dg-table">
+        <thead><tr><th style="text-align:left;">Name</th><th style="text-align:left;">Code</th><th style="text-align:right;">Action</th></tr></thead>
+        <tbody>
+          {% for dept in departments %}
+          <tr>
+            <td><strong>{{ dept.name }}</strong></td>
+            <td><code>{{ dept.code }}</code></td>
+            <td style="text-align:right;">
+              <form method="post" action="{% url 'members:department_delete' dept.pk %}" style="display:inline;" onsubmit="return confirm('Delete this department?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3" style="padding:24px;text-align:center;color:#64748b;">No departments added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 {% endblock %}

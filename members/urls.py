@@ -4,10 +4,22 @@ members/urls.py
 
 from django.urls import path
 from . import views
+from . import application_views
 
 app_name = "members"
 
 urlpatterns = [
+    path("apply/", application_views.member_application_directory, name="application_directory"),
+    path("apply/<str:library_code>/", application_views.member_application_register, name="application_register"),
+    path("applications/track/", application_views.application_tracking, name="application_tracking"),
+    path("applications/track/dashboard/", application_views.application_tracking_dashboard, name="application_tracking_dashboard"),
+    path("applications/track/<int:pk>/respond/", application_views.application_submit_information, name="application_submit_information"),
+    path("applications/", application_views.member_applications_list, name="member_applications"),
+    path("applications/<int:pk>/", application_views.member_application_detail, name="member_application_detail"),
+    path("applications/<int:pk>/identity/", application_views.member_application_identity_document, name="member_application_identity"),
+    path("applications/<int:pk>/photo/", application_views.member_application_photo, name="member_application_photo"),
+    path("applications/<int:pk>/action/", application_views.member_application_action, name="member_application_action"),
+    path("applications/<int:pk>/responses/<int:response_id>/attachment/", application_views.member_application_response_attachment, name="member_application_response_attachment"),
     # ── Dashboard ──────────────────────────────────────────────────────────────
     # path("dashboard/", views.members_dashboard, name="members_dashboard"),
 
@@ -28,7 +40,9 @@ urlpatterns = [
     path("<int:pk>/edit/", views.member_edit, name="member_edit"),
     path("<int:pk>/delete/", views.member_delete, name="member_delete"),
     path("<int:pk>/photo/", views.member_photo, name="member_photo"),
+    path("<int:pk>/govt-id/", views.member_govt_id_document, name="member_govt_id_document"),
     path("<int:pk>/id-card/", views.member_id_card, name="member_id_card"),
+    path("<int:pk>/id-card/preview/", views.member_id_card_preview, name="member_id_card_preview"),
     path("<int:pk>/email-id-card/", views.member_email_id_card, name="member_email_id_card"),
     path("<int:pk>/renew-validity/", views.member_renew_validity, name="member_renew_validity"),
     path("verify-card/<int:pk>/<str:sig>/", views.verify_member_card, name="verify_card"),
@@ -37,6 +51,10 @@ urlpatterns = [
     path("registrations/", views.member_registrations_list, name="member_registrations"),
     path("registrations/<int:pk>/approve/", views.member_registration_approve, name="member_registration_approve"),
     path("registrations/<int:pk>/reject/", views.member_registration_reject, name="member_registration_reject"),
+    path("registrations/renewals/<int:pk>/verify-payment/", views.member_renewal_verify_payment, name="member_renewal_verify_payment"),
+    path("registrations/renewals/<int:pk>/approve/", views.member_renewal_approve, name="member_renewal_approve"),
+    path("registrations/renewals/<int:pk>/reject/", views.member_renewal_reject, name="member_renewal_reject"),
+    path("registrations/renewals/<int:pk>/retry-card/", views.member_renewal_card_retry, name="member_renewal_card_retry"),
 
     # ── Member actions ─────────────────────────────────────────────────────────
     path("<int:pk>/reactivate/", views.member_reactivate, name="member_reactivate"),
@@ -49,6 +67,7 @@ urlpatterns = [
     path("clearance/check/", views.clearance_check, name="clearance_check"),
     path("clearance/cleared/", views.cleared_members, name="cleared_members"),
     path("clearance/pending/", views.pending_clearance, name="pending_clearance"),
+    path("clearance/requests/<int:pk>/action/", views.clearance_request_action, name="clearance_request_action"),
     path("<int:pk>/clearance-certificate/", views.clearance_certificate, name="clearance_certificate"),
     path("verify-clearance/<int:pk>/<str:sig>/", views.verify_clearance, name="verify_clearance"),
     path("<int:pk>/issue-clearance/", views.issue_clearance, name="issue_clearance"),

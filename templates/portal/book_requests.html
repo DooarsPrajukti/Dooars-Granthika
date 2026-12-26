@@ -1,66 +1,71 @@
 {% extends "portal/portal_base.html" %}
-{% block title %}Request a New Book — {{ library.library_name }}{% endblock %}
+{% block title %}Request a New Book â€” {{ library.library_name }}{% endblock %}
 {% block page_heading %}Request a New Book{% endblock %}
 
 {% block content %}
 <div class="card">
   <div class="card-title"><i class="fas fa-book-medical" style="color:#2563eb;"></i> Suggest a Book for Library Purchase</div>
-  <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end;">
+  <form method="post" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:start;">
     {% csrf_token %}
-    <div>
-      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Book Title *</label>
-      <input type="text" name="title" class="form-control" required placeholder="e.g. Clean Architecture" />
+    {% for field in request_form %}
+    <div {% if field.name == 'reason' %}style="grid-column:1 / -1;"{% endif %}>
+      <label for="{{ field.id_for_label }}" style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+      {{ field }}
+      {% for error in field.errors %}<small style="display:block;color:#b91c1c;margin-top:4px;">{{ error }}</small>{% endfor %}
     </div>
-    <div>
-      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Author</label>
-      <input type="text" name="author" class="form-control" placeholder="e.g. Robert C. Martin" />
-    </div>
-    <div>
-      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">ISBN (Optional)</label>
-      <input type="text" name="isbn" class="form-control" placeholder="e.g. 9780134494166" />
-    </div>
-    <div style="grid-column:1 / -1;">
-      <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Reason / Subject</label>
-      <input type="text" name="reason" class="form-control" placeholder="Why is this book useful?" />
-    </div>
-    <div>
-      <button type="submit" class="btn btn-primary">
-        <i class="fas fa-paper-plane"></i> Submit Book Request
-      </button>
+    {% endfor %}
+    {% for error in request_form.non_field_errors %}<div style="grid-column:1/-1;color:#b91c1c;font-size:13px;">{{ error }}</div>{% endfor %}
+    <div style="grid-column:1/-1;">
+      <button type="submit" class="btn btn-primary"><i class="fas fa-paper-plane"></i> Submit Book Request</button>
     </div>
   </form>
 </div>
 
 <div class="card">
-  <div class="card-title">Your Submitted Requests ({{ book_requests|length }})</div>
+  <div class="card-title">Your Request History</div>
+  <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:12px 0 16px;align-items:end;">
+    <div>
+      <label for="requestSearch" style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Search history</label>
+      <input id="requestSearch" type="search" name="q" value="{{ search_query }}" class="form-control" placeholder="Title, author or ISBN">
+    </div>
+    <div>
+      <label for="requestStatus" style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Status</label>
+      <select id="requestStatus" name="status" class="form-control">
+        <option value="">All statuses</option>
+        {% for code, label in status_choices %}<option value="{{ code }}" {% if status_filter == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-secondary"><i class="fas fa-search"></i> Filter</button>
+    {% if search_query or status_filter %}<a href="{% url 'portal:book_requests' %}" class="btn btn-secondary">Clear</a>{% endif %}
+  </form>
   <div class="table-wrap">
     <table>
       <thead>
-        <tr>
-          <th>Title</th>
-          <th>Author</th>
-          <th>Status</th>
-          <th>Librarian Note</th>
-          <th>Requested On</th>
-        </tr>
+        <tr><th>Title</th><th>Author</th><th>Status</th><th>Librarian Note</th><th>Requested On</th><th>Action</th></tr>
       </thead>
       <tbody>
         {% for r in book_requests %}
         <tr>
           <td><strong>{{ r.title }}</strong>{% if r.isbn %}<br><small style="color:#64748b;">ISBN: {{ r.isbn }}</small>{% endif %}</td>
-          <td>{{ r.author|default:"—" }}</td>
+          <td>{{ r.author|default:"&mdash;" }}</td>
           <td>
             {% if r.status == 'ordered' %}<span class="badge badge-green">Ordered / Added</span>
             {% elif r.status == 'approved' %}<span class="badge badge-blue">Approved</span>
             {% elif r.status == 'rejected' %}<span class="badge badge-red">Rejected</span>
+            {% elif r.status == 'cancelled' %}<span class="badge badge-gray">Cancelled</span>
             {% else %}<span class="badge badge-amber">Pending Review</span>{% endif %}
           </td>
-          <td>{{ r.admin_note|default:"—" }}</td>
+          <td>{{ r.admin_note|default:"&mdash;" }}</td>
           <td>{{ r.created_at|date:"d M Y" }}</td>
+          <td>
+            {% if r.status == 'pending' %}
+            <form method="post" action="{% url 'portal:book_request_cancel' r.pk %}" onsubmit="return confirm('Cancel this book request?');">
+              {% csrf_token %}<button type="submit" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;">Cancel Request</button>
+            </form>
+            {% else %}<span style="color:#94a3b8;">&mdash;</span>{% endif %}
+          </td>
         </tr>
-        {% empty %}
-        <tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No book requests submitted yet.</td></tr>
-        {% endfor %}
+        {% empty %}<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No matching book requests found.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

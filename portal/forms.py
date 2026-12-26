@@ -6,14 +6,118 @@ and Portal password change.
 """
 
 import os
+import re
 from urllib.parse import urlparse
 
 from django import forms
+from django.db.models import Q
 from core.security import ALLOWED_STUDY_MATERIAL_EXTENSIONS, BLOCKED_STUDY_MATERIAL_EXTENSIONS
-from .models import Classroom, StudyMaterial
+from .models import BookAcquisitionRequest, ClearanceRequest, Classroom, StudyMaterial
 
 
 MAX_MATERIAL_BYTES = 15 * 1024 * 1024  # 15 MB
+
+
+class ClearanceRequestForm(forms.ModelForm):
+    class Meta:
+        model = ClearanceRequest
+        fields = ["reason", "notes"]
+        widgets = {
+            "reason": forms.Select(attrs={"class": "form-control"}),
+            "notes": forms.Textarea(attrs={"class": "form-control", "rows": 3, "maxlength": 500, "placeholder": "Additional context for the librarian (optional)"}),
+        }
+
+    def __init__(self, *args, member, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.member = member
+        role_reasons = {
+            "student": (ClearanceRequest.REASON_GRADUATION, ClearanceRequest.REASON_TRANSFER, ClearanceRequest.REASON_OTHER),
+            "teacher": (ClearanceRequest.REASON_RETIREMENT, ClearanceRequest.REASON_TRANSFER, ClearanceRequest.REASON_RESIGNATION, ClearanceRequest.REASON_OTHER),
+            "general": (ClearanceRequest.REASON_MEMBERSHIP_END, ClearanceRequest.REASON_TRANSFER, ClearanceRequest.REASON_OTHER),
+        }
+        allowed = set(role_reasons.get(member.role, (ClearanceRequest.REASON_TRANSFER, ClearanceRequest.REASON_OTHER)))
+        self.fields["reason"].choices = [choice for choice in ClearanceRequest.REASON_CHOICES if choice[0] in allowed]
+
+    def clean_notes(self):
+        notes = " ".join((self.cleaned_data.get("notes") or "").split())
+        if len(notes) > 500:
+            raise forms.ValidationError("Keep additional notes within 500 characters.")
+        return notes
+
+
+class BookAcquisitionRequestForm(forms.ModelForm):
+    class Meta:
+        model = BookAcquisitionRequest
+        fields = ["title", "author", "isbn", "reason"]
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control", "maxlength": 255, "required": True, "placeholder": "e.g. Clean Architecture"}),
+            "author": forms.TextInput(attrs={"class": "form-control", "maxlength": 255, "placeholder": "Author or editor"}),
+            "isbn": forms.TextInput(attrs={"class": "form-control", "maxlength": 20, "inputmode": "text", "placeholder": "ISBN-10 or ISBN-13"}),
+            "reason": forms.Textarea(attrs={"class": "form-control", "rows": 3, "maxlength": 500, "required": True, "placeholder": "How will this book help you or the library?"}),
+        }
+
+    def __init__(self, *args, member, library, **kwargs):
+        self.member = member
+        self.library = library
+        super().__init__(*args, **kwargs)
+        self.fields["title"].required = True
+        self.fields["reason"].required = True
+
+    def clean_title(self):
+        title = " ".join((self.cleaned_data.get("title") or "").split())
+        if len(title) < 2:
+            raise forms.ValidationError("Enter a book title with at least 2 characters.")
+        if not re.search(r"[\w\u0980-\u09ff]", title):
+            raise forms.ValidationError("Enter a valid book title.")
+        return title
+
+    def clean_author(self):
+        author = " ".join((self.cleaned_data.get("author") or "").split())
+        if author and not re.search(r"[\w\u0980-\u09ff]", author):
+            raise forms.ValidationError("Enter a valid author name.")
+        return author
+
+    def clean_isbn(self):
+        raw_isbn = (self.cleaned_data.get("isbn") or "").strip()
+        if not raw_isbn:
+            return ""
+        isbn = re.sub(r"[\s-]", "", raw_isbn).upper()
+        if re.fullmatch(r"\d{9}[\dX]", isbn):
+            total = sum((10 - i) * (10 if char == "X" else int(char)) for i, char in enumerate(isbn))
+            if total % 11:
+                raise forms.ValidationError("Enter a valid ISBN-10 number.")
+        elif re.fullmatch(r"\d{13}", isbn):
+            total = sum(int(char) * (1 if i % 2 == 0 else 3) for i, char in enumerate(isbn[:12]))
+            if (10 - total % 10) % 10 != int(isbn[-1]):
+                raise forms.ValidationError("Enter a valid ISBN-13 number.")
+        else:
+            raise forms.ValidationError("ISBN must be a valid ISBN-10 or ISBN-13 number.")
+        return isbn
+
+    def clean_reason(self):
+        reason = " ".join((self.cleaned_data.get("reason") or "").split())
+        if len(reason) < 5:
+            raise forms.ValidationError("Please explain why you are requesting this book (at least 5 characters).")
+        if len(reason) > 500:
+            raise forms.ValidationError("Keep the request reason within 500 characters.")
+        return reason
+
+    def clean(self):
+        cleaned = super().clean()
+        title = cleaned.get("title")
+        isbn = cleaned.get("isbn")
+        if title:
+            active = BookAcquisitionRequest.objects.filter(
+                library=self.library,
+                member=self.member,
+                status__in=(BookAcquisitionRequest.STATUS_PENDING, BookAcquisitionRequest.STATUS_APPROVED),
+            )
+            duplicate = active.filter(title__iexact=title)
+            if isbn:
+                duplicate = active.filter(Q(title__iexact=title) | Q(isbn=isbn))
+            if duplicate.exists():
+                raise forms.ValidationError("You already have an active request for this book. Check its status in your request history.")
+        return cleaned
 
 
 class ClassroomForm(forms.ModelForm):

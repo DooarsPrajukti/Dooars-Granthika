@@ -1,0 +1,7 @@
+{% if messages %}
+  {% for message in messages %}
+    <div class="auth-alert {% if 'error' in message.tags %}error{% elif 'success' in message.tags %}success{% elif 'warning' in message.tags %}warning{% endif %}" role="status">
+      <span>{{ message }}</span>
+    </div>
+  {% endfor %}
+{% endif %}

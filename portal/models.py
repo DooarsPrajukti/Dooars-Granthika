@@ -10,6 +10,7 @@ Models for Student, Teacher, and Rural/Urban Library Member portals:
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.db import models
 from django.utils.crypto import get_random_string
 
@@ -203,9 +204,40 @@ class BookPreBooking(models.Model):
             models.Index(fields=["library", "book", "status"]),
             models.Index(fields=["member", "status"]),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["library", "book", "member"],
+                condition=models.Q(status__in=["pending", "ready"]),
+                name="uniq_active_prebooking_member_book",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.member.full_name} → {self.book.title} ({self.status})"
+
+
+class QRIssueDesk(models.Model):
+    """Per-library two-stage physical-copy QR issue session."""
+
+    library = models.OneToOneField(Library, on_delete=models.CASCADE, related_name="qr_issue_desk")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    challenge_token = models.CharField(max_length=120, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    pending_booking = models.ForeignKey(
+        BookPreBooking, null=True, blank=True, on_delete=models.SET_NULL, related_name="qr_issue_sessions",
+    )
+    pending_copy = models.ForeignKey(
+        "books.BookCopy", null=True, blank=True, on_delete=models.SET_NULL, related_name="qr_issue_sessions",
+    )
+    last_transaction = models.ForeignKey(
+        "transactions.Transaction", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="qr_issue_desks",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["library", "expires_at"])]
 
 
 class PortalNotification(models.Model):
@@ -266,6 +298,7 @@ class ClearanceRequest(models.Model):
     REASON_RETIREMENT  = "retirement"
     REASON_TRANSFER    = "transfer"
     REASON_RESIGNATION = "resignation"
+    REASON_MEMBERSHIP_END = "membership_end"
     REASON_OTHER       = "other"
 
     REASON_CHOICES = [
@@ -273,17 +306,20 @@ class ClearanceRequest(models.Model):
         (REASON_RETIREMENT,  "Retirement"),
         (REASON_TRANSFER,    "Transfer"),
         (REASON_RESIGNATION, "Resignation"),
+        (REASON_MEMBERSHIP_END, "End of Membership"),
         (REASON_OTHER,       "Other"),
     ]
 
     STATUS_PENDING  = "pending"
     STATUS_APPROVED = "approved"
     STATUS_REJECTED = "rejected"
+    STATUS_CANCELLED = "cancelled"
 
     STATUS_CHOICES = [
         (STATUS_PENDING,  "Pending Review"),
         (STATUS_APPROVED, "Approved / Cleared"),
         (STATUS_REJECTED, "Rejected"),
+        (STATUS_CANCELLED, "Cancelled"),
     ]
 
     library = models.ForeignKey(
@@ -302,12 +338,41 @@ class ClearanceRequest(models.Model):
     admin_note  = models.TextField(blank=True)
     created_at  = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reason = models.TextField(blank=True)
 
     class Meta:
         ordering = ["-created_at"]
 
     def __str__(self):
         return f"ClearanceRequest: {self.member.full_name} ({self.get_status_display()})"
+
+
+class ClearanceRequestAudit(models.Model):
+    """Append-only lifecycle history for member clearance requests."""
+
+    clearance_request = models.ForeignKey(
+        ClearanceRequest,
+        on_delete=models.CASCADE,
+        related_name="audit_entries",
+    )
+    from_status = models.CharField(max_length=20, blank=True)
+    to_status = models.CharField(max_length=20)
+    reason = models.TextField(blank=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="clearance_request_audits",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+    def __str__(self):
+        return f"Clearance request {self.clearance_request_id}: {self.from_status or 'new'} -> {self.to_status}"
 
 
 class BookReview(models.Model):
@@ -348,12 +413,14 @@ class BookAcquisitionRequest(models.Model):
     STATUS_APPROVED = "approved"
     STATUS_ORDERED  = "ordered"
     STATUS_REJECTED = "rejected"
+    STATUS_CANCELLED = "cancelled"
 
     STATUS_CHOICES = [
         (STATUS_PENDING,  "Pending Review"),
         (STATUS_APPROVED, "Approved"),
         (STATUS_ORDERED,  "Ordered / Added"),
         (STATUS_REJECTED, "Rejected"),
+        (STATUS_CANCELLED, "Cancelled"),
     ]
 
     library = models.ForeignKey(
@@ -377,9 +444,6 @@ class BookAcquisitionRequest(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
-
-    def __str__(self):
-        return f"{self.title} ({self.get_status_display()})"
 
     def __str__(self):
         return f"{self.member.member_id}: {self.title}"

@@ -33,8 +33,8 @@
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="step" value="confirm" />
-      <div style="overflow-x:auto;">
-        <table class="books-table" style="width:100%; border-collapse:collapse;">
+      <div class="books-table-wrap">
+        <table class="books-table dg-table">
           <thead>
             <tr>
               <th>Select</th>

@@ -50,6 +50,7 @@ class Plan(models.Model):
     TIER_ENTERPRISE = "enterprise"
 
     TIER_CHOICES = [
+        ("",              "Custom / Unranked"),
         (TIER_FREE,       "Free"),
         (TIER_BASIC,      "Basic"),
         (TIER_SILVER,     "Silver"),
@@ -70,23 +71,23 @@ class Plan(models.Model):
     }
 
     # ── Identity ──────────────────────────────────────────────────────────
-    name        = models.CharField(max_length=80, unique=True)
-    slug        = models.SlugField(max_length=80, unique=True)
-    tier        = models.CharField(max_length=20, choices=TIER_CHOICES, default=TIER_BASIC, db_index=True)
+    name        = models.CharField(max_length=80, blank=True, default="")
+    slug        = models.SlugField(max_length=80, blank=True, null=True, default=None)
+    tier        = models.CharField(max_length=20, choices=TIER_CHOICES, blank=True, default="", db_index=True)
     tagline     = models.CharField(max_length=160, blank=True, help_text="One-line plan pitch shown on the Plans page.")
     description = models.TextField(blank=True)
 
     # ── Pricing ───────────────────────────────────────────────────────────
-    price         = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"), validators=[MinValueValidator(0)])
-    billing_cycle = models.CharField(max_length=10, choices=BILLING_CHOICES, default=BILLING_MONTHLY)
-    duration_days = models.PositiveIntegerField(default=30, help_text="Subscription validity in days (30 = monthly, 365 = yearly).")
+    price         = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, default=None, validators=[MinValueValidator(0)])
+    billing_cycle = models.CharField(max_length=10, choices=BILLING_CHOICES, blank=True, default="")
+    duration_days = models.PositiveIntegerField(null=True, blank=True, default=None, help_text="Subscription validity in days (30 = monthly, 365 = yearly).")
     is_free       = models.BooleanField(default=False, help_text="Free plan — no payment required; used as post-expiry fallback.")
 
     # ── Feature limits ────────────────────────────────────────────────────
-    max_members    = models.PositiveIntegerField(default=50,   help_text="Max member registrations allowed.")
-    max_books      = models.PositiveIntegerField(default=500,  help_text="Max bibliographic Book records allowed.")
-    max_staff      = models.PositiveIntegerField(default=2,    help_text="Max staff (non-superuser) accounts allowed.")
-    max_book_copies = models.PositiveIntegerField(default=1000, help_text="Max total BookCopy records allowed.")
+    max_members    = models.PositiveIntegerField(null=True, blank=True, default=None, help_text="Max member registrations allowed. Leave blank for unlimited.")
+    max_books      = models.PositiveIntegerField(null=True, blank=True, default=None, help_text="Max bibliographic Book records allowed. Leave blank for unlimited.")
+    max_staff      = models.PositiveIntegerField(null=True, blank=True, default=None, help_text="Legacy field retained for existing records; staff limits are not supported.")
+    max_book_copies = models.PositiveIntegerField(null=True, blank=True, default=None, help_text="Max total BookCopy records allowed. Leave blank for unlimited.")
 
     # ── Feature toggles ───────────────────────────────────────────────────
     allow_reports          = models.BooleanField(default=True)
@@ -112,8 +113,10 @@ class Plan(models.Model):
 
     # ── Display ───────────────────────────────────────────────────────────
     is_popular    = models.BooleanField(default=False, help_text="Highlight this plan as 'Most Popular'.")
-    is_active     = models.BooleanField(default=True,  help_text="Inactive plans are hidden from the Plans page.")
+    is_active     = models.BooleanField(default=False, help_text="Inactive plans are hidden from the Plans page.")
     display_order = models.PositiveIntegerField(default=0, help_text="Lower = shown first.")
+    feature_catalog_managed = models.BooleanField(default=False)
+    is_draft = models.BooleanField(default=True, db_index=True)
 
     # ── Audit ─────────────────────────────────────────────────────────────
     created_by = models.ForeignKey(
@@ -128,14 +131,42 @@ class Plan(models.Model):
         ordering            = ["display_order", "price"]
         verbose_name        = "Plan"
         verbose_name_plural = "Plans"
+        constraints = [
+            models.UniqueConstraint(fields=["name"], condition=~models.Q(name=""), name="unique_nonblank_plan_name"),
+            models.UniqueConstraint(fields=["slug"], condition=models.Q(slug__isnull=False) & ~models.Q(slug=""), name="unique_nonblank_plan_slug"),
+        ]
 
     def __str__(self):
-        label = "Free" if self.is_free else f"₹{self.price}/{self.get_billing_cycle_display()}"
+        if self.is_draft:
+            label = "Draft"
+        elif self.is_free:
+            label = "Free"
+        elif self.price is None:
+            label = "Price not set"
+        else:
+            cycle = self.get_billing_cycle_display() or "billing not set"
+            label = f"₹{self.price}/{cycle}"
         return f"{self.name} ({label})"
+
+    def save(self, *args, **kwargs):
+        if self.price is not None and Decimal(self.price) == Decimal("0"):
+            self.is_free = True
+        super().save(*args, **kwargs)
 
     @property
     def price_display(self) -> str:
-        return "Free" if self.is_free else f"₹{self.price:,.0f}"
+        if self.is_free:
+            return "Free"
+        return "Not set" if self.price is None else f"₹{self.price:,.0f}"
+
+    @property
+    def duration_label(self) -> str:
+        """Human-readable validity; free plans do not expire."""
+        if self.duration_days is None:
+            return "Not set"
+        if self.is_free or self.tier == self.TIER_FREE:
+            return "No expiry"
+        return f"{self.duration_days} days"
 
     @property
     def tier_rank(self) -> int:
@@ -144,16 +175,40 @@ class Plan(models.Model):
 
     def is_upgrade_from(self, other: "Plan") -> bool:
         """Return True if self is strictly higher tier than other."""
+        if not self.tier or not other.tier:
+            return True
         return self.tier_rank > other.tier_rank
 
     @property
     def feature_list(self) -> list[str]:
         """Convenience: returns human-readable feature strings for templates."""
+        if self.feature_catalog_managed:
+            enabled_entitlements = list(self.feature_entitlements.select_related("feature").filter(
+                is_enabled=True, feature__is_active=True
+            ).order_by("feature__group__sort_order", "feature__sort_order"))
+            labels = [
+                entitlement.feature.name
+                for entitlement in enabled_entitlements
+                if entitlement.feature.feature_type != Feature.TYPE_LIMIT
+            ]
+            common_labels = list(Feature.objects.filter(
+                is_active=True,
+                implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+                common_configuration__is_enabled=True,
+            ).exclude(feature_type=Feature.TYPE_LIMIT).values_list("name", flat=True))
+            labels = list(dict.fromkeys(labels + common_labels))
+            limits = [
+                f"Up to {entitlement.value.get('limit')} {entitlement.feature.name.removeprefix('Maximum ').lower()}"
+                if entitlement.value.get('limit') is not None
+                else f"Unlimited {entitlement.feature.name.removeprefix('Maximum ').lower()}"
+                for entitlement in enabled_entitlements
+                if entitlement.feature.feature_type == Feature.TYPE_LIMIT and isinstance(entitlement.value, dict)
+            ]
+            return limits + labels
         items = [
-            f"Up to {self.max_members} members",
-            f"Up to {self.max_books} book titles",
-            f"Up to {self.max_book_copies} physical copies",
-            f"Up to {self.max_staff} staff accounts",
+            f"Up to {self.max_members} members" if self.max_members is not None else "Unlimited members",
+            f"Up to {self.max_books} book titles" if self.max_books is not None else "Unlimited book titles",
+            f"Up to {self.max_book_copies} physical copies" if self.max_book_copies is not None else "Unlimited physical copies",
         ]
         toggles = {
             "Reports & Analytics":          self.allow_reports,
@@ -171,7 +226,12 @@ class Plan(models.Model):
         for label, enabled in toggles.items():
             if enabled:
                 items.append(label)
-        return items
+        common_labels = Feature.objects.filter(
+            is_active=True,
+            implementation_status__in=(Feature.STATUS_IMPLEMENTED, Feature.STATUS_PARTIAL),
+            common_configuration__is_enabled=True,
+        ).exclude(feature_type=Feature.TYPE_LIMIT).values_list("name", flat=True)
+        return list(dict.fromkeys(items + list(common_labels)))
     @property
     def active_subscription_count(self):
         try:
@@ -190,6 +250,112 @@ class Plan(models.Model):
         if self.billing_cycle == self.BILLING_YEARLY:
             return (self.price / 12) * count
         return self.price * count
+
+
+class FeatureGroup(models.Model):
+    key = models.SlugField(max_length=80, unique=True)
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Feature(models.Model):
+    TYPE_BOOLEAN = "boolean"
+    TYPE_LIMIT = "limit"
+    TYPE_CONFIGURABLE = "configurable"
+    TYPE_CHOICES = [(TYPE_BOOLEAN, "Boolean"), (TYPE_LIMIT, "Limit"), (TYPE_CONFIGURABLE, "Configurable")]
+
+    STATUS_IMPLEMENTED = "implemented"
+    STATUS_PARTIAL = "partial"
+    STATUS_PLANNED = "planned"
+    STATUS_UNIMPLEMENTED = "unimplemented"
+    STATUS_DEPRECATED = "deprecated"
+    STATUS_CHOICES = [
+        (STATUS_IMPLEMENTED, "Implemented"), (STATUS_PARTIAL, "Partially implemented"),
+        (STATUS_PLANNED, "Planned"), (STATUS_UNIMPLEMENTED, "Unimplemented"),
+        (STATUS_DEPRECATED, "Deprecated"),
+    ]
+
+    key = models.SlugField(max_length=100, unique=True)
+    name = models.CharField(max_length=140)
+    group = models.ForeignKey(FeatureGroup, on_delete=models.PROTECT, related_name="features")
+    description = models.TextField()
+    module = models.CharField(max_length=80)
+    applicable_roles = models.JSONField(default=list, blank=True)
+    feature_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default=TYPE_BOOLEAN)
+    implementation_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_IMPLEMENTED)
+    dependencies = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="required_by")
+    configuration_options = models.JSONField(default=dict, blank=True)
+    default_enabled = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    legacy_plan_field = models.CharField(max_length=80, blank=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["group__sort_order", "sort_order", "name"]
+
+    def __str__(self):
+        return f"{self.group.name}: {self.name}"
+
+
+class PlanEntitlement(models.Model):
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="feature_entitlements")
+    feature = models.ForeignKey(Feature, on_delete=models.PROTECT, related_name="plan_entitlements")
+    is_enabled = models.BooleanField(default=False)
+    value = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["feature__group__sort_order", "feature__sort_order"]
+        constraints = [models.UniqueConstraint(fields=["plan", "feature"], name="unique_plan_feature_entitlement")]
+
+    def __str__(self):
+        return f"{self.plan.name} — {self.feature.key}"
+
+
+class CommonFeature(models.Model):
+    feature = models.OneToOneField(Feature, on_delete=models.PROTECT, related_name="common_configuration")
+    is_enabled = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["feature__group__sort_order", "feature__sort_order"]
+
+    def __str__(self):
+        return f"Common to all plans: {self.feature.name}"
+
+
+class LibraryFeatureSetting(models.Model):
+    """A library's ON/OFF preference for a catalog feature.
+
+    Plan eligibility and lock state are snapshots for the settings UI. Runtime
+    authorization always recalculates plan eligibility so stale snapshots can
+    never grant access after a downgrade or expiry.
+    """
+
+    library = models.ForeignKey(Library, on_delete=models.CASCADE, related_name="feature_settings")
+    feature = models.ForeignKey(Feature, on_delete=models.CASCADE, related_name="library_settings")
+    is_enabled = models.BooleanField(default=True)
+    effective_enabled = models.BooleanField(default=False)
+    plan_eligible = models.BooleanField(default=False)
+    is_locked = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["feature__group__sort_order", "feature__sort_order", "feature__name"]
+        constraints = [models.UniqueConstraint(fields=["library", "feature"], name="unique_library_feature_setting")]
+
+    def __str__(self):
+        return f"{self.library} — {self.feature.key}: {'on' if self.is_enabled else 'off'}"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Subscription  (one per Library)
@@ -254,12 +420,20 @@ class Subscription(models.Model):
         return self.status == self.STATUS_TRIAL and self.expiry_date >= date.today()
 
     @property
-    def days_remaining(self) -> int:
+    def is_non_expiring(self) -> bool:
+        return bool(self.plan and (self.plan.is_free or self.plan.tier == Plan.TIER_FREE))
+
+    @property
+    def days_remaining(self) -> int | None:
+        if self.is_non_expiring:
+            return None
         return max(0, (self.expiry_date - date.today()).days)
 
     @property
     def is_expiring_soon(self) -> bool:
         """True if active/trial subscription expires within 7 days."""
+        if self.is_non_expiring:
+            return False
         return self.is_active and 0 < self.days_remaining <= 7
 
     # ── Lifecycle methods ─────────────────────────────────────────────────
@@ -270,7 +444,9 @@ class Subscription(models.Model):
             from accounts.models import Subscription as AccSub
             valid_plans = {c[0] for c in AccSub.PLAN_CHOICES}
             is_free_plan = bool(self.plan and (self.plan.is_free or self.plan.tier == Plan.TIER_FREE))
-            mapped_plan = self.plan.tier if self.plan and self.plan.tier in valid_plans else "basic"
+            mapped_plan = "free" if is_free_plan else (
+                self.plan.tier if self.plan and self.plan.tier in valid_plans else "basic"
+            )
             AccSub.objects.update_or_create(
                 library=self.library,
                 defaults={
@@ -289,6 +465,8 @@ class Subscription(models.Model):
         May only be called once per library (trial_used guards this).
         Caller must check trial_used before calling.
         """
+        if not plan.is_active or plan.is_draft:
+            raise ValueError("A draft or inactive plan cannot be assigned to a subscription.")
         self.plan          = plan
         self.status        = self.STATUS_TRIAL
         self.start_date    = date.today()
@@ -299,30 +477,10 @@ class Subscription(models.Model):
         self._sync_accounts_subscription()
 
     def expire_to_free(self) -> None:
-        """
-        Called automatically when a paid/trial subscription expires.
-        Falls back to the active Free plan (no payment, no trial).
-        Does NOT go through activate() so the downgrade guard is bypassed
-        intentionally — expiry-driven fallback is always allowed.
-        """
-        free_plan = (
-            Plan.objects.filter(tier=Plan.TIER_FREE, is_free=True, is_active=True).first()
-            or Plan.objects.filter(is_free=True, is_active=True).first()
-        )
-        if not free_plan:
-            # No free plan configured — just mark expired and leave it.
-            self.status = self.STATUS_EXPIRED
-            self.save(update_fields=["status", "updated_at"])
-            self._sync_accounts_subscription()
-            return
-        self.plan        = free_plan
-        self.status      = self.STATUS_ACTIVE
-        self.start_date  = date.today()
-        # Free plan has no expiry — set a far-future sentinel date.
-        self.expiry_date = date.today() + timedelta(days=36500)  # ~100 years
-        self.save(update_fields=["plan", "status", "start_date", "expiry_date", "updated_at"])
+        """Mark an expired subscription as expired without assigning a fallback plan."""
+        self.status = self.STATUS_EXPIRED
+        self.save(update_fields=["status", "updated_at"])
         self._sync_accounts_subscription()
-
     def activate(self, plan: Plan) -> None:
         """
         User-initiated plan switch: upgrade or same-tier renewal.
@@ -334,7 +492,11 @@ class Subscription(models.Model):
 
         Note: expiry-driven fallback to free uses expire_to_free(), not this method.
         """
-        if plan.tier_rank < self.plan.tier_rank:
+        if not plan.is_active or plan.is_draft:
+            raise ValueError("A draft or inactive plan cannot be assigned to a subscription.")
+        if plan.duration_days is None or plan.duration_days <= 0:
+            raise ValueError("A published plan must have a positive duration.")
+        if plan.tier and self.plan.tier and plan.tier_rank < self.plan.tier_rank:
             raise ValueError(
                 f"Downgrade not allowed: cannot move from "
                 f"'{self.plan.tier}' (rank {self.plan.tier_rank}) "
@@ -422,7 +584,7 @@ class Payment(models.Model):
         from django.db import transaction as db_txn
         with db_txn.atomic():
             locked = Payment.objects.select_for_update().get(pk=self.pk)
-            if locked.status == self.STATUS_SUCCESS:
+            if locked.status != self.STATUS_PENDING:
                 self.status = locked.status
                 self.paid_at = locked.paid_at
                 self.subscription = locked.subscription
@@ -469,7 +631,101 @@ class Payment(models.Model):
                 logging.getLogger(__name__).exception("BillingTransaction sync failed for payment %s", locked.pk)
 
     def mark_failed(self, notes: str = "") -> None:
-        self.status = self.STATUS_FAILED
-        if notes:
-            self.notes = notes
-        self.save(update_fields=["status", "notes", "updated_at"])
+        from django.db import transaction as db_txn
+        with db_txn.atomic():
+            locked = Payment.objects.select_for_update().get(pk=self.pk)
+            if locked.status == self.STATUS_PENDING:
+                locked.status = self.STATUS_FAILED
+                if notes:
+                    locked.notes = notes
+                locked.save(update_fields=["status", "notes", "updated_at"])
+            self.status = locked.status
+            self.notes = locked.notes
+
+
+
+def get_default_free_plan() -> Plan | None:
+    """Return the first published active zero-cost/free Plan, or None."""
+    from django.db.models import Q
+    return (
+        Plan.objects.filter(is_active=True, is_draft=False)
+        .filter(Q(is_free=True) | Q(price=Decimal("0")) | Q(tier=Plan.TIER_FREE))
+        .order_by("display_order", "id")
+        .first()
+    )
+
+
+def ensure_library_free_subscription(
+    library: Library | None,
+    free_plan: Plan | None = None,
+) -> Subscription | None:
+    """
+    Assign *library* to the published free/zero-cost plan if it does not
+    already have an active/trial paid subscription. Never assigns a paid plan.
+    """
+    if library is None:
+        return None
+    target_plan = free_plan or get_default_free_plan()
+    if target_plan is None or not target_plan.is_active or target_plan.is_draft:
+        return None
+    is_target_free = bool(
+        target_plan.is_free
+        or (target_plan.price is not None and target_plan.price == Decimal("0"))
+        or target_plan.tier == Plan.TIER_FREE
+    )
+    if not is_target_free:
+        return None
+
+    today = date.today()
+    far_expiry = today + timedelta(days=36500)
+    sub = Subscription.objects.select_related("plan").filter(library=library).first()
+    if sub is None:
+        sub, created = Subscription.objects.get_or_create(
+            library=library,
+            defaults={
+                "plan": target_plan,
+                "status": Subscription.STATUS_ACTIVE,
+                "start_date": today,
+                "expiry_date": far_expiry,
+            },
+        )
+        if created:
+            sub._sync_accounts_subscription()
+        return sub
+
+    has_live_published_plan = bool(
+        sub.is_active and sub.plan and sub.plan.is_active and not sub.plan.is_draft
+    )
+    if has_live_published_plan:
+        return sub
+
+    has_paid_history = bool(
+        sub.plan
+        and not sub.plan.is_free
+        and sub.plan.tier != Plan.TIER_FREE
+        and (sub.plan.price is None or sub.plan.price > Decimal("0"))
+        and sub.status == Subscription.STATUS_EXPIRED
+    )
+    if has_paid_history:
+        return sub
+
+    sub.plan = target_plan
+    sub.status = Subscription.STATUS_ACTIVE
+    sub.start_date = today
+    sub.expiry_date = far_expiry
+    sub.save()
+    sub._sync_accounts_subscription()
+    return sub
+
+
+def assign_free_plan_to_unsubscribed_libraries(free_plan: Plan | None = None) -> int:
+    """Auto-enroll all unsubscribed libraries into the newly published free plan."""
+    target_plan = free_plan or get_default_free_plan()
+    if target_plan is None or not target_plan.is_active or target_plan.is_draft:
+        return 0
+    assigned = 0
+    for lib in Library.objects.all().iterator():
+        sub = ensure_library_free_subscription(lib, free_plan=target_plan)
+        if sub is not None and sub.plan_id == target_plan.pk:
+            assigned += 1
+    return assigned

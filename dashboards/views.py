@@ -19,6 +19,7 @@ from django.utils.timesince import timesince
 from django.views.decorators.http import require_POST
 
 from core.security import is_safe_redirect_url
+from core.realtime import publish_live_update
 
 
 # ==========================================================
@@ -369,6 +370,8 @@ def notifications_page(request):
     )
     if active_filter == "unread":
         qs = qs.filter(is_read=False)
+    elif active_filter == "applications":
+        qs = qs.filter(notif_type=LibraryNotification.TYPE_APPLICATION)
     elif active_filter == "prebookings":
         qs = qs.filter(
             notif_type__in=(
@@ -382,6 +385,19 @@ def notifications_page(request):
 
     notifications = list(qs[:60])
     unread_count = LibraryNotification.objects.filter(library=library, is_read=False).count()
+
+    # Automatically mark viewed notifications as seen/read when the user opens Notifications
+    seen_unread_ids = [n.pk for n in notifications if not n.is_read]
+    if seen_unread_ids:
+        LibraryNotification.objects.filter(
+            library=library, pk__in=seen_unread_ids, is_read=False
+        ).update(is_read=True)
+        for notification in notifications:
+            if notification.pk in seen_unread_ids:
+                notification.is_read = True
+        publish_live_update(library.pk, "notifications", "status_changed")
+        unread_count = LibraryNotification.objects.filter(library=library, is_read=False).count()
+
     active_prebookings = list(
         BookPreBooking.objects.filter(
             library=library,
@@ -405,6 +421,67 @@ def notifications_page(request):
 
 
 @login_required
+def open_notification(request, pk):
+    """Mark a single notification as read and jump straight to its target page."""
+    from .models import LibraryNotification
+
+    library = _get_library_or_404(request)
+    notif = get_object_or_404(LibraryNotification, pk=pk, library=library)
+    if not notif.is_read:
+        notif.is_read = True
+        notif.save(update_fields=["is_read"])
+        publish_live_update(library.pk, "notifications", "status_changed")
+
+    fallback = reverse("dashboard:notifications")
+    target = (notif.link_url or "").strip() or fallback
+    next_url = target if is_safe_redirect_url(request, target) else fallback
+    return redirect(next_url)
+
+
+@login_required
+@require_POST
+def mark_notifications_seen(request):
+    """Mark visible dropdown or banner notification(s) as read without page reload."""
+    from django.http import JsonResponse
+    from .models import LibraryNotification
+
+    library = _get_library_or_404(request)
+    notif_id = request.POST.get("notification_id")
+    if not notif_id and request.content_type == "application/json":
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+            notif_id = payload.get("notification_id")
+        except Exception:
+            notif_id = None
+
+    if notif_id:
+        try:
+            nid = int(notif_id)
+            updated = LibraryNotification.objects.filter(
+                library=library, pk=nid, is_read=False
+            ).update(is_read=True)
+        except (TypeError, ValueError):
+            updated = 0
+    else:
+        recent_ids = list(
+            LibraryNotification.objects.filter(library=library, is_read=False)
+            .order_by("-created_at")
+            .values_list("pk", flat=True)[:20]
+        )
+        updated = (
+            LibraryNotification.objects.filter(library=library, pk__in=recent_ids).update(is_read=True)
+            if recent_ids
+            else 0
+        )
+
+    if updated:
+        publish_live_update(library.pk, "notifications", "status_changed")
+
+    remaining = LibraryNotification.objects.filter(library=library, is_read=False).count()
+    return JsonResponse({"ok": True, "marked": updated, "unread_count": remaining})
+
+
+@login_required
 @require_POST
 def mark_notification_read(request, pk):
     from .models import LibraryNotification
@@ -414,6 +491,7 @@ def mark_notification_read(request, pk):
     if not notif.is_read:
         notif.is_read = True
         notif.save(update_fields=["is_read"])
+        publish_live_update(library.pk, "notifications", "status_changed")
 
     fallback = reverse("dashboard:notifications")
     candidate = request.POST.get("next") or fallback
@@ -484,9 +562,41 @@ def update_prebooking_status(request, pk):
         pb.status = new_status
         pb.save(update_fields=["status", "updated_at"])
         label = "Fulfilled" if new_status == BookPreBooking.STATUS_FULFILLED else "Cancelled"
+
+        create_portal_notification(
+            library=library,
+            member=pb.member,
+            title=f"Pre-booking {label.lower()}: {pb.book.title}",
+            message=(
+                f'Your pre-booking for "{pb.book.title}" has been marked '
+                f'{label.lower()} by the library administrator.'
+            ),
+            notif_type=PortalNotification.TYPE_GENERAL,
+            related_book=pb.book,
+            link_url=(
+                reverse("portal:student_prebookings")
+                if pb.member.role == "student"
+                else reverse("portal:teacher_prebookings")
+                if pb.member.role == "teacher"
+                else reverse("portal:member_prebookings")
+            ),
+        )
+
         messages.info(request, f'Pre-booking for "{pb.book.title}" marked {label}.')
     else:
         messages.error(request, "Invalid pre-booking status update requested.")
+
+    if new_status in (
+        BookPreBooking.STATUS_READY,
+        BookPreBooking.STATUS_FULFILLED,
+        BookPreBooking.STATUS_CANCELLED,
+    ):
+        publish_live_update(
+            library.pk,
+            "prebookings",
+            "status_changed",
+            member_id=pb.member_id,
+        )
 
     fallback = reverse("dashboard:admin_dashboard")
     candidate = request.POST.get("next") or request.META.get("HTTP_REFERER") or fallback
@@ -515,3 +625,122 @@ def _first_of_month(ref_date, months_back=0):
 
 def _first_of_next_month(d):
     return date(d.year + 1, 1, 1) if d.month == 12 else date(d.year, d.month + 1, 1)
+
+# ==========================================================
+# LIVE ADMIN DASHBOARD FRAGMENTS
+# ==========================================================
+
+@login_required
+def prebookings_live_fragment(request):
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        return redirect(f"{reverse('dashboard:admin_dashboard')}#prebookings-section")
+
+    from portal.models import BookPreBooking
+
+    library = _get_library_or_404(request)
+
+    qs = BookPreBooking.objects.filter(
+        library=library,
+        status__in=(
+            BookPreBooking.STATUS_PENDING,
+            BookPreBooking.STATUS_READY,
+        ),
+    ).select_related(
+        "member", "book", "book_copy"
+    ).order_by("-created_at")
+
+    context = {
+        "active_prebookings": list(qs[:15]),
+        "active_prebookings_count": qs.count(),
+    }
+
+    return render(
+        request,
+        "dashboards/partials/admin_prebookings_panel.html",
+        context,
+    )
+
+
+@login_required
+def notification_badge_fragment(request):
+    from dashboards.models import LibraryNotification
+
+    library = _get_library_or_404(request)
+
+    unread_count = LibraryNotification.objects.filter(
+        library=library,
+        is_read=False,
+    ).count()
+
+    return render(
+        request,
+        "dashboards/partials/notification_badge.html",
+        {"unread_count": unread_count},
+    )
+
+
+@login_required
+def registrations_badge_fragment(request):
+    from members.models import MemberApplication, MemberRegistrationRequest
+
+    library = _get_library_or_404(request)
+    pending_apps = MemberApplication.objects.filter(
+        library=library,
+        status__in=(
+            MemberApplication.STATUS_SUBMITTED,
+            MemberApplication.STATUS_UNDER_REVIEW,
+            MemberApplication.STATUS_ID_VERIFICATION,
+            MemberApplication.STATUS_DOCUMENT_VERIFICATION,
+            MemberApplication.STATUS_INFORMATION_REQUIRED,
+        ),
+    ).count()
+    pending_regs = (
+        0
+        if library.is_academic_institution
+        else MemberRegistrationRequest.objects.filter(
+            library=library,
+            status=MemberRegistrationRequest.STATUS_PENDING_APPROVAL,
+        ).count()
+    )
+    return render(
+        request,
+        "dashboards/partials/registrations_badge.html",
+        {"pending_count": pending_apps + pending_regs},
+    )
+
+
+@login_required
+def site_notification_fragment(request):
+    from core.context_processors import library_notifications
+
+    ctx = library_notifications(request)
+    return render(
+        request,
+        "dashboards/partials/site_notification_bar.html",
+        {"site_notification": ctx.get("site_notification")},
+    )
+
+@login_required
+def topbar_notifications_fragment(request):
+    from dashboards.models import LibraryNotification
+
+    library = _get_library_or_404(request)
+
+    qs = LibraryNotification.objects.filter(
+        library=library
+    ).select_related(
+        "member", "book", "book_copy",
+        "prebooking", "prebooking__book_copy"
+    ).order_by("-created_at")
+
+    unread_count = qs.filter(is_read=False).count()
+
+    return render(
+        request,
+        "dashboards/partials/topbar_notifications.html",
+        {
+            "unread_count": unread_count,
+            "recent_notifications": list(qs[:8]),
+            "next_url": reverse("dashboard:admin_dashboard"),
+        },
+    )

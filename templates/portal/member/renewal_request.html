@@ -1,0 +1,86 @@
+{% extends "portal/member/base_member.html" %}
+
+{% block title %}Renew Membership — {{ library.library_name }}{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Renew Membership{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:760px;margin:0 auto;">
+  <h2 style="margin:0 0 8px;">Membership Renewal Request</h2>
+  <p style="color:#64748b;">
+    Member: <strong>{{ member.full_name }}</strong> ·
+    Member ID: <code>{{ member.member_id }}</code>
+  </p>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert" style="margin:12px 0;">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  {% if pending_renewal %}
+    <div class="alert alert-info">
+      You already have a request awaiting payment or approval.
+      <a href="{% url 'portal:member_renewal_status' pending_renewal.request_code %}">
+        View request {{ pending_renewal.request_code }}
+      </a>
+    </div>
+  {% else %}
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:18px 0;">
+      <div style="color:#64748b;font-size:13px;">Current monthly membership fee</div>
+      <div style="font-size:26px;font-weight:800;color:#0f172a;">
+        ₹{{ monthly_fee|floatformat:2 }} <span style="font-size:13px;font-weight:500;">/ month</span>
+      </div>
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+      <label for="billing_months" style="display:block;font-weight:700;margin-bottom:8px;">
+        Select Renewal Period
+      </label>
+      <select
+        id="billing_months"
+        name="billing_months"
+        required
+        style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;margin-bottom:16px;"
+      >
+        <option value="1" selected>1 Month</option>
+        <option value="2">2 Months</option>
+        <option value="3">3 Months</option>
+        <option value="6">6 Months</option>
+        <option value="12">12 Months</option>
+      </select>
+
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:16px;margin-bottom:18px;">
+        <div style="font-size:13px;color:#1e40af;">Total renewal fee</div>
+        <div id="renewalTotal" style="font-size:28px;font-weight:800;color:#1e3a8a;">
+          ₹{{ monthly_fee|floatformat:2 }}
+        </div>
+        <small style="color:#475569;">Monthly fee × selected months.</small>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
+        Submit Renewal Request
+      </button>
+    </form>
+  {% endif %}
+</div>
+
+{% if not pending_renewal %}
+<script>
+(() => {
+  const select = document.getElementById("billing_months");
+  const output = document.getElementById("renewalTotal");
+  const rate = Number("{{ monthly_fee|default:'0' }}");
+
+  function updateTotal() {
+    const months = Number(select.value || 1);
+    output.textContent = "₹" + (rate * months).toFixed(2);
+  }
+
+  select.addEventListener("change", updateTotal);
+  updateTotal();
+})();
+</script>
+{% endif %}
+{% endblock %}

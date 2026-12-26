@@ -1,0 +1,402 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}{{ member.full_name }} - Dooars Granthika{% endblock %}
+
+{% block nav_members %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/member_detail.css' %}" />
+<style>
+.role-badge{display:inline-block;padding:3px 12px;border-radius:12px;font-size:.8rem;font-weight:600;color:#fff}
+.role-badge.role-student{background:#3b82f6}
+.role-badge.role-teacher{background:#8b5cf6}
+.role-badge.role-general{background:#6b7280}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="member-detail-container">
+
+  <!-- Member Header Card -->
+  <div class="member-header-card">
+    <div class="member-header-content">
+      {% if member.photo %}
+      <img src="{% url 'members:member_photo' member.id %}" alt="{{ member.full_name }}" class="member-photo" />
+      {% else %}
+      <div class="member-photo-placeholder">
+        {{ member.full_name|slice:":1"|upper }}
+      </div>
+      {% endif %}
+
+      <div class="member-header-info">
+        <h1>{{ member.full_name }}</h1>
+        <div class="member-meta">
+          <div class="member-meta-item">
+            <i class="fas fa-user-tag"></i>
+            <span class="role-badge role-{{ member.role }}">{{ member.get_role_display }}</span>
+          </div>
+          <div class="member-meta-item">
+            <i class="fas fa-id-card"></i>
+            <span>{{ member.member_id }}</span>
+          </div>
+          <div class="member-meta-item">
+            <i class="fas fa-envelope"></i>
+            <span>{{ member.email }}</span>
+          </div>
+          <div class="member-meta-item">
+            <i class="fas fa-phone"></i>
+            <span>{{ member.phone }}</span>
+          </div>
+          <div class="member-meta-item">
+            <span class="status-badge {{ member.status }}" style="font-size: 0.875rem;">
+              <i class="fas fa-circle"></i>
+              {{ member.get_status_display }}
+            </span>
+          </div>
+        </div>
+
+        <div class="member-header-actions">
+          <a href="{% url 'members:member_edit' member.id %}" class="btn btn-outline-white">
+            <i class="fas fa-edit"></i> Edit Profile
+          </a>
+          <a href="{% url 'members:member_id_card' member.id %}" class="btn btn-outline-white">
+            <i class="fas fa-id-card"></i> ID Card PDF
+          </a>
+          <a href="{{ card_verify_url }}" target="_blank" class="btn btn-outline-white">
+            <i class="fas fa-qrcode"></i> Verify QR Card
+          </a>
+          {% if member.email %}
+          <form method="post" action="{% url 'members:member_email_id_card' member.id %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-white">
+              <i class="fas fa-paper-plane"></i> Email Digital Card
+            </button>
+          </form>
+          {% endif %}
+          {% if portal_eligible and member.status == 'active' %}
+          <form method="post" action="{% url 'members:member_send_portal_credentials' member.id %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-white">
+              <i class="fas fa-key"></i> {% if member.user %}Reset Portal Login{% else %}Send Portal Login{% endif %}
+            </button>
+          </form>
+          {% endif %}
+          <button class="btn btn-outline-white delete-member-btn"
+                  data-member-name="{{ member.full_name }}"
+                  data-member-role="{{ member.role }}"
+                  data-delete-url="{% url 'members:member_delete' member.id %}">
+            {% if member.role == 'general' %}
+              <i class="fas fa-door-closed"></i> Close Membership
+            {% else %}
+              <i class="fas fa-trash"></i> Delete Member
+            {% endif %}
+          </button>
+          <a href="{% url 'members:members_list' %}" class="btn btn-outline-white">
+            <i class="fas fa-arrow-left"></i> Back to List
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Member Details Grid -->
+  <div class="member-details-grid">
+
+    <!-- Personal Information -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon personal">
+          <i class="fas fa-user"></i>
+        </div>
+        <h3>Personal Information</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Full Name</span>
+        <span class="detail-value">{{ member.full_name }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Date of Birth</span>
+        <span class="detail-value">{{ member.date_of_birth|date:"F d, Y" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Gender</span>
+        <span class="detail-value">{{ member.get_gender_display }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Address</span>
+        <span class="detail-value">{{ member.address|default:"Not provided" }}</span>
+      </div>
+    </div>
+
+    <!-- Contact Information -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon contact">
+          <i class="fas fa-phone"></i>
+        </div>
+        <h3>Contact Information</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Email</span>
+        <span class="detail-value">{{ member.email }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Phone</span>
+        <span class="detail-value">{{ member.phone }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Alternate Phone</span>
+        <span class="detail-value">{{ member.alternate_phone|default:"Not provided" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Guardian Phone</span>
+        <span class="detail-value">{{ member.guardian_phone|default:"Not provided" }}</span>
+      </div>
+    </div>
+
+    <!-- Academic Information -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon academic">
+          <i class="fas fa-graduation-cap"></i>
+        </div>
+        <h3>Academic Information</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Department</span>
+        <span class="detail-value">{{ member.department.name|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Course</span>
+        <span class="detail-value">{{ member.course.name|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Year</span>
+        <span class="detail-value">{{ member.year.name|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Roll Number</span>
+        <span class="detail-value">{{ member.roll_number|default:"N/A" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Admission Year</span>
+        <span class="detail-value">{{ member.admission_year|default:"N/A" }}</span>
+      </div>
+    </div>
+
+    <!-- Library Information -->
+    <div class="detail-card">
+      <div class="detail-card-header">
+        <div class="detail-card-icon library">
+          <i class="fas fa-book"></i>
+        </div>
+        <h3>Library Information</h3>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Member ID</span>
+        <span class="detail-value"><strong>{{ member.member_id }}</strong></span>
+      </div>
+      {% if member.user %}
+      <div class="detail-row">
+        <span class="detail-label">Portal Login ID</span>
+        <span class="detail-value">
+          <code>{{ member.user.username }}</code>
+          {% if member.user.username == member.member_id %}
+            <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#ede9fe;color:#6d28d9;">Same as {{ member.get_role_display }} ID</span>
+          {% endif %}
+        </span>
+      </div>
+      {% endif %}
+      <div class="detail-row">
+        <span class="detail-label">Role</span>
+        <span class="detail-value">
+          <span class="role-badge role-{{ member.role }}">{{ member.get_role_display }}</span>
+        </span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Join Date</span>
+        <span class="detail-value">{{ member.date_joined|date:"F d, Y" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Status</span>
+        <span class="detail-value">
+          <span class="status-badge {{ member.status }}">
+            <i class="fas fa-circle"></i>
+            {{ member.get_status_display }}
+          </span>
+        </span>
+      </div>
+      {% if member.role == 'teacher' and member.status == 'inactive' %}
+      <div class="detail-row">
+        <span class="detail-label">Inactive Reason</span>
+        <span class="detail-value">
+          <span class="status-badge {{ member.inactive_reason_type|default:'inactive' }}">
+            {{ member.teacher_reason_display }}
+          </span>
+        </span>
+      </div>
+      {% if member.inactive_reason_type == 'on_leave' %}
+      <div class="detail-row">
+        <span class="detail-label">Leave Duration</span>
+        <span class="detail-value">
+          <strong>{{ member.leave_days|default:0 }} day{{ member.leave_days|pluralize }}</strong>
+          {% if member.leave_start_date and member.leave_end_date %}
+            ({{ member.leave_start_date|date:"d M Y" }} – {{ member.leave_end_date|date:"d M Y" }})
+          {% endif %}
+          <form method="post" action="{% url 'members:teacher_add_leave' member.pk %}" style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+            <input type="number" name="additional_days" min="1" required placeholder="+ days" style="width:82px;padding:3px 7px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+            <button type="submit" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:12px;">
+              <i class="fas fa-plus"></i> Add Leave
+            </button>
+          </form>
+        </span>
+      </div>
+      {% endif %}
+      {% endif %}
+      {% if member.role == 'teacher' and member.status == 'retired' and member.retired_at %}
+      <div class="detail-row">
+        <span class="detail-label">Retired On</span>
+        <span class="detail-value">{{ member.retired_at|date:"F d, Y" }}</span>
+      </div>
+      {% endif %}
+      <div class="detail-row">
+        <span class="detail-label">Clearance Status</span>
+        <span class="detail-value">
+          <span class="status-badge {{ member.clearance_status }}">
+            <i class="fas {% if member.clearance_status == 'cleared' %}fa-check-circle{% else %}fa-clock{% endif %}"></i>
+            {{ member.get_clearance_status_display }}
+          </span>
+          <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" style="margin-left:8px;font-size:12.5px;color:#2563eb;text-decoration:none;font-weight:600;">
+            Clearance Check →
+          </a>
+          {% if member.clearance_status == 'cleared' %}
+          <a href="{% url 'members:clearance_certificate' member.pk %}" style="margin-left:10px;font-size:12.5px;color:#059669;text-decoration:none;font-weight:600;">
+            <i class="fas fa-download"></i> Download Certificate
+          </a>
+          {% endif %}
+        </span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Books Issued</span>
+        <span class="detail-value">{{ member.books_issued_count|default:"0" }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">Total Transactions</span>
+        <span class="detail-value">{{ member.total_transactions|default:"0" }}</span>
+      </div>
+      {% if member.membership_valid_from or member.membership_expires_at or library and not library.is_academic_institution %}
+      <div class="detail-row">
+        <span class="detail-label">Membership Validity</span>
+        <span class="detail-value">
+          {% if member.membership_expires_at %}
+            {% if member.membership_valid_from %}{{ member.membership_valid_from|date:"d M Y" }} → {% endif %}
+            <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>
+            {% if member.is_membership_expired %}
+              <span class="status-badge inactive" style="margin-left:6px;">Expired</span>
+            {% else %}
+              <span class="status-badge active" style="margin-left:6px;">{{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left</span>
+            {% endif %}
+          {% else %}
+            <span>Permanent (No expiry set)</span>
+          {% endif %}
+          {% if library and not library.is_academic_institution %}
+          <form method="post" action="{% url 'members:member_renew_validity' member.pk %}" style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:12px;">
+              <i class="fas fa-sync-alt"></i> Renew Validity
+            </button>
+          </form>
+          {% endif %}
+        </span>
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <!-- Transaction History -->
+  <div class="members-table-container" style="margin-top: 2rem;">
+    <div class="table-header">
+      <h2>
+        <i class="fas fa-history"></i> Recent Transactions
+      </h2>
+      <a href="{% url 'transactions:transaction_list' %}?q={{ member.member_id|urlencode }}" class="btn btn-secondary">
+        View All <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    {% if transactions %}
+    <div class="members-table-wrapper">
+    <table class="members-table">
+      <thead>
+        <tr>
+          <th>Book Title</th>
+          <th>Issue Date</th>
+          <th>Due Date</th>
+          <th>Return Date</th>
+          <th>Status</th>
+          <th>Fine</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for transaction in transactions %}
+        <tr>
+          <td>
+            {% if transaction.book %}
+              <strong>{{ transaction.book.title|default:"—" }}</strong>
+              <br>
+              <small style="color: #9ca3af;">{{ transaction.book.author|default:"" }}</small>
+            {% else %}
+              <strong>{{ transaction.book_title|default:"—" }}</strong>
+              <br>
+              <small style="color: #9ca3af;">{{ transaction.book_author|default:"" }}</small>
+            {% endif %}
+          </td>
+          <td>{{ transaction.issue_date|date:"M d, Y" }}</td>
+          <td>{{ transaction.due_date|date:"M d, Y" }}</td>
+          <td>
+            {% if transaction.return_date %}
+              {{ transaction.return_date|date:"M d, Y" }}
+            {% else %}
+              <span class="not-returned">Not returned</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="status-badge {% if transaction.status == 'returned' %}returned{% else %}issued{% endif %}">
+              <i class="fas fa-circle"></i>
+              {{ transaction.get_status_display }}
+            </span>
+          </td>
+          <td>
+            {% if transaction.fine_amount %}
+              <span class="fine-pending">₹{{ transaction.fine_amount }}</span>
+            {% else %}
+              <span class="fine-paid">₹0</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div><!-- /.members-table-wrapper -->
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-state-icon">
+        <i class="fas fa-book-open"></i>
+      </div>
+      <h3>No Transactions Yet</h3>
+      <p>This member hasn't borrowed any books yet.</p>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/members/members.js' %}"></script>
+<script src="{% static 'js/members/member_detail.js' %}"></script>
+{% endblock %}

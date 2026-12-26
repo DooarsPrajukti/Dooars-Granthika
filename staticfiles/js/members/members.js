@@ -196,15 +196,34 @@ window.applyStatusBadgeColors = applyStatusBadgeColors;
  * Searches across all <td> text content (case-insensitive).
  */
 function initSearch() {
+  const perTableInputs = document.querySelectorAll('[data-table-search]');
+  if (perTableInputs.length) {
+    perTableInputs.forEach((input) => {
+      const targetId = input.getAttribute('data-table-search');
+      const table = targetId ? document.getElementById(targetId) : null;
+      if (!table) return;
+      input.addEventListener('input', () => {
+        const q = input.value.trim().toLowerCase();
+        table.querySelectorAll('tbody tr').forEach((row) => {
+          const text = row.textContent.toLowerCase();
+          row.style.display = (!q || text.includes(q)) ? '' : 'none';
+        });
+      });
+    });
+    return;
+  }
+
   const input = document.getElementById('memberSearch');
-  const table = document.getElementById('membersTable');
-  if (!input || !table) return;
+  const tables = document.querySelectorAll('table.members-table');
+  if (!input || !tables.length) return;
 
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
-    table.querySelectorAll('tbody tr').forEach((row) => {
-      const text = row.textContent.toLowerCase();
-      row.style.display = (!q || text.includes(q)) ? '' : 'none';
+    tables.forEach((table) => {
+      table.querySelectorAll('tbody tr').forEach((row) => {
+        const text = row.textContent.toLowerCase();
+        row.style.display = (!q || text.includes(q)) ? '' : 'none';
+      });
     });
   });
 }
@@ -213,44 +232,44 @@ function initSearch() {
 // ── Column sort ───────────────────────────────────────────────────────────────
 
 /**
- * Add click-to-sort behaviour to all <th data-sortable> elements in #membersTable.
+ * Add click-to-sort behaviour to all <th data-sortable> elements in .members-table tables.
  * Sorts alphabetically; clicking the same column toggles asc / desc.
  */
 function initSort() {
-  const table = document.getElementById('membersTable');
-  if (!table) return;
+  document.querySelectorAll('table.members-table').forEach((table) => {
+    let lastTh = null;
+    let ascending = true;
 
-  let lastTh   = null;
-  let ascending = true;
+    table.querySelectorAll('thead th[data-sortable]').forEach((th) => {
+      th.style.cursor = 'pointer';
+      th.title        = 'Click to sort';
 
-  table.querySelectorAll('thead th[data-sortable]').forEach((th) => {
-    th.style.cursor = 'pointer';
-    th.title        = 'Click to sort';
+      th.addEventListener('click', () => {
+        const colIdx = Array.from(th.parentElement.children).indexOf(th);
 
-    th.addEventListener('click', () => {
-      const colIdx = Array.from(th.parentElement.children).indexOf(th);
+        if (lastTh === th) {
+          ascending = !ascending;
+        } else {
+          ascending = true;
+          if (lastTh) lastTh.dataset.sortDir = '';
+        }
+        th.dataset.sortDir = ascending ? 'asc' : 'desc';
+        lastTh = th;
 
-      if (lastTh === th) {
-        ascending = !ascending;
-      } else {
-        ascending = true;
-        if (lastTh) lastTh.dataset.sortDir = '';
-      }
-      th.dataset.sortDir = ascending ? 'asc' : 'desc';
-      lastTh = th;
+        const tbody = table.querySelector('tbody');
+        if (!tbody) return;
+        const rows  = Array.from(tbody.querySelectorAll('tr'));
 
-      const tbody = table.querySelector('tbody');
-      const rows  = Array.from(tbody.querySelectorAll('tr'));
+        rows.sort((a, b) => {
+          const aText = (a.cells[colIdx]?.textContent || '').trim().toLowerCase();
+          const bText = (b.cells[colIdx]?.textContent || '').trim().toLowerCase();
+          return ascending
+            ? aText.localeCompare(bText)
+            : bText.localeCompare(aText);
+        });
 
-      rows.sort((a, b) => {
-        const aText = (a.cells[colIdx]?.textContent || '').trim().toLowerCase();
-        const bText = (b.cells[colIdx]?.textContent || '').trim().toLowerCase();
-        return ascending
-          ? aText.localeCompare(bText)
-          : bText.localeCompare(aText);
+        rows.forEach((r) => tbody.appendChild(r));
       });
-
-      rows.forEach((r) => tbody.appendChild(r));
     });
   });
 }
@@ -283,10 +302,7 @@ function initFilterReset() {
  * to the member detail URL.
  */
 function initRowClick() {
-  const table = document.getElementById('membersTable');
-  if (!table) return;
-
-  table.querySelectorAll('tbody tr').forEach((row) => {
+  document.querySelectorAll('table.members-table tbody tr').forEach((row) => {
     const viewLink = row.querySelector('a.action-icon.view');
     if (!viewLink) return;
 
@@ -330,7 +346,12 @@ function initDeleteButtons() {
       const deleteUrl = this.dataset.deleteUrl;
       if (!deleteUrl) return;
 
-      if (!confirm(`Are you sure you want to delete ${name}?\nThis action cannot be undone.`)) return;
+      const isGeneralMember = this.dataset.memberRole === 'general';
+      const confirmMessage = isGeneralMember
+        ? `Close the membership of ${name}?\n\nThe Member ID, transaction history and portal login will be retained. The member will lose library access until renewal is approved.`
+        : `Are you sure you want to delete ${name}?\nThis action cannot be undone.`;
+
+      if (!confirm(confirmMessage)) return;
 
       this.disabled  = true;
       const origHtml = this.innerHTML;
@@ -346,7 +367,10 @@ function initDeleteButtons() {
         .then((resp) => resp.json().then((data) => ({ ok: resp.ok, data })))
         .then(({ ok, data }) => {
           if (ok && data.success) {
-            showToast(data.message || 'Member deleted.', 'success');
+            showToast(
+              data.message || (isGeneralMember ? 'Membership closed.' : 'Member deleted.'),
+              'success'
+            );
             setTimeout(() => {
               window.location.href = data.redirect_url || '/members/';
             }, 800);

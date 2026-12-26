@@ -22,19 +22,19 @@
     </div>
   </div>
 
-  <!-- Stats Banner -->
-  <div style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px; padding: 2rem; margin-bottom: 2rem; color: white;">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2rem;">
+  <!-- Stats Summary Card -->
+  <div style="background: #FFFFFF; border: 1px solid #E5E9EF; border-left: 4px solid #16A34A; border-radius: 14px; padding: 20px 24px; margin-bottom: 20px; color: #263445; box-shadow: 0 1px 3px rgba(15,23,42,.05);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
       <div>
         {# Use total_count (int from view) not members.count (Page object method) #}
-        <h2 style="margin: 0; font-size: 2.5rem;">{{ total_count }}</h2>
-        <p style="margin: 0.5rem 0 0; font-size: 1.125rem; opacity: 0.9;">Total Cleared Members</p>
+        <p style="margin: 0 0 4px; font-size: 0.875rem; font-weight: 600; color: #64748B;">Total Cleared Members</p>
+        <h2 style="margin: 0; font-size: 2rem; font-weight: 800; color: #263445;">{{ total_count }}</h2>
       </div>
-      <div style="display: flex; gap: 1rem;">
-        <a href="{% url 'members:pending_clearance' %}" class="btn" style="background: white; color: #10b981;">
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="{% url 'members:pending_clearance' %}" class="btn btn-primary">
           <i class="fas fa-clock"></i> Pending Clearance
         </a>
-        <a href="{% url 'members:clearance_check' %}" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 2px solid white;">
+        <a href="{% url 'members:clearance_check' %}" class="btn btn-secondary">
           <i class="fas fa-search"></i> Check Clearance
         </a>
       </div>
@@ -76,6 +76,7 @@
             <option value="retired"  {% if request.GET.member_type == 'retired'  %}selected{% endif %}>Retired</option>
             <option value="inactive" {% if request.GET.member_type == 'inactive' %}selected{% endif %}>Inactive</option>
             <option value="active"   {% if request.GET.member_type == 'active'   %}selected{% endif %}>Active</option>
+            <option value="membership_closed" {% if request.GET.member_type == 'membership_closed' %}selected{% endif %}>Membership Closed</option>
           </select>
         </div>
 
@@ -159,7 +160,7 @@
               <a href="{% url 'members:member_detail' member.pk %}" class="action-icon view" title="View Details">
                 <i class="fas fa-eye"></i>
               </a>
-              <button class="action-icon certificate"
+              <button type="button" class="action-icon certificate"
                       onclick="downloadClearanceCertificate({{ member.pk }})"
                       title="Download Certificate">
                 <i class="fas fa-download"></i>

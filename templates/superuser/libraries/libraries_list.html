@@ -10,7 +10,7 @@
     <p class="page-subtitle">All registered library accounts on the platform.</p>
   </div>
   <div class="page-actions">
-    <button class="btn btn-secondary" onclick="exportTable('libraries-table','libraries.csv')">
+    <button type="button" class="btn btn-secondary" onclick="exportTable('libraries-table','libraries.csv')">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       Export
     </button>
@@ -44,6 +44,7 @@
           <th data-sort>Library Name</th>
           <th data-sort>Institute</th>
           <th data-sort>Email</th>
+          <th data-sort>Members</th>
           <th data-sort>Plan</th>
           <th data-sort>Subscription</th>
           <th data-sort>Joined</th>
@@ -57,6 +58,7 @@
           <td class="td-name">{{ library.library_name }}</td>
           <td>{{ library.institute_name }}</td>
           <td class="td-mono" style="font-size:12px;">{{ library.institute_email }}</td>
+          <td class="td-mono">{{ library.member_count }}</td>
           <td>
             {% if library.subscription %}
               {{ library.subscription.plan|capfirst }}
@@ -94,7 +96,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8">
+        <tr><td colspan="9">
           <div class="empty-state">
             <div class="empty-icon">🏛</div>
             <div class="empty-title">No Libraries Found</div>
@@ -112,13 +114,13 @@
         Showing {{ libraries.start_index }}–{{ libraries.end_index }} of {{ libraries.paginator.count }}
       </span>
       <div class="pagination" style="padding:0;">
-        {% if libraries.has_previous %}<a href="?page={{ libraries.previous_page_number }}" class="page-btn">‹</a>{% else %}<button class="page-btn" disabled>‹</button>{% endif %}
+        {% if libraries.has_previous %}<a href="?page={{ libraries.previous_page_number }}" class="page-btn">‹</a>{% else %}<button type="button" class="page-btn" disabled>‹</button>{% endif %}
         {% for i in libraries.paginator.page_range %}
-          {% if libraries.number == i %}<button class="page-btn active">{{ i }}</button>
+          {% if libraries.number == i %}<button type="button" class="page-btn active">{{ i }}</button>
           {% elif i <= 3 or i >= libraries.paginator.num_pages|add:"-2" %}<a href="?page={{ i }}" class="page-btn">{{ i }}</a>
           {% endif %}
         {% endfor %}
-        {% if libraries.has_next %}<a href="?page={{ libraries.next_page_number }}" class="page-btn">›</a>{% else %}<button class="page-btn" disabled>›</button>{% endif %}
+        {% if libraries.has_next %}<a href="?page={{ libraries.next_page_number }}" class="page-btn">›</a>{% else %}<button type="button" class="page-btn" disabled>›</button>{% endif %}
       </div>
     </div>
   </div>

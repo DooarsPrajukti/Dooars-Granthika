@@ -117,26 +117,27 @@
   }
 
   .mini-table-wrap { overflow-x: auto; }
-  .mini-table { width: 100%; border-collapse: collapse; font-size: .7rem; }
+  .mini-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .74rem; }
   .mini-table thead th {
-    background: #0a1628; color: #fff;
-    padding: 7px 10px; text-align: left;
+    background: #F1F5F9; color: #1E293B;
+    padding: 8px 10px; text-align: left;
     white-space: nowrap; font-weight: 700;
-    font-size: .66rem; letter-spacing: .04em;
+    font-size: .68rem; letter-spacing: .04em;
+    border-bottom: 2px solid #CBD5E1;
   }
   .mini-table tbody td {
-    padding: 6px 10px; border-bottom: 1px solid #eef2f7;
-    white-space: nowrap; color: #334155;
+    padding: 7px 10px; border-bottom: 1px solid #E2E8F0;
+    white-space: nowrap; color: #1E293B;
   }
-  .mini-table tbody tr:nth-child(even) td { background: #f8fafc; }
+  .mini-table tbody tr:nth-child(even) td { background: #F8FAFC; }
   .mini-badge {
-    display: inline-block; padding: 1px 7px; border-radius: 99px;
-    font-size: .63rem; font-weight: 700;
+    display: inline-block; padding: 2px 8px; border-radius: 99px;
+    font-size: .65rem; font-weight: 700;
   }
   .mini-badge--green  { background: #dcfce7; color: #166534; }
   .mini-badge--orange { background: #fff7ed; color: #9a3412; }
   .mini-badge--red    { background: #fee2e2; color: #991b1b; }
-  .mini-totals td { background: #0a1628 !important; color: #fff !important; font-weight: 700; }
+  .mini-totals td { background: #EFF6FF !important; color: #1E3A8A !important; font-weight: 700; border-top: 2px solid #93C5FD; }
 </style>
 {% endblock %}
 

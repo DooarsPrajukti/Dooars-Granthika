@@ -1,0 +1,91 @@
+  <div id="prebookings-section" class="prebookings-panel">
+    <div class="prebookings-panel__header">
+      <h2 class="prebookings-panel__title">
+        <i class="fas fa-bookmark"></i>
+        Book Pre-Bookings Queue
+        <span class="pb-pill {% if active_prebookings_count %}pb-pill--pending{% else %}pb-pill--neutral{% endif %}">
+          {{ active_prebookings_count|default:"0" }} Active
+        </span>
+      </h2>
+      <a href="{% url 'dashboard:notifications' %}?filter=prebookings" class="pb-btn">
+        <i class="fas fa-bell"></i> View Notification History
+      </a>
+    </div>
+
+    {% if active_prebookings %}
+    <div class="overdue-table-wrapper">
+      <table class="overdue-table">
+        <thead>
+          <tr>
+            <th>Requested By</th>
+            <th>Book</th>
+            <th>Status</th>
+            <th>Requested</th>
+            <th data-no-sort>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pb in active_prebookings %}
+          <tr>
+            <td>
+              <div class="member-info">
+                <span class="member-name">{{ pb.member.full_name }}</span>
+                <span class="pb-member-meta">
+                  <span class="pb-pill pb-pill--{{ pb.member.role|default:'general' }}">{{ pb.member.get_role_display }}</span>
+                  <span>ID: {{ pb.member.member_id }}</span>
+                </span>
+              </div>
+            </td>
+            <td>
+              <div class="book-info">
+                <span class="book-title">{{ pb.book.title }}</span>
+                <span class="book-author">{{ pb.book.author }} · {{ pb.book.available_copy_count }} copy/copies in stock</span>
+                {% if pb.book_copy %}
+                  <span class="pb-member-meta" style="margin-top:4px;">
+                    <span class="pb-pill pb-pill--neutral">Book ID: {{ pb.book_copy.copy_id }}</span>
+                    {% if pb.book_copy.copy_number %}<span class="pb-pill pb-pill--neutral">Copy No. {{ pb.book_copy.copy_number|stringformat:"03d" }}</span>{% endif %}
+                  </span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              {% if pb.status == 'ready' %}
+                <span class="pb-pill pb-pill--ready">Ready for Pickup</span>
+                {% if pb.expires_at %}
+                  <div style="font-size:11px; color:#64748b; margin-top:4px;">Hold until {{ pb.expires_at|date:"d M Y" }}</div>
+                {% endif %}
+              {% else %}
+                <span class="pb-pill pb-pill--pending">Waiting in Queue</span>
+              {% endif %}
+            </td>
+            <td>{{ pb.created_at|date:"d M Y, h:i A" }}</td>
+            <td>
+              <div class="pb-actions">
+                {% if pb.status == 'pending' and pb.book.available_copy_count > 0 %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="ready" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--success">Mark Ready</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'dashboard:update_prebooking_status' pb.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="status" value="cancelled" />
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+                  <button type="submit" class="pb-btn pb-btn--danger">Cancel</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="notif-empty-state">
+      <i class="fas fa-bookmark"></i>
+      <p>No active pre-bookings from students, teachers, or members right now.</p>
+    </div>
+    {% endif %}
+  </div>

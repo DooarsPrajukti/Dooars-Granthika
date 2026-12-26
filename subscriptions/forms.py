@@ -5,12 +5,25 @@ from .models import Plan
 
 
 class PlanForm(forms.ModelForm):
+    max_members = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={"placeholder": "Leave blank for unlimited"}))
+    max_books = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={"placeholder": "Leave blank for unlimited"}))
+    max_book_copies = forms.IntegerField(required=False, min_value=0, widget=forms.NumberInput(attrs={"placeholder": "Leave blank for unlimited"}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and (
+            self.instance.is_free or self.instance.tier == Plan.TIER_FREE
+        ):
+            # Free plans never expire; keep the ignored form value readable
+            # instead of exposing the legacy 100-year sentinel as plan length.
+            self.initial["duration_days"] = 365
+
     class Meta:
         model  = Plan
         fields = [
             "name", "slug", "tier", "tagline", "description",
             "price", "billing_cycle", "duration_days", "is_free",
-            "max_members", "max_books", "max_book_copies", "max_staff",
+            "max_members", "max_books", "max_book_copies",
             "allow_reports", "allow_export", "allow_sms",
             "allow_email_reminders", "allow_api_access",
             "allow_custom_branding", "allow_advance_booking",

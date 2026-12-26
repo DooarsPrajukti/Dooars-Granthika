@@ -22,6 +22,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 
 from accounts.models import Library, LibraryRuleSettings
 from books.models import Book, BookCopy, Category, StockAudit, StockAuditItem
@@ -41,13 +43,14 @@ from core.otp_service import (
     verify_otp,
 )
 from core.security import get_client_ip
+from core.realtime import publish_live_update
 from dashboards.models import LibraryNotification
 from finance.models import BookPurchase, Expense, Fine, Payment, Vendor, generate_receipt_number
 from members.clearance_certificate import build_clearance_pdf, compute_clearance_signature
 from members.id_card import build_member_id_card_pdf, build_member_card_verify_url
 from members.models import AcademicYear, Course, Department, Member, Semester
 from members.views import _build_blocking_reasons, _resolve_clearance_requests
-from portal.models import BookAcquisitionRequest, ClearanceRequest
+from portal.models import BookAcquisitionRequest, ClearanceRequest, PortalNotification
 from portal.services import create_portal_notification, fulfill_prebooking_on_issue, notify_next_prebooking_for_book, sync_member_portal_status
 from subscriptions.features import check_library_quota, get_active_plan, portal_capabilities_for_library
 from subscriptions.models import Plan, Subscription
@@ -91,6 +94,7 @@ class OTPRequestAPIView(APIView):
     """POST { identifier } -> issues Email OTP for Library Admin or Portal Member login."""
     permission_classes = [permissions.AllowAny]
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         identifier = (request.data.get("identifier") or "").strip()
         if not identifier:
@@ -138,6 +142,7 @@ class OTPVerifyAPIView(APIView):
     """POST { identifier, otp_code } -> verifies Email OTP and returns JWT access + refresh tokens."""
     permission_classes = [permissions.AllowAny]
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         identifier = (request.data.get("identifier") or "").strip()
         otp_code = (request.data.get("otp_code") or "").strip()
@@ -193,6 +198,7 @@ class MeAPIView(APIView):
             caps["plan"] = PlanSerializer(caps["plan"]).data
         return caps
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         user = request.user
         data = {
@@ -485,13 +491,54 @@ class MemberViewSet(viewsets.ModelViewSet):
             return Response({"detail": err_m}, status=status.HTTP_403_FORBIDDEN)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        member = serializer.save(owner=request.user)
+
+        req_role = serializer.validated_data.get("role")
+        if req_role not in lib.allowed_role_codes:
+            from rest_framework.exceptions import ValidationError
+            allowed_disp = ", ".join(label for _, label in lib.allowed_member_roles)
+            raise ValidationError({"role": f"Allowed role(s) for this library type: {allowed_disp}."})
+
+        if (
+            req_role == "general"
+            and serializer.validated_data.get("status", "active") != "active"
+        ):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError("New General Members must start with Active status.")
+
+        try:
+            from subscriptions.features import member_capacity_lock
+            with member_capacity_lock(lib, 1):
+                member = serializer.save(owner=request.user)
+        except ValueError as exc:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": str(exc)}) from exc
+        if member.status == "active":
+            from members.onboarding_service import deliver_member_onboarding_email
+            deliver_member_onboarding_email(
+                member,
+                library=lib,
+                request=request,
+                synchronous=True,
+            )
         return Response(self.get_serializer(member).data, status=status.HTTP_201_CREATED)
 
     def perform_update(self, serializer):
         instance = serializer.instance
+        lib = getattr(self.request.user, "library", None)
+        new_role = serializer.validated_data.get("role", instance.role)
+        if lib is not None and new_role not in lib.allowed_role_codes:
+            from rest_framework.exceptions import ValidationError
+            allowed_disp = ", ".join(label for _, label in lib.allowed_member_roles)
+            raise ValidationError({"role": f"Allowed role(s) for this library type: {allowed_disp}."})
         new_status = serializer.validated_data.get("status", instance.status)
         new_reason = serializer.validated_data.get("inactive_reason_type", instance.inactive_reason_type)
+
+        if instance.role == "general" and new_status != instance.status:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError(
+                "General Member status is managed through clearance and membership renewal."
+            )
+
         if instance.role == "teacher" and (
             (new_status == "retired" and instance.status != "retired")
             or (new_status == "inactive" and new_reason == Member.INACTIVE_REASON_TRANSFERRED)
@@ -500,7 +547,16 @@ class MemberViewSet(viewsets.ModelViewSet):
             if blocking["has_blocking"] or instance.clearance_status != "cleared":
                 from rest_framework.exceptions import ValidationError
                 raise ValidationError("Library clearance certificate is required before retiring or transferring a teacher.")
-        member = serializer.save()
+        try:
+            if instance.status != "active" and new_status == "active":
+                from subscriptions.features import member_capacity_lock
+                with member_capacity_lock(getattr(self.request.user, "library", None), 1):
+                    member = serializer.save()
+            else:
+                member = serializer.save()
+        except ValueError as exc:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": str(exc)}) from exc
         sync_member_portal_status(member)
 
     @action(detail=True, methods=["get"], url_path="clearance-status")
@@ -532,8 +588,11 @@ class MemberViewSet(viewsets.ModelViewSet):
                 member.status = "inactive"
                 member.inactive_reason_type = Member.INACTIVE_REASON_TRANSFERRED
                 member.inactive_reason = "Transferred"
-        elif target_status == "passout":
+        elif member.role == "student" and target_status == "passout":
             member.status = "passout"
+        elif member.role == "general":
+            member.status = "membership_closed"
+
         member.save()
         _resolve_clearance_requests(member, request.user)
         sync_member_portal_status(member)
@@ -637,6 +696,33 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
             )
             locked.borrow()
         fulfill_prebooking_on_issue(lib, locked.book, member, book_copy=locked)
+
+        publish_live_update(
+            lib.pk,
+            "transactions",
+            "created",
+            member_id=member.pk,
+        )
+
+        create_portal_notification(
+            library=lib,
+            member=member,
+            title=f"Book issued: {locked.book.title}",
+            message=(
+                f'"{locked.book.title}" has been issued to you. '
+                f"Please return it by {due_date.strftime('%d %b %Y')}."
+            ),
+            notif_type=PortalNotification.TYPE_GENERAL,
+            related_book=locked.book,
+            link_url=(
+                reverse("portal:student_loans")
+                if member.role == "student"
+                else reverse("portal:teacher_loans")
+                if member.role == "teacher"
+                else reverse("portal:member_loans")
+            ),
+        )
+
         return Response(TransactionSerializer(txn).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="return-book")
@@ -685,8 +771,39 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
                     defaults={"amount": damage_charge, "status": Fine.STATUS_UNPAID},
                 )
 
+        publish_live_update(
+            lib.pk,
+            "transactions",
+            "updated",
+            member_id=txn.member_id,
+        )
+
+        create_portal_notification(
+            library=lib,
+            member=txn.member,
+            title=f"Book returned: {txn.book.title}",
+            message=(
+                f'Your book "{txn.book.title}" has been recorded as returned'
+                + (
+                    " in damaged condition."
+                    if condition == Transaction.CONDITION_DAMAGED
+                    else "."
+                )
+            ),
+            notif_type=PortalNotification.TYPE_GENERAL,
+            related_book=txn.book,
+            link_url=(
+                reverse("portal:student_loans")
+                if txn.member.role == "student"
+                else reverse("portal:teacher_loans")
+                if txn.member.role == "teacher"
+                else reverse("portal:member_loans")
+            ),
+        )
+
         if condition != Transaction.CONDITION_DAMAGED and txn.book_copy_id:
             notify_next_prebooking_for_book(lib, txn.book, returned_copy=txn.book_copy)
+
         return Response(TransactionSerializer(txn).data)
 
     @action(detail=True, methods=["post"])
@@ -709,6 +826,33 @@ class TransactionViewSet(viewsets.ReadOnlyModelViewSet):
         txn.due_at = new_due_at
         txn.renewal_count += 1
         txn.save(update_fields=["due_date", "due_at", "renewal_count", "updated_at"])
+
+        publish_live_update(
+            lib.pk,
+            "transactions",
+            "updated",
+            member_id=txn.member_id,
+        )
+
+        create_portal_notification(
+            library=lib,
+            member=txn.member,
+            title=f"Loan renewed: {txn.book.title}",
+            message=(
+                f'Your loan for "{txn.book.title}" has been renewed. '
+                f"Your new due date is {new_due_date.strftime('%d %b %Y')}."
+            ),
+            notif_type=PortalNotification.TYPE_GENERAL,
+            related_book=txn.book,
+            link_url=(
+                reverse("portal:student_loans")
+                if txn.member.role == "student"
+                else reverse("portal:teacher_loans")
+                if txn.member.role == "teacher"
+                else reverse("portal:member_loans")
+            ),
+        )
+
         return Response(TransactionSerializer(txn).data)
 
     @action(detail=False, methods=["get"], url_path="scan-lookup")
@@ -868,6 +1012,7 @@ class DashboardSummaryAPIView(APIView):
     """Fast aggregated KPI endpoint for Library Admin (30s LocMemCache per library)."""
     permission_classes = [IsLibraryAdmin]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         lib = request.user.library
         cache_key = f"api_dash_summary:{lib.pk}"
@@ -911,9 +1056,10 @@ class LibraryNotificationViewSet(viewsets.ReadOnlyModelViewSet):
 class SubscriptionAPIView(APIView):
     permission_classes = [IsLibraryAdmin]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         lib = request.user.library
-        plans = Plan.objects.filter(is_active=True).order_by("display_order", "price")
+        plans = Plan.objects.filter(is_active=True, is_draft=False).order_by("display_order", "price")
         sub = Subscription.objects.filter(library=lib).select_related("plan").first()
         active_plan = get_active_plan(lib)
         return Response({
@@ -927,6 +1073,7 @@ class GoogleDriveBackupAPIView(APIView):
     """GET status, POST action=sync|toggle_auto|disconnect for Admin or Portal Member."""
     permission_classes = [IsLibraryAdminOrPortalMember]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         conn = GoogleDriveBackupConnection.objects.filter(user=request.user).first()
         return Response({
@@ -935,6 +1082,7 @@ class GoogleDriveBackupAPIView(APIView):
             "connection": GoogleDriveBackupConnectionSerializer(conn).data if conn else None,
         })
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         action_name = (request.data.get("action") or "sync").strip().lower()
         if action_name == "sync":

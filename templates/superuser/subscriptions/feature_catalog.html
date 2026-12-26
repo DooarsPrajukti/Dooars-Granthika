@@ -1,0 +1,21 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Feature Catalog{% endblock %}
+{% block breadcrumb %}Feature Catalog{% endblock %}
+{% block nav_feature_catalog %}active{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-title">Feature Catalog</h1><p class="page-subtitle">Verified product capabilities grouped for plan entitlements. Stable keys and historical plan links are preserved.</p></div><div class="page-actions"><a class="btn btn-secondary" href="{% url 'superuser:common_features' %}">Common Features</a><a class="btn btn-secondary" href="{% url 'superuser:plan_comparison' %}">Plan Comparison</a></div></div>
+<div class="stats-grid" style="margin-bottom:18px;"><div class="stat-card accent-blue"><div class="stat-label">Catalog features</div><div class="stat-value">{{ feature_count }}</div></div><div class="stat-card accent-success"><div class="stat-label">Active features</div><div class="stat-value">{{ active_feature_count }}</div></div></div>
+<div class="card"><div class="card-body">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;"><input id="catalog-search" class="form-control" type="search" placeholder="Search feature name, key or description" style="flex:1 1 260px;"><select id="catalog-status" class="form-control" style="flex:0 1 220px;"><option value="all">All implementation statuses</option><option value="implemented">Implemented</option><option value="partial">Partially implemented</option><option value="planned">Planned</option><option value="unimplemented">Unimplemented</option><option value="deprecated">Deprecated</option></select></div>
+{% for group in feature_groups %}
+  <section style="margin-bottom:24px;"><h2 style="font-size:16px;color:var(--text-primary);">{{ group.name }} <span class="text-muted" style="font-size:12px;font-weight:400;">{{ group.features.count }} features</span></h2><p class="text-muted" style="font-size:12px;">{{ group.description }}</p>
+    <div class="table-wrapper"><table><thead><tr><th>Feature</th><th>Key / Module</th><th>Roles</th><th>Type</th><th>Status</th><th>Dependencies</th><th>Plan mappings</th><th></th></tr></thead><tbody>
+    {% for feature in group.features.all %}<tr data-feature-row data-feature-status="{{ feature.implementation_status }}" data-feature-text="{{ feature.name|lower }} {{ feature.key|lower }} {{ feature.description|lower }}"><td class="td-name">{{ feature.name }}<div class="text-muted" style="font-size:12px;font-weight:400;white-space:normal;">{{ feature.description }}</div></td><td class="td-mono">{{ feature.key }}<br><span class="text-muted">{{ feature.module }}</span></td><td>{{ feature.applicable_roles|join:", " }}</td><td>{{ feature.get_feature_type_display }}</td><td><span class="badge {% if feature.implementation_status == 'implemented' %}badge-active{% elif feature.implementation_status == 'partial' %}badge-warning{% else %}badge-neutral{% endif %}">{{ feature.get_implementation_status_display }}{% if not feature.is_active %} · Inactive{% endif %}</span></td><td>{% for dependency in feature.dependencies.all %}{{ dependency.name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">None</span>{% endfor %}</td><td class="td-mono">{{ feature.plan_entitlements.count }}</td><td><a class="btn btn-ghost btn-sm" href="{% url 'superuser:feature_catalog_edit' feature.pk %}">Edit</a></td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+{% empty %}<div class="empty-state"><div class="empty-title">Feature catalog is empty</div></div>{% endfor %}
+</div></div>
+<script>
+(() => { const q=document.getElementById('catalog-search'), status=document.getElementById('catalog-status'); const apply=()=>document.querySelectorAll('[data-feature-row]').forEach(row=>{const matchesText=!q.value||row.dataset.featureText.includes(q.value.toLowerCase());const matchesStatus=status.value==='all'||row.dataset.featureStatus===status.value;row.hidden=!(matchesText&&matchesStatus);}); q.addEventListener('input',apply);status.addEventListener('change',apply); })();
+</script>
+{% endblock %}

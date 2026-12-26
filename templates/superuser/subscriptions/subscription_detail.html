@@ -41,7 +41,7 @@
         <div class="dl-item"><div class="dl-label">Plan</div><div class="dl-value">{{ subscription.plan|capfirst }}</div></div>
         <div class="dl-item"><div class="dl-label">Plan Price</div><div class="dl-value mono" style="color:var(--success);">{% if plan_def %}₹{{ plan_def.price }}/mo{% else %}—{% endif %}</div></div>
         <div class="dl-item"><div class="dl-label">Start Date</div><div class="dl-value mono">{{ subscription.start_date|date:"M d, Y" }}</div></div>
-        <div class="dl-item"><div class="dl-label">Expiry Date</div><div class="dl-value mono">{{ subscription.expiry_date|date:"M d, Y" }}</div></div>
+        <div class="dl-item"><div class="dl-label">Expiry Date</div><div class="dl-value mono">{% if subscription.is_non_expiring %}No expiry{% else %}{{ subscription.expiry_date|date:"M d, Y" }}{% endif %}</div></div>
       </div>
     </div>
 

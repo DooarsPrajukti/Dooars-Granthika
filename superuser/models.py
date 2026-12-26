@@ -401,6 +401,7 @@ class ActivityLog(models.Model):
 
 STAFF_PERMISSION_DEFINITIONS = [
     ('can_view_technical',     'View Technical & System Health', 'Technical',     'CTO / Technical only: view system health, versions, DB & delivery status'),
+    ('can_view_enquiries',     'View Enquiries',                 'Enquiries',     'Review messages submitted through the public contact form'),
     ('can_view_libraries',     'View Libraries',             'Libraries',     'Browse libraries list and library details'),
     ('can_manage_libraries',   'Manage Libraries',           'Libraries',     'Activate or suspend libraries'),
     ('can_view_subscriptions', 'View Subscriptions',         'Subscriptions', 'View library subscriptions and details'),

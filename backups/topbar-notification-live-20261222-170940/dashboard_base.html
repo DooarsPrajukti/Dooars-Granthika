@@ -1,0 +1,208 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Dooars Granthika{% endblock %}</title>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
+
+  <!-- Base dashboard layout & component styles -->
+  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261222c" />
+
+  <!-- Admin-specific styles (stats, charts, overdue, members table, etc.) -->
+  {% block page_css %}{% endblock %}
+
+  <!-- Notification bar styles -->
+  <link rel="stylesheet" href="{% static 'css/notification.css' %}?v=20261221c" />
+
+  <!-- Per-page extra CSS -->
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════
+     SITE-WIDE 1-LINE NOTIFICATION BANNER
+     Shown only when context provides a banner.
+════════════════════════════════════════════ -->
+{% if site_notification %}
+<div class="site-notif-bar site-notif-bar--{{ site_notification.level|default:'info' }}"
+     role="alert"
+     id="siteNotifBar"
+     data-notif-key="{{ site_notification.message|slugify }}">
+  <span class="site-notif-bar__icon" aria-hidden="true">
+    <i class="fas {% if site_notification.level == 'warning' %}fa-exclamation-triangle{% elif site_notification.level == 'error' %}fa-exclamation-circle{% elif site_notification.level == 'success' %}fa-check-circle{% else %}fa-bell{% endif %}"></i>
+  </span>
+  <span class="site-notif-bar__msg">{{ site_notification.message }}</span>
+  {% if site_notification.link %}
+    <a class="site-notif-bar__link" href="{{ site_notification.link }}">
+      {{ site_notification.link_text|default:"View →" }}
+    </a>
+  {% endif %}
+  <button type="button"
+          class="site-notif-bar__close"
+          id="siteNotifClose"
+          aria-label="Dismiss notification">
+    <i class="fas fa-times"></i>
+  </button>
+</div>
+{% endif %}
+
+<!-- Fixed open-trigger (mobile only, shown when sidebar is closed) -->
+<button class="hamburger-open-trigger" id="sidebarOpenTrigger" aria-label="Open navigation">
+  <i class="fas fa-bars"></i>
+</button>
+
+<!-- Sidebar overlay (mobile only) -->
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<div class="dashboard-wrapper">
+
+  <!-- ════════════════════════════════════════
+       SIDEBAR
+  ════════════════════════════════════════ -->
+  <nav class="sidebar">
+    <!-- Hamburger / close button — mobile only, sits above the logo -->
+    <button class="hamburger" id="hamburgerBtn" aria-label="Open navigation">
+      <i class="fas fa-bars"></i>
+    </button>
+    <div class="sidebar-header">
+      <div class="logo-container">
+        <img src="{% static 'assets/img/logo2.png' %}" alt="Logo" />
+      </div>
+      <span class="logo-text">Dooars Granthika</span>
+    </div>
+
+    <ul class="sidebar-nav">
+      <li>
+        <a class="nav-item {% block nav_dashboard %}{% endblock %}"
+           href="{% url 'accounts:admin_dashboard' %}">
+          <span class="nav-icon"><i class="fas fa-chart-bar"></i></span> Dashboard
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_books %}{% endblock %}"
+           href="{% url 'books:book_list' %}">
+          <span class="nav-icon"><i class="fas fa-book"></i></span> Books
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_members %}{% endblock %}"
+           href="{% url 'members:members_list' %}">
+          <span class="nav-icon"><i class="fas fa-users"></i></span> Members
+        </a>
+      </li>
+      {% if not admin_is_academic %}
+      <li>
+        <a class="nav-item {% block nav_registrations %}{% endblock %}"
+           href="{% url 'members:member_registrations' %}">
+          <span class="nav-icon"><i class="fas fa-id-badge"></i></span>
+          <span>Registrations</span>
+          {% if admin_pending_registrations_count %}
+            <span class="nav-notif-badge">{{ admin_pending_registrations_count }}</span>
+          {% endif %}
+        </a>
+      </li>
+      {% endif %}
+      <li>
+        <a class="nav-item {% block nav_transactions %}{% endblock %}"
+           href="{% url 'transactions:transaction_list' %}">
+          <span class="nav-icon"><i class="fas fa-exchange-alt"></i></span> Transactions
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_notifications %}{% endblock %}"
+           href="{% url 'dashboard:notifications' %}">
+          <span class="nav-icon"><i class="fas fa-bell"></i></span>
+          <span>Notifications</span>
+          <span id="dg-admin-notification-badge"
+                data-refresh-url="{% url 'dashboard:notification_badge_fragment' %}">
+            {% if admin_unread_notifications_count %}
+              <span class="nav-notif-badge">{{ admin_unread_notifications_count }}</span>
+            {% endif %}
+          </span>
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_reports %}{% endblock %}"
+           href="{% url 'reports:overview' %}">
+          <span class="nav-icon"><i class="fas fa-chart-line"></i></span> Reports
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_finance %}{% endblock %}"
+           href="{% url 'finance:overview' %}">
+          <span class="nav-icon"><i class="fas fa-coins"></i></span> Finance
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_subscription %}{% endblock %}"
+           href="{% url 'subscriptions:my_subscription' %}">
+          <span class="nav-icon"><i class="fas fa-crown"></i></span> Subscription
+        </a>
+      </li>
+      <li>
+        <a class="nav-item {% block nav_settings %}{% endblock %}"
+           href="{% url 'accounts:settings' %}">
+          <span class="nav-icon"><i class="fas fa-cog"></i></span> Settings
+        </a>
+      </li>
+    </ul>
+
+    <div class="sidebar-footer">
+      <form method="post" action="{% url 'accounts:signout' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="nav-item logout" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;font-family:inherit;">
+          <span class="nav-icon"><i class="fas fa-sign-out-alt"></i></span> Sign Out
+        </button>
+      </form>
+    </div>
+  </nav>
+
+  <!-- ════════════════════════════════════════
+       MAIN CONTENT
+  ════════════════════════════════════════ -->
+  <main class="main-content">
+
+    <!-- Top bar — overridden per page -->
+    {% block topbar %}{% endblock %}
+
+    <!-- Django messages (success / error / warning toasts) -->
+    {% if messages %}
+    <div class="messages-container">
+      {% for message in messages %}
+      <div class="message message--{{ message.tags }}">
+        <i class="fas {% if 'success' in message.tags %}fa-check-circle{% elif 'error' in message.tags %}fa-exclamation-circle{% elif 'warning' in message.tags %}fa-exclamation-triangle{% else %}fa-info-circle{% endif %}"></i>
+        <span class="message-text">{{ message }}</span>
+        <button type="button" class="message-close" aria-label="Close message">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Page content -->
+    <div class="content-area">
+      {% block content %}{% endblock %}
+    </div>
+
+  </main>
+</div><!-- /.dashboard-wrapper -->
+
+<!-- ════════════════════════════════════════
+     SCRIPTS
+════════════════════════════════════════ -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/notifications.js' %}?v=20261221c"></script>
+<script src="{% static 'js/dashboard_base.js' %}?v=20261221c"></script>
+{% block extra_js %}{% endblock %}
+
+<script src="{% static 'js/live_sync.js' %}?v=20261222c"></script>
+</body>
+</html>

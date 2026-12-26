@@ -20,7 +20,7 @@
     <div class="current-plan-chip">
       <span class="chip-dot"></span>
       <span>{{ current_plan.name }}</span>
-      {% if subscription.days_remaining > 0 %}
+      {% if not subscription.is_non_expiring and subscription.days_remaining > 0 %}
       <span class="chip-days">{{ subscription.days_remaining }}d left</span>
       {% endif %}
     </div>
@@ -77,63 +77,15 @@
       {% endif %}
     </div>
 
-    <!-- Limits -->
-    <div class="plan-limits">
-      <div class="limit-row">
-        <i class="fas fa-users limit-icon"></i>
-        <span><strong>{{ plan.max_members }}</strong> members</span>
-      </div>
-      <div class="limit-row">
-        <i class="fas fa-book limit-icon"></i>
-        <span><strong>{{ plan.max_books }}</strong> book titles</span>
-      </div>
-      <div class="limit-row">
-        <i class="fas fa-copy limit-icon"></i>
-        <span><strong>{{ plan.max_book_copies }}</strong> physical copies</span>
-      </div>
-      <div class="limit-row">
-        <i class="fas fa-user-tie limit-icon"></i>
-        <span><strong>{{ plan.max_staff }}</strong> staff accounts</span>
-      </div>
-    </div>
-
-    <!-- Feature toggles -->
+    <!-- Features selected by the plan administrator -->
     <ul class="plan-features">
-      {% if plan.allow_reports %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> Reports & Analytics</li>
-      {% else %}
-      <li class="feat-off"><i class="fas fa-minus feat-minus"></i> Reports & Analytics</li>
-      {% endif %}
-      {% if plan.allow_export %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> CSV / PDF Export</li>
-      {% else %}
-      <li class="feat-off"><i class="fas fa-minus feat-minus"></i> CSV / PDF Export</li>
-      {% endif %}
-      {% if plan.allow_sms %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> SMS Reminders</li>
-      {% else %}
-      <li class="feat-off"><i class="fas fa-minus feat-minus"></i> SMS Reminders</li>
-      {% endif %}
-      {% if plan.allow_email_reminders %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> Email Reminders</li>
-      {% else %}
-      <li class="feat-off"><i class="fas fa-minus feat-minus"></i> Email Reminders</li>
-      {% endif %}
-      {% if plan.allow_api_access %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> API Access</li>
-      {% endif %}
-      {% if plan.allow_custom_branding %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> Custom Branding</li>
-      {% endif %}
-      {% if plan.priority_support %}
-      <li class="feat-on"><i class="fas fa-check feat-check"></i> Priority Support</li>
-      {% endif %}
+      {% for feature in plan.feature_list %}<li class="feat-on"><i class="fas fa-check feat-check"></i> {{ feature }}</li>{% endfor %}
     </ul>
 
     <!-- CTA -->
     <div class="plan-cta">
       {% if current_plan and current_plan.id == plan.id %}
-        <button class="btn-current" disabled>
+        <button type="button" class="btn-current" disabled>
           <i class="fas fa-check-circle"></i> Current Plan
         </button>
       {% else %}

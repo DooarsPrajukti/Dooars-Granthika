@@ -36,11 +36,17 @@
       <span class="card-title"><i class="fas fa-list"></i> Requests ({{ book_requests|length }})</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <a href="{% url 'books:acquisition_requests' %}" class="btn btn-sm {% if not status_filter %}btn-primary{% else %}btn-ghost{% endif %}">All</a>
-        {% for code, label in status_choices %}
-          <a href="?status={{ code }}" class="btn btn-sm {% if status_filter == code %}btn-primary{% else %}btn-ghost{% endif %}">{{ label }}</a>
+        {% for code, label in status_filter_choices %}
+          <a href="?status={{ code }}{% if search_query %}&amp;q={{ search_query|urlencode }}{% endif %}" class="btn btn-sm {% if status_filter == code %}btn-primary{% else %}btn-ghost{% endif %}">{{ label }}</a>
         {% endfor %}
       </div>
     </div>
+    <form method="get" style="display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 14px;">
+      {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+      <input type="search" name="q" value="{{ search_query }}" class="form-control" aria-label="Search book requests" placeholder="Search title, author, ISBN, member or reason" style="min-width:220px;flex:1;">
+      <button type="submit" class="btn btn-secondary btn-sm"><i class="fas fa-search"></i> Search</button>
+      {% if search_query or status_filter %}<a href="{% url 'books:acquisition_requests' %}" class="btn btn-ghost btn-sm">Clear</a>{% endif %}
+    </form>
     <div class="card-body" style="padding:0;">
       <div class="books-table-wrap">
         <table class="books-table">
@@ -69,13 +75,15 @@
                 {% if r.status == 'ordered' %}<span class="badge badge-available">Ordered / Added</span>
                 {% elif r.status == 'approved' %}<span class="badge badge-available">Approved</span>
                 {% elif r.status == 'rejected' %}<span class="badge badge-out-stock">Rejected</span>
+                {% elif r.status == 'cancelled' %}<span class="badge badge-out-stock">Cancelled</span>
                 {% else %}<span class="badge badge-low-stock">Pending Review</span>{% endif %}
               </td>
               <td>
+                {% if r.status == 'cancelled' %}<span class="text-sm text-muted">Closed by member</span>{% else %}
                 <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                   {% csrf_token %}
                   <input type="hidden" name="request_id" value="{{ r.pk }}" />
-                  <select name="status" class="form-control" style="width:140px;padding:4px 8px;font-size:.8rem;">
+                  <select name="status" class="form-control" aria-label="Update status for {{ r.title }}" style="width:140px;padding:4px 8px;font-size:.8rem;">
                     {% for code, label in status_choices %}
                       <option value="{{ code }}" {% if r.status == code %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -83,10 +91,11 @@
                   <input type="text" name="admin_note" value="{{ r.admin_note }}" placeholder="Note…" class="form-control" style="width:140px;padding:4px 8px;font-size:.8rem;" />
                   <button type="submit" class="btn btn-primary btn-sm">Save</button>
                 </form>
+                {% endif %}
               </td>
             </tr>
             {% empty %}
-            <tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">No book acquisition requests yet.</td></tr>
+            <tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">No matching book acquisition requests.</td></tr>
             {% endfor %}
           </tbody>
         </table>

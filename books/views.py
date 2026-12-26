@@ -11,12 +11,14 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .forms import BookForm
-from .models import Book, BookCopy, Category
+from .models import Book, BookCopy, BookRegistrationBatch, Category
 from .services import create_book_copies
 
 # ── How many available copies counts as "low stock"
@@ -133,6 +135,11 @@ def book_list(request):
         "page_obj":   page_obj,
         "paginator":  paginator,
         "categories": _user_categories(request.user),
+        "label_batches": (
+            BookRegistrationBatch.objects.filter(owner=request.user)
+            .annotate(copy_count=Count("book_copies"))
+            .filter(copy_count__gt=0)[:20]
+        ),
     })
 
 
@@ -156,13 +163,17 @@ def book_detail(request, pk):
 @_library_admin_required
 def book_create(request):
     from .forms import ExcelImportForm, parse_excel_rows
+    from subscriptions.features import library_has_feature
+
+    library = getattr(request.user, "library", None)
+    can_manage_categories = library_has_feature(library, "book_categories")
 
     form_type = request.POST.get("form_type", "manual") if request.method == "POST" else "manual"
 
     if request.method == "POST" and form_type == "import_upload":
         import_form = ExcelImportForm(request.POST, request.FILES)
         if import_form.is_valid():
-            results = parse_excel_rows(import_form.cleaned_data["excel_file"], request.user)
+            results = parse_excel_rows(import_form.cleaned_data["excel_file"], request.user, allow_new_categories=can_manage_categories)
             if not results:
                 messages.error(request, "The file appears to be empty.")
             else:
@@ -190,8 +201,9 @@ def book_create(request):
                 dup_c = sum(1 for r in results if r["status"] == "duplicate")
                 err_c = sum(1 for r in results if r["status"] == "error")
                 return render(request, "books/book_form.html", {
-                    "form":             BookForm(user=request.user),
+                    "form":             BookForm(user=request.user, allow_category_management=can_manage_categories),
                     "categories":       _user_categories(request.user),
+                    "can_manage_categories": can_manage_categories,
                     "import_form":      import_form,
                     "import_step":      "preview",
                     "import_rows":      session_rows,
@@ -200,8 +212,9 @@ def book_create(request):
                     "import_err_count": err_c,
                 })
         return render(request, "books/book_form.html", {
-            "form":        BookForm(user=request.user),
+            "form":        BookForm(user=request.user, allow_category_management=can_manage_categories),
             "categories":  _user_categories(request.user),
+        "can_manage_categories": can_manage_categories,
             "import_form": import_form,
             "import_step": None,
         })
@@ -213,6 +226,7 @@ def book_create(request):
             return redirect("books:book_create")
         selected_rows = set(request.POST.getlist("selected_rows"))
         created = updated = skipped = 0
+        registration_batch = None
         lib_code = _get_library_code(request.user)
         library = getattr(request.user, "library", None)
         from subscriptions.features import check_library_quota
@@ -239,7 +253,13 @@ def book_create(request):
                 break
             if existing:
                 with transaction.atomic():
-                    create_book_copies(existing, lib_code, total)
+                    if registration_batch is None:
+                        registration_batch = BookRegistrationBatch.objects.create(
+                            owner=request.user, source="import",
+                        )
+                    create_book_copies(
+                        existing, lib_code, total, registration_batch=registration_batch,
+                    )
                 updated += 1
                 continue
             ok_books, err_books = check_library_quota(library, "books", 1)
@@ -248,6 +268,10 @@ def book_create(request):
                 break
 
             with transaction.atomic():
+                if registration_batch is None:
+                    registration_batch = BookRegistrationBatch.objects.create(
+                        owner=request.user, source="import",
+                    )
                 book = Book.objects.create(
                     owner            = request.user,
                     isbn             = d["isbn"],
@@ -264,7 +288,7 @@ def book_create(request):
                     total_copies     = total,
                     available_copies = total,
                 )
-                create_book_copies(book, lib_code, total)
+                create_book_copies(book, lib_code, total, registration_batch=registration_batch)
             created += 1
 
         parts = []
@@ -275,7 +299,7 @@ def book_create(request):
         return redirect("books:book_list")
 
     if request.method == "POST" and form_type == "manual":
-        form = BookForm(request.POST, request.FILES, user=request.user)
+        form = BookForm(request.POST, request.FILES, user=request.user, allow_category_management=can_manage_categories)
         if form.is_valid():
             lib_code = _get_library_code(request.user)
             total    = form.cleaned_data.get("total_copies", 1)
@@ -316,11 +340,12 @@ def book_create(request):
             )
             return redirect("books:book_detail", pk=book.pk)
     else:
-        form = BookForm(user=request.user)
+        form = BookForm(user=request.user, allow_category_management=can_manage_categories)
 
     return render(request, "books/book_form.html", {
         "form":        form,
         "categories":  _user_categories(request.user),
+        "can_manage_categories": can_manage_categories,
         "import_form": __import__("books.forms", fromlist=["ExcelImportForm"]).ExcelImportForm(),
         "import_step": None,
     })
@@ -333,9 +358,11 @@ def book_create(request):
 @_library_admin_required
 def book_update(request, pk):
     book = get_object_or_404(Book, pk=pk, owner=request.user)
+    from subscriptions.features import library_has_feature
+    can_manage_categories = library_has_feature(getattr(request.user, "library", None), "book_categories")
 
     if request.method == "POST":
-        form = BookForm(request.POST, request.FILES, instance=book, user=request.user)
+        form = BookForm(request.POST, request.FILES, instance=book, user=request.user, allow_category_management=can_manage_categories)
         if form.is_valid():
             try:
                 lib_code = _get_library_code(request.user)
@@ -398,12 +425,13 @@ def book_update(request, pk):
             messages.success(request, f'"{book.title}" was updated successfully.')
             return redirect("books:book_detail", pk=book.pk)
     else:
-        form = BookForm(instance=book, user=request.user,
+        form = BookForm(instance=book, user=request.user, allow_category_management=can_manage_categories,
                         initial={"total_copies": book.copy_count})
 
     return render(request, "books/book_form.html", {
         "form":       form,
         "categories": _user_categories(request.user),
+        "can_manage_categories": can_manage_categories,
     })
 
 
@@ -414,12 +442,32 @@ def book_update(request, pk):
 @_library_admin_required
 def book_delete(request, pk):
     book = get_object_or_404(Book, pk=pk, owner=request.user)
+    has_transaction_history = book.transactions.exists()
     if request.method == "POST":
         title = book.title
-        book.delete()
+        if has_transaction_history:
+            messages.error(
+                request,
+                f'"{title}" cannot be deleted because it has transaction history. '
+                "The book and its records were kept.",
+            )
+            return redirect("books:book_detail", pk=book.pk)
+        try:
+            book.delete()
+        except ProtectedError:
+            messages.error(
+                request,
+                f'"{title}" cannot be deleted because it is linked to existing library records, '
+                "including transaction history. The book and its records were kept.",
+            )
+            return redirect("books:book_detail", pk=book.pk)
         messages.success(request, f"{title} was deleted.")
         return redirect("books:book_list")
-    return render(request, "books/book_delete.html", {"book": book})
+    return render(
+        request,
+        "books/book_delete.html",
+        {"book": book, "has_transaction_history": has_transaction_history},
+    )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -699,13 +747,19 @@ def book_cover(request, pk):
 @_library_admin_required
 def import_books_excel(request):
     from .forms import ExcelImportForm, parse_excel_rows
+    from subscriptions.features import library_has_feature
+
+    can_manage_categories = library_has_feature(getattr(request.user, "library", None), "book_categories")
 
     step = request.POST.get("step", "upload")
 
     if request.method == "POST" and step == "upload":
         form = ExcelImportForm(request.POST, request.FILES)
         if form.is_valid():
-            results = parse_excel_rows(form.cleaned_data["excel_file"], request.user)
+            results = parse_excel_rows(
+                form.cleaned_data["excel_file"], request.user,
+                allow_new_categories=can_manage_categories,
+            )
             if not results:
                 messages.error(request, "The file appears to be empty.")
                 return render(request, "books/book_import.html", {"form": form, "step": "upload"})
@@ -753,6 +807,7 @@ def import_books_excel(request):
         library = getattr(request.user, "library", None)
         from subscriptions.features import check_library_quota
         created_count = updated_count = skipped_count = 0
+        registration_batch = None
 
         for r in session_rows:
             if str(r["row"]) not in selected_rows or r["status"] == "error":
@@ -778,7 +833,13 @@ def import_books_excel(request):
                 existing = _find_title_author_edition_duplicate(request.user, title, author, edition)
             if existing:
                 with transaction.atomic():
-                    create_book_copies(existing, lib_code, total)
+                    if registration_batch is None:
+                        registration_batch = BookRegistrationBatch.objects.create(
+                            owner=request.user, source="import",
+                        )
+                    create_book_copies(
+                        existing, lib_code, total, registration_batch=registration_batch,
+                    )
                 updated_count += 1
                 continue
 
@@ -792,10 +853,16 @@ def import_books_excel(request):
                 cat = Category.objects.filter(pk=d["category_pk"], owner=request.user).first()
 
             with transaction.atomic():
+                if registration_batch is None:
+                    registration_batch = BookRegistrationBatch.objects.create(
+                        owner=request.user, source="import",
+                    )
                 if r["status"] == "duplicate":
                     book = Book.objects.filter(owner=request.user, isbn=d["isbn"]).first()
                     if book:
-                        create_book_copies(book, lib_code, total)
+                        create_book_copies(
+                            book, lib_code, total, registration_batch=registration_batch,
+                        )
                         updated_count += 1
                         continue
 
@@ -812,7 +879,7 @@ def import_books_excel(request):
                     description=d.get("description", ""),
                     price=price_val if price_val is not None else None,
                 )
-                create_book_copies(book, lib_code, total)
+                create_book_copies(book, lib_code, total, registration_batch=registration_batch)
             created_count += 1
 
         parts = []
@@ -940,31 +1007,24 @@ def download_import_template(request):
 
 @_library_admin_required
 def book_labels_pdf(request, pk):
-    """Download printable A4 Barcode + QR sticker labels for a book's physical copies."""
-    from .label_generator import build_book_labels_pdf
-
+    """Download paired stickers for one book's physical copies."""
     book = get_object_or_404(_user_books(request.user), pk=pk)
-    copies = book.copies.select_related("book").order_by("copy_number", "copy_id")
-    copy_id = (request.GET.get("copy_id") or "").strip()
-    if copy_id:
-        copies = copies.filter(copy_id=copy_id)
+    copies = _book_label_copies(book, request)
+    return _book_labels_response(request, copies, filename_hint=f"book_{book.pk}")
 
-    library = getattr(request.user, "library", None)
-    lib_name = getattr(library, "library_name", None) or "Dooars Granthika"
 
-    try:
-        pdf_bytes, filename = build_book_labels_pdf(
-            copies,
-            library_name=lib_name,
-            filename_hint=f"book_{book.pk}_{copy_id}" if copy_id else f"book_{book.pk}",
-        )
-    except ValueError as exc:
-        messages.error(request, str(exc))
-        return redirect("books:book_detail", pk=pk)
-
-    resp = HttpResponse(pdf_bytes, content_type="application/pdf")
-    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return resp
+@_library_admin_required
+def book_labels_preview(request, pk):
+    """Show a print preview and sticker dimension controls for one book."""
+    book = get_object_or_404(_user_books(request.user), pk=pk)
+    copies = _book_label_copies(book, request)
+    return _render_label_preview(
+        request,
+        copies,
+        pdf_path=reverse("books:book_labels_pdf", args=[pk]),
+        title=f"Labels: {book.title}",
+        selected_book_ids=[str(pk)],
+    )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1079,11 +1139,11 @@ def stock_audit_scan(request, pk):
     remarks = ""
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
-        copy_id = (body.get("copy_id") or "").strip()
+        copy_id = "".join((body.get("copy_id") or "").split()).upper()
         finding = (body.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
         remarks = (body.get("remarks") or "").strip()
     except (ValueError, UnicodeDecodeError):
-        copy_id = (request.POST.get("copy_id") or "").strip()
+        copy_id = "".join((request.POST.get("copy_id") or "").split()).upper()
         finding = (request.POST.get("finding") or StockAuditItem.FINDING_PRESENT).strip()
         remarks = (request.POST.get("remarks") or "").strip()
 
@@ -1200,10 +1260,13 @@ def acquisition_requests(request):
         req_id = request.POST.get("request_id")
         new_status = (request.POST.get("status") or "").strip()
         admin_note = (request.POST.get("admin_note") or "").strip()[:500]
-        valid_statuses = {c[0] for c in BookAcquisitionRequest.STATUS_CHOICES}
+        valid_statuses = {
+            code for code, _label in BookAcquisitionRequest.STATUS_CHOICES
+            if code != BookAcquisitionRequest.STATUS_CANCELLED
+        }
 
         req_obj = get_object_or_404(BookAcquisitionRequest, pk=req_id, library=library)
-        if new_status in valid_statuses:
+        if new_status in valid_statuses and req_obj.status != BookAcquisitionRequest.STATUS_CANCELLED:
             req_obj.status = new_status
             req_obj.admin_note = admin_note
             req_obj.save(update_fields=["status", "admin_note", "updated_at"])
@@ -1219,48 +1282,176 @@ def acquisition_requests(request):
                 )
             except Exception:
                 pass
+            try:
+                from core.email_service import send_book_request_email
+                event = "ordered" if new_status == BookAcquisitionRequest.STATUS_ORDERED else new_status
+                send_book_request_email(req_obj.member, req_obj, event, detail=admin_note)
+            except Exception:
+                pass
             messages.success(request, f'Updated request for "{req_obj.title}".')
+        else:
+            messages.error(request, "Choose a valid status. A cancelled request cannot be reopened.")
         return redirect("books:acquisition_requests")
 
     req_qs = BookAcquisitionRequest.objects.filter(library=library).select_related("member")
     status_filter = (request.GET.get("status") or "").strip()
-    if status_filter:
+    valid_statuses = {code for code, _label in BookAcquisitionRequest.STATUS_CHOICES}
+    if status_filter in valid_statuses:
         req_qs = req_qs.filter(status=status_filter)
+    else:
+        status_filter = ""
+    search = (request.GET.get("q") or "").strip()[:100]
+    if search:
+        req_qs = req_qs.filter(
+            Q(title__icontains=search)
+            | Q(author__icontains=search)
+            | Q(isbn__icontains=search)
+            | Q(reason__icontains=search)
+            | Q(member__full_name__icontains=search)
+            | Q(member__member_id__icontains=search)
+        )
 
     return render(request, "books/acquisition_requests.html", {
         "book_requests": req_qs,
         "status_filter": status_filter,
-        "status_choices": BookAcquisitionRequest.STATUS_CHOICES,
+        "status_choices": [
+            choice for choice in BookAcquisitionRequest.STATUS_CHOICES
+            if choice[0] != BookAcquisitionRequest.STATUS_CANCELLED
+        ],
+        "status_filter_choices": BookAcquisitionRequest.STATUS_CHOICES,
+        "search_query": search,
     })
 
 
 @_library_admin_required
 def catalogue_labels_pdf(request):
-    """Download printable A4 Barcode + QR sticker labels for filtered books."""
-    from .label_generator import build_book_labels_pdf
+    """Download paired stickers for selected or currently filtered books."""
+    copies = _catalogue_label_copies(request)
+    return _book_labels_response(request, copies, filename_hint="catalogue")
 
-    qs = _filter_books(_user_books(request.user), request)
-    copies = (
-        BookCopy.objects
-        .filter(book__in=qs)
-        .select_related("book")
-        .order_by("book__title", "copy_number", "copy_id")[:210]
+
+@_library_admin_required
+def catalogue_labels_preview(request):
+    """Show a print preview and size controls for selected/filtered books."""
+    copies = _catalogue_label_copies(request)
+    return _render_label_preview(
+        request,
+        copies,
+        pdf_path=reverse("books:catalogue_labels_pdf"),
+        title="Book label print preview",
+        selected_book_ids=_valid_book_ids(request),
     )
 
-    library = getattr(request.user, "library", None)
-    lib_name = getattr(library, "library_name", None) or "Dooars Granthika"
 
+def _valid_book_ids(request):
+    raw_ids = request.GET.getlist("book_id")
+    if not raw_ids:
+        return []
+    try:
+        return list(dict.fromkeys(int(value) for value in raw_ids if str(value).isdigit()))
+    except (TypeError, ValueError):
+        return []
+
+
+def _book_label_copies(book, request):
+    copies = book.copies.select_related("book", "book__category").order_by("copy_number", "copy_id")
+    selected_copy_ids = [value.strip() for value in request.GET.getlist("copy_id") if value.strip()]
+    if selected_copy_ids:
+        copies = copies.filter(copy_id__in=selected_copy_ids)
+    return copies
+
+
+def _catalogue_label_copies(request):
+    book_ids = _valid_book_ids(request)
+    batch_value = (request.GET.get("batch_id") or "").strip()
+    if batch_value:
+        from uuid import UUID
+        try:
+            batch_id = UUID(batch_value)
+        except (TypeError, ValueError):
+            return BookCopy.objects.none()
+        copies = BookCopy.objects.filter(
+            registration_batch__batch_id=batch_id,
+            registration_batch__owner=request.user,
+        )
+    elif book_ids:
+        books = _user_books(request.user).filter(pk__in=book_ids)
+        copies = BookCopy.objects.filter(book__in=books)
+    else:
+        books = _filter_books(_user_books(request.user), request)
+        copies = BookCopy.objects.filter(book__in=books)
+    copies = (
+        copies.select_related("book", "book__category", "registration_batch")
+        .order_by("book__title", "copy_number", "copy_id")
+    )
+    selected_copy_ids = [value.strip() for value in request.GET.getlist("copy_id") if value.strip()]
+    if selected_copy_ids:
+        copies = copies.filter(copy_id__in=selected_copy_ids)
+    return copies
+
+
+def _book_labels_response(request, copies, *, filename_hint):
+    from .label_generator import build_book_labels_pdf
+
+    library = request.user.library
     try:
         pdf_bytes, filename = build_book_labels_pdf(
             copies,
-            library_name=lib_name,
-            filename_hint="catalogue",
+            library_name=library.library_name or "Dooars Granthika",
+            library_logo=library.library_logo,
+            filename_hint=filename_hint,
         )
     except ValueError as exc:
-        messages.error(request, str(exc))
-        return redirect("books:book_list")
+        return HttpResponse(str(exc), status=400)
 
-    resp = HttpResponse(pdf_bytes, content_type="application/pdf")
-    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return resp
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    is_inline_preview = request.GET.get("inline") == "1"
+    disposition = "inline" if is_inline_preview else "attachment"
+    response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+    if is_inline_preview:
+        # The global policy denies all framing; allow only our same-origin PDF preview iframe.
+        response["X-Frame-Options"] = "SAMEORIGIN"
+    return response
+
+
+def _render_label_preview(request, copies, *, pdf_path, title, selected_book_ids=None):
+    from .label_generator import (
+        BOOK_STICKER_SIZE_MM,
+        COPY_STICKER_SIZE_MM,
+        calculate_label_layout,
+    )
+
+    copy_count = copies.count()
+    layout = calculate_label_layout(copy_count) if copy_count else None
+
+    query = request.GET.copy()
+    for parameter in (
+        "inline", "width", "height", "main_width", "main_height", "spine_width", "spine_height",
+    ):
+        query.pop(parameter, None)
+    pdf_download_url = f"{pdf_path}?{query.urlencode()}" if query else pdf_path
+    query["inline"] = "1"
+    return render(request, "books/label_preview.html", {
+        "preview_title": title,
+        "copy_count": copy_count,
+        "copy_width": COPY_STICKER_SIZE_MM[0],
+        "copy_height": COPY_STICKER_SIZE_MM[1],
+        "book_width": BOOK_STICKER_SIZE_MM[0],
+        "book_height": BOOK_STICKER_SIZE_MM[1],
+        "page_count": layout["page_count"] if layout else 0,
+        "page_capacity": layout["page_capacity"] if layout else 20,
+        "grid_description": (
+            f"{layout['columns']} × {layout['rows']}"
+            if layout else "2 × 10"
+        ),
+        "pdf_download_url": pdf_download_url,
+        "pdf_preview_url": f"{pdf_path}?{query.urlencode()}",
+        "selected_book_ids": [str(value) for value in (selected_book_ids or [])],
+        "selected_copy_ids": request.GET.getlist("copy_id"),
+        "selected_batch_id": request.GET.get("batch_id", ""),
+        "filter_q": request.GET.get("q", ""),
+        "filter_category": request.GET.get("category", ""),
+        "filter_stock": request.GET.get("stock", ""),
+        "empty_message": "No physical copies match this selection." if not copy_count else "",
+    })
 

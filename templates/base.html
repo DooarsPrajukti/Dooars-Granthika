@@ -11,12 +11,16 @@
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
   
   <!-- Base CSS -->
-  <link rel="stylesheet" href="{% static 'css/base.css' %}?v=4" />
+  <link rel="stylesheet" href="{% static 'css/design_tokens.css' %}?v=20261224f" />
+  <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261224f" />
   
   <!-- Page-specific CSS (loaded after base styles) -->
   {% block extra_css %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261224g" />
+  <link rel="stylesheet" href="{% static 'css/core/public_shell.css' %}?v=20261225a" />
+  {% if request.resolver_match.namespace == 'portal' %}<link rel="stylesheet" href="{% static 'css/portal/portal_buttons.css' %}?v=20261224f" />{% endif %}
 </head>
-<body>
+<body class="{% if request.resolver_match.url_name == 'home' or request.resolver_match.url_name == 'features' or request.resolver_match.url_name == 'about' or request.resolver_match.url_name == 'pricing' or request.resolver_match.url_name == 'faq' or request.resolver_match.url_name == 'contact' or request.resolver_match.url_name == 'privacy' or request.resolver_match.url_name == 'terms' %}public-site {% endif %}{% if request.resolver_match.url_name == 'home' %}home-route {% endif %}{% if request.resolver_match.namespace == 'portal' %}portal-route{% endif %}">
   <!-- Header/Navigation -->
   {% block header %}
   <header class="main-header">
@@ -32,7 +36,7 @@
       </div>
       
       <!-- Hamburger Button -->
-      <button class="hamburger" id="hamburgerBtn" aria-label="Toggle menu" aria-expanded="false">
+      <button type="button" class="hamburger" id="hamburgerBtn" aria-label="Toggle menu" aria-expanded="false">
         <span class="hamburger-bar"></span>
         <span class="hamburger-bar"></span>
         <span class="hamburger-bar"></span>
@@ -40,22 +44,23 @@
 
       <nav class="main-nav" id="mainNav">
         <a href="{% url 'home' %}" class="nav-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}">Home</a>
+        <a href="{% url 'features' %}" class="nav-link {% if request.resolver_match.url_name == 'features' %}active{% endif %}">Features</a>
         <a href="{% url 'about' %}" class="nav-link {% if request.resolver_match.url_name == 'about' %}active{% endif %}">About</a>
         <a href="{% url 'pricing' %}" class="nav-link {% if request.resolver_match.url_name == 'pricing' %}active{% endif %}">Pricing</a>
+        <a href="{% url 'faq' %}" class="nav-link {% if request.resolver_match.url_name == 'faq' %}active{% endif %}">FAQ</a>
         <a href="{% url 'contact' %}" class="nav-link {% if request.resolver_match.url_name == 'contact' %}active{% endif %}">Contact</a>
 
         <!-- Auth buttons shown only inside hamburger on mobile -->
         <div class="mobile-auth-buttons">
           {% if user.is_authenticated %}
             {% if user.is_superuser or user.staff_profile %}
-              <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Dashboard</a>
-              <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+              <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
             {% elif user.member_profile %}
               <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
-              <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+              <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
             {% else %}
               <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
-              <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+              <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
             {% endif %}
           {% else %}
             <a href="{% url 'accounts:signin' %}" class="btn btn-primary">Sign In</a>
@@ -68,14 +73,13 @@
       <div class="auth-buttons">
         {% if user.is_authenticated %}
           {% if user.is_superuser or user.staff_profile %}
-            <a href="{% url 'superuser:dashboard' %}" class="btn btn-primary">Dashboard</a>
-            <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+            <form method="post" action="{% url 'superuser:logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
           {% elif user.member_profile %}
             <a href="{% url 'portal:portal_home' %}" class="btn btn-primary">My Portal</a>
-            <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+            <form method="post" action="{% url 'portal:portal_logout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
           {% else %}
             <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-primary">Dashboard</a>
-            <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-outline">Logout</button></form>
+            <form method="post" action="{% url 'accounts:signout' %}" style="display:inline;margin:0;">{% csrf_token %}<button type="submit" class="btn btn-logout">Logout</button></form>
           {% endif %}
         {% else %}
           <a href="{% url 'accounts:signin' %}" id="loginBtn" class="btn btn-primary">Sign In</a>
@@ -106,8 +110,10 @@
         <h4>Quick Links</h4>
         <ul>
           <li><a href="{% url 'home' %}">Home</a></li>
+          <li><a href="{% url 'features' %}">Features</a></li>
           <li><a href="{% url 'about' %}">About</a></li>
           <li><a href="{% url 'pricing' %}">Pricing</a></li>
+          <li><a href="{% url 'faq' %}">FAQ</a></li>
           <li><a href="{% url 'contact' %}">Contact</a></li>
         </ul>
       </div>
@@ -124,9 +130,11 @@
         <h4>Contact</h4>
         <p>Email: <a href="mailto:{{ site_cfg.support_email }}" style="color:rgba(255,255,255,0.8)">{{ site_cfg.support_email }}</a></p>
         <p>Phone: {{ site_cfg.support_phone }}</p>
+        {% if request.resolver_match.url_name == 'home' %}
         <div class="footer-login-wrap">
-          <a href="{% url 'superuser:login' %}" class="btn-footer-login">{{ site_cfg.footer_login_label }}</a>
+          <a href="{% url 'company_staff_login' %}" class="btn-footer-login">Company Access</a>
         </div>
+        {% endif %}
       </div>
     </div>
     
@@ -145,5 +153,6 @@
   
   <!-- Inline JavaScript (loaded last) -->
   {% block inline_js %}{% endblock %}
+  <script src="{% static 'js/table_overflow.js' %}?v=20261224b"></script>
 </body>
 </html>

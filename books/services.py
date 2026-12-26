@@ -32,16 +32,19 @@ Rules:
     BookCopy.copy_id and by SELECT FOR UPDATE inside generate_book_copy_ids.
   • generate_book_copy_ids() is the primary public function.
   • create_book_copies() generates IDs and bulk-creates BookCopy rows,
-    assigning copy_number sequentially within the parent book.
+    assigning permanent copy numbers by subject, author, and title.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import time
+import unicodedata
 from datetime import date
 from typing import TYPE_CHECKING, Union
 
-from django.db import transaction
-from django.db.models import Max
+from django.db import OperationalError, connection, transaction
 
 if TYPE_CHECKING:
     from .models import BookCopy
@@ -217,6 +220,9 @@ def create_book_copies(
     book,
     library_or_code: Union[str, object],
     quantity: int,
+    *,
+    registration_batch=None,
+    batch_source: str = "registration",
 ) -> list["BookCopy"]:
     """
     Generate IDs and bulk-create *quantity* BookCopy records for *book*.
@@ -236,25 +242,47 @@ def create_book_copies(
     list[BookCopy]
         The newly created BookCopy instances (in copy_id order).
     """
-    from .models import BookCopy
+    from .models import BookCopy, BookCopySequence, BookRegistrationBatch
 
     if quantity < 1:
         raise ValueError(f"quantity must be ≥ 1; got {quantity!r}")
 
     with transaction.atomic():
-        existing_max = (
-            BookCopy.objects
-            .filter(book=book)
-            .aggregate(max_num=Max("copy_number"))["max_num"]
-        ) or 0
+        _lock_owner_for_copy_creation(book)
+        if registration_batch is None:
+            registration_batch = BookRegistrationBatch.objects.create(
+                owner_id=book.owner_id,
+                source=batch_source,
+            )
+        elif registration_batch.owner_id != book.owner_id:
+            raise ValueError("Registration batch must belong to the book's library.")
+
+        category_name = book.category.name if book.category_id else ""
+        key_parts = [_normalise_sequence_part(value) for value in (
+            category_name, book.author, book.title,
+        )]
+        sequence_key = hashlib.sha256(
+            json.dumps(key_parts, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+        sequence, _ = BookCopySequence.objects.get_or_create(
+            owner_id=book.owner_id,
+            sequence_key=sequence_key,
+            defaults={"next_number": 1},
+        )
+        sequence = BookCopySequence.objects.select_for_update().get(pk=sequence.pk)
+        start_number = sequence.next_number
+        sequence.next_number = start_number + quantity
+        sequence.save(update_fields=["next_number", "updated_at"])
 
         ids = generate_book_copy_ids(library_or_code, quantity)
 
         copies = BookCopy.objects.bulk_create([
             BookCopy(
                 book        = book,
+                registration_batch=registration_batch,
                 copy_id     = copy_id,
-                copy_number = existing_max + offset + 1,
+                copy_number = start_number + offset,
                 status      = BookCopy.Status.AVAILABLE,
             )
             for offset, copy_id in enumerate(ids)
@@ -263,3 +291,32 @@ def create_book_copies(
             copies[0]._sync_book_copy_counts()
 
     return copies
+
+
+def _normalise_sequence_part(value: str) -> str:
+    """Normalise bibliographic text so equivalent spacing/case share a sequence."""
+    return " ".join(unicodedata.normalize("NFKC", value or "").split()).casefold()
+
+
+def _lock_owner_for_copy_creation(book) -> None:
+    """Serialize copy creation per library, including on SQLite without row locks."""
+    owner_model = book._meta.get_field("owner").remote_field.model
+    if connection.vendor == "sqlite":
+        table = connection.ops.quote_name(owner_model._meta.db_table)
+        pk_column = connection.ops.quote_name(owner_model._meta.pk.column)
+        deadline = time.monotonic() + 10
+        with connection.cursor() as cursor:
+            while True:
+                try:
+                    cursor.execute(
+                        f"UPDATE {table} SET {pk_column} = {pk_column} WHERE {pk_column} = %s",
+                        [book.owner_id],
+                    )
+                    break
+                except OperationalError as exc:
+                    if "locked" not in str(exc).lower() or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+        return
+
+    owner_model._default_manager.select_for_update().get(pk=book.owner_id)

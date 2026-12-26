@@ -1,28 +1,32 @@
 {% extends "superuser/superuser_dashboard_base.html" %}
+{% load static %}
 {% block title %}Edit Plan — {{ plan.name }}{% endblock %}
 {% block breadcrumb %}Edit Plan{% endblock %}
 {% block nav_plans %}active{% endblock %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% get_static_prefix %}css/superuser/plan_builder.css?v=20261225a">{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Edit Plan: {{ plan.name }}</h1>
-    <p class="page-subtitle">Update pricing, limits, and settings for this plan.</p>
+    <h1 class="page-title">Edit Plan{% if plan.name %}: {{ plan.name }}{% else %}: Draft{% endif %}</h1>
+    <p class="page-subtitle">Update this plan?s details, usage limits, and independently selected features.</p>
   </div>
   <div class="page-actions">
+    <a href="{% url 'superuser:plan_duplicate' plan.pk %}" class="btn btn-secondary">Duplicate as Draft</a>
     <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-danger">Delete Plan</a>
     <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">← Back</a>
   </div>
 </div>
 
-<div style="display:grid; grid-template-columns: 1fr 360px; gap: 20px;">
+<div class="plan-editor-layout">
   <form method="post" data-confirm>
     {% csrf_token %}
     <div class="card">
       <div class="card-header">
         <span class="card-title">Plan Information</span>
         <span class="badge badge-{% if plan.is_active %}active{% else %}neutral{% endif %}">
-          {% if plan.is_active %}Active{% else %}Inactive{% endif %}
+          {% if plan.is_draft %}Draft{% elif plan.is_active %}Published{% else %}Inactive{% endif %}
         </span>
       </div>
       <div class="card-body">
@@ -45,6 +49,7 @@
           {{ form.description }}
         </div>
 
+        <h2 class="plan-section-title">Pricing &amp; Billing</h2>
         <div class="form-row-3">
           <div class="form-group">
             <label class="form-label">Price (₹) <span class="required">*</span></label>
@@ -66,6 +71,8 @@
           </div>
         </div>
 
+        <h2 class="plan-section-title">Usage Limits</h2>
+        <div class="plan-limit-note">Blank limits are treated as Unlimited by the existing subscription rules. Review and confirm this before publishing.</div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Max Members</label>
@@ -85,66 +92,17 @@
             {{ form.max_book_copies }}
             <div class="form-hint">Leave blank for unlimited.</div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Max Staff</label>
-            {{ form.max_staff }}
-            <div class="form-hint">Leave blank for unlimited.</div>
-          </div>
         </div>
 
-        <div class="form-group" style="margin-top:8px;">
-          <label class="form-label">Portal &amp; Section Access (Superuser Control)</label>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px; padding:12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:14px;">
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_student_portal }}
-              <span><strong>Student Portal</strong><br><small style="color:var(--text-muted);">Institution only: login credentials, loans &amp; classrooms</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_teacher_portal }}
-              <span><strong>Teacher Portal &amp; Classrooms</strong><br><small style="color:var(--text-muted);">Institution only: classrooms &amp; study materials</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_member_portal }}
-              <span><strong>Member Portal (Rural/Urban)</strong><br><small style="color:var(--text-muted);">Stock, rent status, catalog &amp; time periods</small></span>
-            </label>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:13px;">
-              {{ form.allow_advance_booking }}
-              <span><strong>Book Pre-Booking &amp; Alerts</strong><br><small style="color:var(--text-muted);">In-app + email alert when book is returned</small></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Other Plan Features</label>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px; padding:10px 12px; background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:12px; font-size:12.5px;">
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_reports }} Reports &amp; Analytics</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_export }} Data Export</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_email_reminders }} Email Reminders</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_sms }} SMS Alerts</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_api_access }} API Access</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.allow_custom_branding }} Custom Branding</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.priority_support }} Priority Support</label>
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">{{ form.is_popular }} Mark Most Popular</label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">Status</label>
-          <div style="display:flex; align-items:center; gap:10px; padding:10px 0;">
-            {{ form.is_active }}
-            <label for="{{ form.is_active.id_for_label }}" style="cursor:pointer; font-size:13.5px; color:var(--text-secondary);">
-              Active — visible and available for new subscriptions
-            </label>
-          </div>
-        </div>
+        {% include "superuser/subscriptions/_feature_builder.html" %}
 
       </div>
-      <div class="card-footer" style="display:flex; justify-content:flex-end; gap:10px;">
+      <div class="card-footer plan-actions">
         <a href="{% url 'superuser:plans_list' %}" class="btn btn-ghost">Cancel</a>
-        <button type="submit" class="btn btn-primary">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-          Save Changes
-        </button>
+        {% if plan.is_draft %}<button type="submit" name="plan_action" value="draft" class="btn btn-secondary">Save as Draft</button>{% endif %}
+        <button type="button" class="btn btn-ghost" id="preview-plan">Preview</button>
+        <button type="submit" name="plan_action" value="save" class="btn btn-secondary">Save Changes</button>
+        {% if not plan.is_active or plan.is_draft %}<button type="submit" name="plan_action" value="publish" class="btn btn-primary">Activate / Publish</button>{% endif %}
       </div>
     </div>
   </form>
@@ -169,7 +127,7 @@
           </div>
           <div>
             <div class="dl-label">Duration</div>
-            <div class="dl-value mono" style="margin-top:4px;">{{ plan.duration_days }} days</div>
+            <div class="dl-value mono" style="margin-top:4px;">{{ plan.duration_label }}</div>
           </div>
           <div>
             <div class="dl-label">Created</div>
@@ -189,19 +147,17 @@
         <div style="display:flex; flex-direction:column; gap:10px; font-size:13px; color:var(--text-secondary);">
           <div style="display:flex; justify-content:space-between;">
             <span>Members</span>
-            <span class="mono">{% if plan.max_members %}{{ plan.max_members }}{% else %}∞{% endif %}</span>
+            <span class="mono">{% if plan.max_members is None %}∞{% else %}{{ plan.max_members }}{% endif %}</span>
           </div>
           <div style="display:flex; justify-content:space-between;">
             <span>Books</span>
-            <span class="mono">{% if plan.max_books %}{{ plan.max_books }}{% else %}∞{% endif %}</span>
+            <span class="mono">{% if plan.max_books is None %}∞{% else %}{{ plan.max_books }}{% endif %}</span>
           </div>
           <div style="display:flex; justify-content:space-between;">
             <span>Book Copies</span>
-            <span class="mono">{% if plan.max_book_copies %}{{ plan.max_book_copies }}{% else %}∞{% endif %}</span>
+            <span class="mono">{% if plan.max_book_copies is None %}∞{% else %}{{ plan.max_book_copies }}{% endif %}</span>
           </div>
           <div style="display:flex; justify-content:space-between;">
-            <span>Staff</span>
-            <span class="mono">{% if plan.max_staff %}{{ plan.max_staff }}{% else %}∞{% endif %}</span>
           </div>
         </div>
       </div>

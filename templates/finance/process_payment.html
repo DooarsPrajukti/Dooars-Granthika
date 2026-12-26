@@ -258,6 +258,25 @@
               Confirm &amp; Collect Payment
             </button>
           </form>
+
+          {% if razorpay_ready and fine and fine.status == 'unpaid' %}
+          <div style="margin-top:16px;padding-top:16px;border-top:1px solid #e2e8f0;">
+            <div style="font-size:0.82rem;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-weight:600;">
+              Test Mode — No Real Money Will Be Charged.
+            </div>
+            <button type="button" id="adminRazorpayPayBtn" class="pp-submit-btn" style="background:#06b6d4;color:#ffffff;" data-fine-id="{{ fine.fine_id }}">
+              Pay Online with Razorpay (Test Mode) — ₹{{ fine.amount }}
+            </button>
+            <div id="adminRazorpayNotice" role="alert" style="margin-top:8px;font-size:0.85rem;color:#b91c1c;font-weight:600;" hidden></div>
+            <form id="adminRazorpayCallbackForm" method="post" action="{% url 'finance:payment_success' %}" style="display:none;">
+              {% csrf_token %}
+              <input type="hidden" name="fine_id" id="adminCbFineId" value="{{ fine.fine_id }}">
+              <input type="hidden" name="razorpay_order_id" id="adminCbOrderId">
+              <input type="hidden" name="razorpay_payment_id" id="adminCbPaymentId">
+              <input type="hidden" name="razorpay_signature" id="adminCbSignature">
+            </form>
+          </div>
+          {% endif %}
         </div>
       </div>
       {% endif %}
@@ -381,4 +400,75 @@
   };
 })();
 </script>
+{% if razorpay_ready and fine and fine.status == 'unpaid' %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+(function () {
+  const payBtn = document.getElementById('adminRazorpayPayBtn');
+  const notice = document.getElementById('adminRazorpayNotice');
+  if (!payBtn) return;
+
+  function showNotice(msg) {
+    if (notice) { notice.textContent = msg; notice.hidden = false; }
+  }
+
+  payBtn.addEventListener('click', async function () {
+    if (payBtn.disabled) return;
+    if (notice) { notice.hidden = true; notice.textContent = ''; }
+    const orig = payBtn.textContent;
+    payBtn.disabled = true;
+    payBtn.textContent = 'Starting Razorpay Test Checkout…';
+
+    const fd = new FormData();
+    fd.append('fine_id', payBtn.dataset.fineId);
+    fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+
+    try {
+      const res = await fetch("{% url 'finance:create_online_order' %}", {
+        method: 'POST',
+        body: fd,
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start online test order.');
+      if (typeof Razorpay === 'undefined') throw new Error('Razorpay Checkout script failed to load.');
+
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: 'INR',
+        name: data.member || 'Dooars Granthika',
+        description: 'Library Fine ' + data.fine_id + ' (Test Mode)',
+        order_id: data.order_id,
+        theme: { color: '#06b6d4' },
+        handler: function (resp) {
+          document.getElementById('adminCbFineId').value = data.fine_id;
+          document.getElementById('adminCbOrderId').value = resp.razorpay_order_id;
+          document.getElementById('adminCbPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('adminCbSignature').value = resp.razorpay_signature;
+          document.getElementById('adminRazorpayCallbackForm').submit();
+        },
+        modal: {
+          ondismiss: function () {
+            showNotice('Payment cancelled. Fine remains unpaid.');
+            payBtn.disabled = false;
+            payBtn.textContent = orig;
+          }
+        }
+      });
+      rzp.on('payment.failed', function (resp) {
+        showNotice((resp && resp.error && resp.error.description) || 'Test payment failed. No receipt issued.');
+        payBtn.disabled = false;
+        payBtn.textContent = orig;
+      });
+      rzp.open();
+    } catch (err) {
+      showNotice(err.message || 'Unable to start Razorpay test checkout.');
+      payBtn.disabled = false;
+      payBtn.textContent = orig;
+    }
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

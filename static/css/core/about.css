@@ -266,15 +266,16 @@
   position: relative; z-index: 1;
   opacity: 0;
   animation: fadeInUp 0.7s ease-out 0.4s forwards;
-  background: white;
-  color: var(--blue-700);
+  background: #FFFFFF;
+  color: #1D4ED8;
+  border: 1.5px solid #FFFFFF;
   font-weight: 700;
   box-shadow: 0 8px 24px rgba(0,0,0,0.2);
 }
 
 .cta-section .btn:hover {
-  background: var(--blue-50);
-  color: var(--blue-800);
+  background: #EFF6FF;
+  color: #1E40AF;
 }
 
 /* Animations */

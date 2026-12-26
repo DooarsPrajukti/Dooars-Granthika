@@ -12,11 +12,11 @@
 .topbar-right, .top-bar .top-bar-actions { display: flex; align-items: center; gap: .75rem; }
 .btn-topbar {
   display: inline-flex; align-items: center; gap: .45rem;
-  padding: .5rem 1rem; background: #1d4ed8; color: #fff;
-  border-radius: .5rem; font-size: .82rem; font-weight: 600;
+  padding: .55rem 1.05rem; background: #009EAE; color: #fff;
+  border-radius: .55rem; font-size: .82rem; font-weight: 600;
   text-decoration: none; transition: background .2s;
 }
-.btn-topbar:hover { background: #1e40af; }
+.btn-topbar:hover { background: #008493; color: #fff; }
 
 /* ── Empty ───────────────────────────────────────────────────── */
 .ms-empty {
@@ -29,11 +29,11 @@
 .ms-empty p    { font-size: .88rem; color: #6b7280; margin-bottom: 1.5rem; }
 .btn-primary-lg {
   display: inline-flex; align-items: center; gap: .5rem;
-  padding: .75rem 1.75rem; background: #1d4ed8; color: #fff;
+  padding: .75rem 1.75rem; background: #009EAE; color: #fff;
   border-radius: .65rem; font-size: .9rem; font-weight: 600;
   text-decoration: none; transition: background .2s;
 }
-.btn-primary-lg:hover { background: #1e40af; }
+.btn-primary-lg:hover { background: #008493; color: #fff; }
 
 /* ── Status banner ───────────────────────────────────────────── */
 .ms-status-bar {

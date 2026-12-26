@@ -6,357 +6,426 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Library Registration — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
-  <link rel="stylesheet" href="{% static 'css/accounts/sign_up.css' %}?v=20261222a" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
 </head>
 <body>
+  <header class="auth-topbar">
+    <div class="auth-topbar-inner">
+      <a href="{% url 'home' %}" class="auth-topbar-brand">
+        {% include "components/auth/_brand_logo.html" %}
+        <span>{{ site_cfg.site_name }}</span>
+      </a>
+      <nav class="auth-topbar-nav" aria-label="Registration navigation">
+        <a href="{% url 'accounts:admin_signin' %}" class="auth-nav-pill is-active">Admin Sign In</a>
+        <a href="{% url 'accounts:signin' %}" class="auth-nav-pill">Member Sign In</a>
+      </nav>
+    </div>
+  </header>
 
-<div class="auth-wrapper">
-  <div class="register-container">
-    <div class="logo-section">
-      <div class="logo-container">
-        <span class="logo-icon"><img src="{% url 'site_logo' %}"
-             alt="{{ site_cfg.site_name }}"
-             width="70"
-             height="70"></span>
-      </div>
-      <div class="logo-text">{{ site_cfg.site_name }}</div>
+  <main class="auth-page-container" style="max-width:920px;">
+    <div class="auth-page-hero">
+      <span class="auth-eyebrow">Institution &amp; Library Onboarding</span>
+      <h1>Register Your Library</h1>
+      <p>Set up your dedicated library workspace on {{ site_cfg.site_name }} and verify via Email OTP (no password needed).</p>
     </div>
 
-    <div class="header-section">
-      <h2>Library Registration</h2>
-      <p class="subtitle">Register your library and verify via Email OTP (no password needed)</p>
-    </div>
+    <section class="auth-card is-wide" aria-label="Library registration">
+      {% include "components/auth/_alerts.html" %}
+      <div id="status-msg" class="auth-alert error is-hidden" role="alert"></div>
 
-    {% if messages %}
-      {% for message in messages %}
-        <div id="status-msg" class="status {{ message.tags|default:'info' }}">{{ message }}</div>
-      {% endfor %}
-    {% else %}
-      <div id="status-msg" class="status"></div>
-    {% endif %}
+      {% if pending %}
+        <div class="auth-alert" role="status">
+          <span>
+            We sent a 6-digit verification OTP to <strong>{{ pending.masked_email }}</strong> for
+            <strong>{{ pending.library_name }}</strong>.
+          </span>
+        </div>
 
-    {% if pending %}
-    <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:14px 16px; border-radius:12px; font-size:13.5px; margin-bottom:20px;">
-      We sent a 6-digit verification OTP to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.library_name }}</strong>.
-    </div>
+        <form method="post" id="otpVerifyRegistrationForm" data-auth-form novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="verify_otp" />
 
-    <form method="post" id="otpVerifyRegistrationForm" novalidate>
-      {% csrf_token %}
-      <div class="form-section">
-        <div class="section-title">🔐 Email OTP Verification</div>
-        <div class="form-group">
-          <div class="input-wrapper">
-            <div class="input-icon">🔢</div>
+          <div class="auth-field" style="margin-bottom:18px;">
+            <label class="auth-label" for="otp_code">
+              Email Verification OTP <span class="auth-required">*</span>
+            </label>
             <input
               type="text"
               id="otp_code"
               name="otp_code"
-              placeholder="Enter 6-digit OTP"
+              class="auth-input auth-otp-input"
+              placeholder="000000"
               maxlength="6"
               inputmode="numeric"
               pattern="[0-9]{6}"
+              autocomplete="one-time-code"
               autofocus
               required
-              style="letter-spacing:6px; font-weight:700; text-align:center;"
             />
+            <span class="auth-hint">Once verified, your unique Library Code and Admin User ID will be generated and emailed automatically.</span>
           </div>
-        </div>
-      </div>
 
-      <button type="submit" name="action" value="verify_otp" class="btn-register" id="verifyRegOtpBtn">
-        <span class="btn-text">Verify OTP &amp; Create Library Account</span>
-      </button>
+          <button
+            type="submit"
+            name="action"
+            value="verify_otp"
+            class="auth-btn auth-btn-primary auth-btn-block"
+            id="verifyRegOtpBtn"
+            data-loading-text="Creating Library Account..."
+          >
+            <span class="auth-spinner" aria-hidden="true"></span>
+            <span class="btn-text" data-btn-label>Verify OTP &amp; Create Library Account</span>
+          </button>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; gap:10px;">
-        <button type="submit" name="action" value="reset" formnovalidate style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer;">← Edit Registration Details</button>
-        <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-size:13px; font-weight:600; padding:7px 14px; border-radius:8px; cursor:pointer;">Resend OTP</button>
-      </div>
-    </form>
-    {% else %}
-    <form method="post" id="registrationForm" novalidate enctype="multipart/form-data">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="send_otp" />
-
-      <!-- Library Information Section -->
-      <div class="form-section">
-        <div class="section-title">📚 Library Information</div>
-
-        <!-- Logo Upload -->
-        <div class="logo-upload-row">
-          <div class="logo-preview-wrap" id="logoPreviewWrap">
-            <img id="logoPreview" src="{% static 'assets/img/logo2.png' %}" alt="Library Logo" />
+          <div class="auth-actions-row" style="margin-top:14px;">
+            <button type="submit" name="action" value="reset" formnovalidate class="auth-btn auth-btn-ghost">
+              ← Edit Registration Details
+            </button>
+            <button type="submit" name="action" value="resend_otp" formnovalidate class="auth-btn auth-btn-secondary">
+              Resend OTP
+            </button>
           </div>
-          <div class="logo-upload-info">
-            <p class="logo-upload-label">Library Logo <span class="logo-optional">(Optional)</span></p>
-            <p class="logo-upload-hint">JPG or PNG · Max 2 MB · Shown on member ID cards and reports</p>
-            <label class="logo-upload-btn" for="libraryLogo">
-              <span>📁 Choose File</span>
-              <input
-                type="file"
-                id="libraryLogo"
-                name="library_logo"
-                accept="image/jpeg,image/png"
-              />
-            </label>
-            <p class="logo-file-name" id="logoFileName">No file chosen</p>
-            <p class="logo-error-message" id="logoError">Must be JPG or PNG under 2 MB</p>
-          </div>
-        </div>
+        </form>
+      {% else %}
+        <div id="signupWizard">
+          {% include "components/auth/_stepper.html" with stepper_label="Library onboarding steps" step_1_label="Library Details" step_2_label="Contact & Location" step_3_label="Admin & Terms" step_4_label="Review & OTP" %}
 
-        <div class="form-grid">
+          <form method="post" id="registrationForm" novalidate enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="send_otp" />
 
-          <div class="form-group" id="libraryName-group">
-            <div class="input-wrapper">
-              <div class="input-icon">📖</div>
-              <input
-                type="text"
-                id="libraryName"
-                name="library_name"
-                value="{{ post.library_name|default:'' }}"
-                placeholder="Library Name"
-                autofocus
-              />
+            <!-- Step 1: Library & Institution Details -->
+            <div data-signup-pane="1">
+              <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Library &amp; Institution Details</h2>
+              <p class="auth-card-subtitle" style="margin-bottom:18px;">Provide your library name, category, and official library logo.</p>
+
+              <!-- Logo Upload (Mandatory) -->
+              <div class="auth-field form-group" id="libraryLogo-group" style="padding:14px 16px; border:1px solid var(--auth-border); border-radius:var(--auth-radius-md); background:var(--auth-subtle); margin-bottom:18px;">
+                <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+                  <div class="auth-logo-wrap is-lg" id="logoPreviewWrap">
+                    <img id="logoPreview" class="auth-logo-img is-hidden" alt="Library Logo Preview" />
+                    <span id="logoPlaceholderBadge" class="auth-logo-fallback">logo</span>
+                  </div>
+                  <div style="flex:1 1 200px; min-width:0;">
+                    <label class="auth-label" for="libraryLogo" style="margin-bottom:2px;">
+                      Library Logo <span class="auth-required">*</span>
+                    </label>
+                    <div style="font-size:0.78rem; color:var(--auth-text-secondary); margin-bottom:8px;">
+                      JPG or PNG · Max 2 MB · Displayed on digital member cards and reports
+                    </div>
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                      <label class="auth-btn auth-btn-secondary" for="libraryLogo" style="min-height:38px; padding:7px 14px; font-size:0.84rem;">
+                        Choose Logo File
+                        <input type="file" id="libraryLogo" name="library_logo" accept="image/jpeg,image/png" class="is-hidden" required />
+                      </label>
+                      <span id="logoFileName" style="font-size:0.82rem; color:var(--auth-text-secondary);">No file chosen</span>
+                    </div>
+                    <div id="logoError" class="auth-field-error" style="margin-top:6px;">Library logo is required (JPG or PNG under 2 MB).</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="auth-form-grid">
+                <div class="auth-field form-group" id="libraryName-group">
+                  <label class="auth-label" for="libraryName">Library Name <span class="auth-required">*</span></label>
+                  <input
+                    type="text"
+                    id="libraryName"
+                    name="library_name"
+                    class="auth-input"
+                    value="{{ post.library_name|default:'' }}"
+                    placeholder="e.g. Dooars Central Library"
+                    autofocus
+                    required
+                  />
+                  <span class="error-message">Library name is required</span>
+                </div>
+
+                <div class="auth-field form-group" id="instituteType-group">
+                  <label class="auth-label" for="instituteType">Library / Institution Type <span class="auth-required">*</span></label>
+                  <select id="instituteType" name="institute_type" class="auth-select" required>
+                    <option value="" disabled {% if not request.POST.institute_type %}selected{% endif %}>Select Library Type</option>
+                    {% for group_label, items in library_type_groups %}
+                    <optgroup label="{{ group_label }}">
+                      {% for val, label in items %}
+                      <option value="{{ val }}" {% if request.POST.institute_type == val %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                  </select>
+                  <span class="error-message">Institution type is required</span>
+                </div>
+
+                <div class="auth-field form-group is-full" id="instituteName-group">
+                  <label class="auth-label" for="instituteName">Institution Name <span class="auth-required">*</span></label>
+                  <input
+                    type="text"
+                    id="instituteName"
+                    name="institute_name"
+                    class="auth-input"
+                    value="{{ post.institute_name|default:'' }}"
+                    placeholder="Parent school, college, university, or organisation name"
+                  />
+                  <span class="error-message">Institution name is required for academic / institutional libraries</span>
+                </div>
+              </div>
+
+              <div class="auth-actions-row">
+                <a href="{% url 'accounts:admin_signin' %}" class="auth-btn auth-btn-secondary">← Admin Sign In</a>
+                <button type="button" class="auth-btn auth-btn-primary" data-signup-next="2">Continue to Contact &amp; Location →</button>
+              </div>
             </div>
-            <div class="error-message">Library name is required</div>
-          </div>
 
-          <div class="form-group" id="instituteType-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🏛️</div>
-              <select
-                id="instituteType"
-                name="institute_type"
-              >
-                <option value="" disabled {% if not request.POST.institute_type %}selected{% endif %}>Library Type</option>
-                {% for group_label, items in library_type_groups %}
-                <optgroup label="{{ group_label }}">
-                  {% for val, label in items %}
-                  <option value="{{ val }}" {% if request.POST.institute_type == val %}selected{% endif %}>{{ label }}</option>
-                  {% endfor %}
-                </optgroup>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="error-message">Institution type is required</div>
-          </div>
+            <!-- Step 2: Contact & Location Details -->
+            <div data-signup-pane="2" class="is-hidden">
+              <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Contact &amp; Location Details</h2>
+              <p class="auth-card-subtitle" style="margin-bottom:18px;">Official email receives your registration OTP, generated Library Code, and Admin User ID.</p>
 
-          <div class="form-group" id="instituteName-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🏫</div>
-              <input
-                type="text"
-                id="instituteName"
-                name="institute_name"
-                value="{{ post.institute_name|default:'' }}"
-                placeholder="Institution Name"
-              />
-            </div>
-            <div class="error-message">Institution name is required</div>
-          </div>
+              <div class="auth-form-grid">
+                <div class="auth-field form-group" id="instituteEmail-group">
+                  <label class="auth-label" for="instituteEmail">Official Email <span class="auth-required">*</span></label>
+                  <input
+                    type="email"
+                    id="instituteEmail"
+                    name="institute_email"
+                    class="auth-input"
+                    value="{{ post.institute_email|default:'' }}"
+                    placeholder="library@institution.edu"
+                    required
+                  />
+                  <span class="error-message">Valid official email is required</span>
+                </div>
 
-        </div>
-      </div>
+                <div class="auth-field form-group" id="phoneNumber-group">
+                  <label class="auth-label" for="phoneNumber">Phone Number <span class="auth-required">*</span></label>
+                  <input
+                    type="tel"
+                    id="phoneNumber"
+                    name="phone_number"
+                    class="auth-input"
+                    value="{{ post.phone_number|default:'' }}"
+                    placeholder="+91 98765 43210"
+                    required
+                  />
+                  <span class="error-message">Enter a valid phone number</span>
+                </div>
 
-      <!-- Contact Details Section -->
-      <div class="form-section">
-        <div class="section-title">📍 Contact Details</div>
-        <div class="form-grid">
+                <div class="auth-field form-group is-full" id="address-group">
+                  <label class="auth-label" for="address">Street / Campus Address <span class="auth-required">*</span></label>
+                  <input
+                    type="text"
+                    id="address"
+                    name="address"
+                    class="auth-input"
+                    value="{{ post.address|default:'' }}"
+                    placeholder="Street address, landmark, or campus building"
+                    required
+                  />
+                  <span class="error-message">Address is required</span>
+                </div>
 
-          <div class="form-group" id="instituteEmail-group">
-            <div class="input-wrapper">
-              <div class="input-icon">📧</div>
-              <input
-                type="email"
-                id="instituteEmail"
-                name="institute_email"
-                value="{{ post.institute_email|default:'' }}"
-                placeholder="Official Email"
-              />
-            </div>
-            <div class="error-message">Valid email is required</div>
-          </div>
-
-          <div class="form-group" id="phoneNumber-group">
-            <div class="input-wrapper">
-              <div class="input-icon">📞</div>
-              <input
-                type="tel"
-                id="phoneNumber"
-                name="phone_number"
-                value="{{ post.phone_number|default:'' }}"
-                placeholder="Phone Number"
-              />
-            </div>
-            <div class="error-message">Valid phone number is required</div>
-          </div>
-
-          <div class="form-group" id="address-group">
-            <div class="input-wrapper">
-              <div class="input-icon">📍</div>
-              <input
-                type="text"
-                id="address"
-                name="address"
-                value="{{ post.address|default:'' }}"
-                placeholder="Address"
-              />
-            </div>
-            <div class="error-message">Address is required</div>
-          </div>
-
-          <div class="form-group" id="country-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🌍</div>
+                <div class="auth-field form-group" id="country-group">
+                  <label class="auth-label" for="country">Country <span class="auth-required">*</span></label>
               <select
                 id="country"
                 name="country"
+                class="auth-select"
                 data-initial="{{ request.POST.country|default:'' }}"
                 required
               >
                 <option value="" disabled selected>Country</option>
               </select>
-            </div>
-            <div class="error-message">Country is required</div>
-          </div>
+                  <span class="error-message">Country is required</span>
+                </div>
 
-          <div class="form-group" id="state-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🗺️</div>
+                <div class="auth-field form-group" id="state-group">
+                  <label class="auth-label" for="state">State <span class="auth-required">*</span></label>
               <select
                 id="state"
                 name="state"
+                class="auth-select"
                 data-initial="{{ request.POST.state|default:'' }}"
                 required
               >
                 <option value="" disabled selected>State</option>
               </select>
-            </div>
-            <div class="error-message">State is required</div>
-          </div>
+                  <span class="error-message">State is required</span>
+                </div>
 
-          <div class="form-group" id="district-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🏘️</div>
+                <div class="auth-field form-group is-full" id="district-group">
+                  <label class="auth-label" for="district">District <span class="auth-required">*</span></label>
               <select
                 id="district"
                 name="district"
+                class="auth-select"
                 data-initial="{{ request.POST.district|default:'' }}"
                 required
               >
                 <option value="" disabled selected>District</option>
               </select>
+                  <span class="error-message">District is required</span>
+                </div>
+              </div>
+
+              <div class="auth-actions-row">
+                <button type="button" class="auth-btn auth-btn-secondary" data-signup-prev="1">← Back</button>
+                <button type="button" class="auth-btn auth-btn-primary" data-signup-next="3">Continue to Admin &amp; Terms →</button>
+              </div>
             </div>
-            <div class="error-message">District is required</div>
-          </div>
 
-        </div>
-      </div>
+            <!-- Step 3: Primary Administrator & Declarations -->
+            <div data-signup-pane="3" class="is-hidden">
+              <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Primary Administrator &amp; Declarations</h2>
+              <p class="auth-card-subtitle" style="margin-bottom:18px;">Identify the authorized administrator and review registration compliance terms.</p>
 
-      <!-- Admin Account Section -->
-      <div class="form-section">
-        <div class="section-title">👤 Admin Account</div>
-        <div class="form-grid">
+              <div class="auth-form-grid" style="margin-bottom:18px;">
+                <div class="auth-field form-group" id="adminFullName-group">
+                  <label class="auth-label" for="adminFullName">Administrator Full Name <span class="auth-required">*</span></label>
+                  <input
+                    type="text"
+                    id="adminFullName"
+                    name="admin_full_name"
+                    class="auth-input"
+                    value="{{ post.admin_full_name|default:'' }}"
+                    placeholder="Full name of primary library admin"
+                    required
+                  />
+                  <span class="error-message">Administrator full name is required</span>
+                </div>
 
-          <div class="form-group" id="adminFullName-group">
-            <div class="input-wrapper">
-              <div class="input-icon">🪪</div>
-              <input
-                type="text"
-                id="adminFullName"
-                name="admin_full_name"
-                value="{{ post.admin_full_name|default:'' }}"
-                placeholder="Administrator Full Name"
-              />
+                <div class="auth-field" style="justify-content:flex-end;">
+                  <div class="auth-alert" style="margin:0;" role="note">
+                    <span><strong>Passwordless Setup:</strong> Your Admin User ID and OTP sign-in credentials are automatically generated — no password setup needed.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style="border:1px solid var(--auth-border); border-radius:var(--auth-radius-md); padding:16px; background:var(--auth-subtle); margin-bottom:16px;">
+                <div style="font-size:0.9rem; font-weight:800; color:var(--auth-text); margin-bottom:8px;">
+                  Library Registration Declaration <span style="font-weight:500; color:var(--auth-text-secondary);">(Version 1.0)</span>
+                </div>
+                <ul style="margin:0; padding-left:18px; font-size:0.83rem; color:var(--auth-text-secondary); display:grid; gap:6px; line-height:1.55;">
+                  <li>I am at least 18 years old and authorised by the library, institution or organisation named in this application to create and administer its {{ site_cfg.site_name }} account and accept the Terms of Service on its behalf.</li>
+                  <li>The library name, type, email address, location and details supplied are accurate, current and not misleading.</li>
+                  <li>I will use the library account, Library Code, User ID and Email OTP only for authorised purposes and protect access to the registered email.</li>
+                  <li>I am authorised to manage staff and members and obtain any consents required before uploading personal data, photos, or documents.</li>
+                  <li>The library collects only information necessary for library administration, avoiding unnecessary financial, health, or biometric data.</li>
+                  <li>The library is responsible for its borrowing rules, fine rates, working days, notification settings, and institutional compliance.</li>
+                </ul>
+              </div>
+
+              <div class="auth-field form-group" id="declaration-group" style="gap:10px;">
+                <label class="auth-checkbox-card" for="declaration_terms">
+                  <input type="checkbox" id="declaration_terms" name="declaration_terms" value="accepted" {% if post.declaration_terms == 'accepted' %}checked{% endif %} />
+                  <span style="font-size:0.86rem; color:var(--auth-text);">
+                    I have read and agree to the {{ site_cfg.site_name }}
+                    <a href="{% url 'terms' %}" target="_blank" rel="noopener" class="auth-link-strong">Terms of Service</a>,
+                    including the responsibilities of the registering library. <span class="auth-required">*</span>
+                  </span>
+                </label>
+
+                <label class="auth-checkbox-card" for="declaration_privacy">
+                  <input type="checkbox" id="declaration_privacy" name="declaration_privacy" value="accepted" {% if post.declaration_privacy == 'accepted' %}checked{% endif %} />
+                  <span style="font-size:0.86rem; color:var(--auth-text);">
+                    I have read and understood the {{ site_cfg.site_name }}
+                    <a href="{% url 'privacy' %}" target="_blank" rel="noopener" class="auth-link-strong">Privacy Policy</a>,
+                    including how account and service information may be handled. <span class="auth-required">*</span>
+                  </span>
+                </label>
+
+                <label class="auth-checkbox-card" for="declaration_authority">
+                  <input type="checkbox" id="declaration_authority" name="declaration_authority" value="accepted" {% if post.declaration_authority == 'accepted' %}checked{% endif %} />
+                  <span style="font-size:0.86rem; color:var(--auth-text);">
+                    I confirm that I am authorised to register this library and that the declarations above are true to the best of my knowledge. <span class="auth-required">*</span>
+                  </span>
+                </label>
+
+                <span class="error-message">Please accept all three required registration acknowledgements to proceed</span>
+              </div>
+
+              <div class="auth-field" style="margin-top:12px;">
+                <label class="auth-checkbox-card" for="marketing_opt_in" style="border-style:dashed; background:#FFFFFF;">
+                  <input type="checkbox" id="marketing_opt_in" name="marketing_opt_in" value="accepted" {% if post.marketing_opt_in == 'accepted' %}checked{% endif %} />
+                  <span style="font-size:0.82rem; color:var(--auth-text-secondary);">
+                    <strong>Optional communication preference</strong> (not a condition of registration): Receive product announcements and updates.
+                  </span>
+                </label>
+              </div>
+
+              <div class="auth-actions-row">
+                <button type="button" class="auth-btn auth-btn-secondary" data-signup-prev="2">← Back</button>
+                <button type="button" class="auth-btn auth-btn-primary" data-signup-next="4">Review &amp; Continue →</button>
+              </div>
             </div>
-            <div class="error-message">Full name is required</div>
-          </div>
 
-          <div class="form-group" style="display:flex; align-items:center; padding:10px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; font-size:13px; color:#1e40af;">
-            🔐 Passwordless Email OTP verification will be sent to your Official Email.
-          </div>
+            <!-- Step 4: Review & Send OTP -->
+            <div data-signup-pane="4" class="is-hidden">
+              <h2 class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Review &amp; Request Verification OTP</h2>
+              <p class="auth-card-subtitle" style="margin-bottom:18px;">Confirm your registration summary below. An OTP will be sent to your official email to activate the library.</p>
 
+              <div class="auth-review-section">
+                <div class="auth-review-head">
+                  <span class="auth-review-title">Library Details</span>
+                  <button type="button" class="auth-btn auth-btn-ghost" data-signup-jump="1">Edit</button>
+                </div>
+                <div class="auth-kv-grid">
+                  <div><div class="auth-kv-label">Library Name</div><div class="auth-kv-value" data-signup-review="libraryName">—</div></div>
+                  <div><div class="auth-kv-label">Library Type</div><div class="auth-kv-value" data-signup-review="instituteType">—</div></div>
+                  <div id="review-inst-row"><div class="auth-kv-label">Institution Name</div><div class="auth-kv-value" data-signup-review="instituteName">—</div></div>
+                  <div><div class="auth-kv-label">Library Logo</div><div class="auth-kv-value" data-signup-review="libraryLogo">—</div></div>
+                </div>
+              </div>
+
+              <div class="auth-review-section">
+                <div class="auth-review-head">
+                  <span class="auth-review-title">Contact &amp; Location</span>
+                  <button type="button" class="auth-btn auth-btn-ghost" data-signup-jump="2">Edit</button>
+                </div>
+                <div class="auth-kv-grid">
+                  <div><div class="auth-kv-label">Official Email</div><div class="auth-kv-value" data-signup-review="instituteEmail">—</div></div>
+                  <div><div class="auth-kv-label">Phone Number</div><div class="auth-kv-value" data-signup-review="phoneNumber">—</div></div>
+                  <div style="grid-column:1 / -1;"><div class="auth-kv-label">Address</div><div class="auth-kv-value" data-signup-review="address">—</div></div>
+                  <div><div class="auth-kv-label">District &amp; State</div><div class="auth-kv-value" data-signup-review="districtState">—</div></div>
+                  <div><div class="auth-kv-label">Country</div><div class="auth-kv-value" data-signup-review="country">—</div></div>
+                </div>
+              </div>
+
+              <div class="auth-review-section">
+                <div class="auth-review-head">
+                  <span class="auth-review-title">Administrator &amp; Consent</span>
+                  <button type="button" class="auth-btn auth-btn-ghost" data-signup-jump="3">Edit</button>
+                </div>
+                <div class="auth-kv-grid">
+                  <div><div class="auth-kv-label">Administrator Name</div><div class="auth-kv-value" data-signup-review="adminFullName">—</div></div>
+                  <div><div class="auth-kv-label">Declarations v1.0</div><div class="auth-kv-value" style="color:var(--auth-success);">Accepted (Terms, Privacy, Authority)</div></div>
+                </div>
+              </div>
+
+              <div id="submit-error-hint" class="auth-alert error is-hidden"></div>
+
+              <div class="auth-actions-row">
+                <button type="button" class="auth-btn auth-btn-secondary" data-signup-prev="3">← Back</button>
+                <button type="submit" class="auth-btn auth-btn-primary" id="registerBtn">
+                  <span class="auth-spinner" aria-hidden="true"></span>
+                  <span class="btn-text">Send Verification OTP</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      {% endif %}
+
+      <div class="auth-card-links">
+        <div class="auth-link-row">
+          <span>Already registered a library?</span>
+          <a class="auth-link-strong" href="{% url 'accounts:admin_signin' %}">Admin Sign In →</a>
         </div>
       </div>
+    </section>
+  </main>
 
-      <!-- Library Registration Declaration Section (Part A · v1.0) -->
-      <div class="form-section">
-        <div class="section-title">📋 Library Registration Declaration <span style="font-size:12px; font-weight:500; color:#64748b;">(Version 1.0)</span></div>
-
-        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px 16px; margin-bottom:14px; font-size:13px; color:#334155; line-height:1.6;">
-          <p style="font-weight:700; color:#0f172a; margin:0 0 8px;">Declaration by the registering library representative:</p>
-          <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px;">
-            <li>I am at least 18 years old and am authorised by the library, institution or organisation named in this application to create and administer its {{ site_cfg.site_name }} account, accept the Terms of Service on its behalf, and provide accurate registration details.</li>
-            <li>The library name, library type, email address, location and other details supplied by me are accurate, current and not misleading, and I will promptly update information that changes.</li>
-            <li>I will use the library account, Library Code, User ID and Email OTP only for authorised purposes, protect access to the registered email account and never share OTPs with unauthorised persons.</li>
-            <li>I am authorised to add library staff and members and manage their information, and the library will provide notices and obtain all required consents (including parent/guardian authorisation where required by law) before collecting or uploading personal data, photos, ID documents or academic records.</li>
-            <li>The library will collect only information reasonably necessary for library administration, circulation, communication and fee/fine administration, avoiding unnecessary Aadhaar numbers, financial credentials, health or biometric data.</li>
-            <li>The library is responsible for borrowing rules, due dates, grace periods, borrow limits, fine rates, lost/damaged-book charges, working days, time zone, notification settings and its institutional compliance and decisions.</li>
-          </ul>
-        </div>
-
-        <div class="form-group" id="declaration-group">
-          <div class="declaration-box" style="display:flex; flex-direction:column; gap:10px;">
-            <label class="declaration-label" for="declaration_terms">
-              <input type="checkbox" id="declaration_terms" name="declaration_terms" value="accepted" />
-              <span class="declaration-checkmark"></span>
-              <span class="declaration-text">
-                I have read and agree to the {{ site_cfg.site_name }}
-                <a href="{% url 'terms' %}" target="_blank" rel="noopener" class="declaration-link">Terms of Service</a>,
-                including the responsibilities of the registering library. <span style="color:#dc2626;">*</span>
-              </span>
-            </label>
-
-            <label class="declaration-label" for="declaration_privacy">
-              <input type="checkbox" id="declaration_privacy" name="declaration_privacy" value="accepted" />
-              <span class="declaration-checkmark"></span>
-              <span class="declaration-text">
-                I have read and understood the {{ site_cfg.site_name }}
-                <a href="{% url 'privacy' %}" target="_blank" rel="noopener" class="declaration-link">Privacy Policy</a>,
-                including how account and service information may be handled. <span style="color:#dc2626;">*</span>
-              </span>
-            </label>
-
-            <label class="declaration-label" for="declaration_authority">
-              <input type="checkbox" id="declaration_authority" name="declaration_authority" value="accepted" />
-              <span class="declaration-checkmark"></span>
-              <span class="declaration-text">
-                I confirm that I am authorised to register this library and that the declarations above are true to the best of my knowledge. <span style="color:#dc2626;">*</span>
-              </span>
-            </label>
-          </div>
-          <div class="error-message">Please accept all three required registration acknowledgements to proceed</div>
-        </div>
-
-        <div class="form-group" style="margin-top:10px; margin-bottom:0;">
-          <div class="declaration-box" style="background:#f8fafc; border-style:dashed;">
-            <label class="declaration-label" for="marketing_opt_in">
-              <input type="checkbox" id="marketing_opt_in" name="marketing_opt_in" value="accepted" />
-              <span class="declaration-checkmark"></span>
-              <span class="declaration-text" style="font-size:12.5px; color:#475569;">
-                <strong>Optional communication preference</strong> (not a condition of registration): I would like to receive product announcements and non-essential promotional updates. I can withdraw this preference later.
-              </span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div id="submit-error-hint" class="status error" style="display:none; margin-top:12px;"></div>
-
-      <button type="submit" class="btn-register" id="registerBtn">
-        <div class="loading-spinner"></div>
-        <span class="btn-text">Send Verification OTP</span>
-      </button>
-
-      <h6 class='signup-text'>Already have an account?
-        <a class='signup-link' href="{% url 'accounts:admin_signin' %}">Admin Login here</a>
-      </h6>
-
-    </form>
-    {% endif %}
-  </div>
-</div>
-
-<script src="{% static 'js/accounts/location_cascade.js' %}?v=20261221b"></script>
-<script src="{% static 'js/accounts/sign_up.js' %}?v=20261221b"></script>
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+  <script src="{% static 'js/accounts/location_cascade.js' %}?v=20261225a"></script>
+  <script src="{% static 'js/accounts/sign_up.js' %}?v=20261225a"></script>
 </body>
 </html>

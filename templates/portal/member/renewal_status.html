@@ -1,0 +1,99 @@
+{% extends "portal/member/base_member.html" %}
+
+{% block title %}Renewal Status — {{ library.library_name }}{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Renewal Request Status{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:720px;margin:0 auto;">
+  <h2 style="margin:0 0 10px;">Membership Renewal</h2>
+
+  <p style="color:#64748b;">
+    Request: <code>{{ renewal.request_code }}</code>
+  </p>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0;">
+    <div style="background:#f8fafc;padding:14px;border-radius:10px;">
+      <small style="color:#64748b;">Renewal Period</small>
+      <div style="font-size:19px;font-weight:800;">
+        {{ renewal.billing_months }} Month(s)
+      </div>
+    </div>
+    <div style="background:#f8fafc;padding:14px;border-radius:10px;">
+      <small style="color:#64748b;">Renewal Fee</small>
+      <div style="font-size:19px;font-weight:800;">
+        ₹{{ renewal.fee_amount|floatformat:2 }}
+      </div>
+    </div>
+  </div>
+
+  <div style="margin:16px 0;">
+    <strong>Request Status:</strong>
+    <span style="display:inline-block;padding:5px 11px;border-radius:20px;background:#eff6ff;color:#1d4ed8;font-weight:700;">
+      {{ renewal.get_status_display }}
+    </span>
+  </div>
+
+  <div style="margin:16px 0;">
+    <strong>Payment Status:</strong>
+    {{ renewal.get_payment_status_display }}
+  </div>
+
+  {% if renewal.payment_reference %}
+    <p>Payment Reference: <code>{{ renewal.payment_reference }}</code></p>
+  {% endif %}
+
+  {% if renewal.receipt_number %}
+    <p>Receipt Number: <code>{{ renewal.receipt_number }}</code></p>
+  {% endif %}
+
+  {% if renewal.status == 'pending_payment' %}
+    <div class="alert alert-warning">
+      Complete the renewal payment to submit your request for approval.
+    </div>
+    <a class="btn btn-primary" href="{% url 'portal:member_renewal_payment' renewal.request_code %}">
+      Continue Payment
+    </a>
+  {% elif renewal.status == 'pending_approval' %}
+    <div class="alert alert-info">
+      Your request has been submitted. The administrator must verify payment (if applicable)
+      and approve the renewal before library access is restored.
+    </div>
+  {% elif renewal.status == 'approved' %}
+    <div class="alert alert-success">
+      Your membership has been renewed successfully.
+      {% if member.membership_expires_at %}
+        Valid until <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>.
+      {% endif %}
+      Your existing Member ID remains unchanged.
+    </div>
+    <a href="{% url 'portal:member_dashboard' %}" class="btn btn-primary">
+      Open Member Dashboard
+    </a>
+
+    {% if renewal.membership_card_email_sent %}
+      <p style="color:#166534;margin-top:14px;">Updated membership card email sent.</p>
+    {% elif renewal.membership_card_email_error %}
+      <p style="color:#92400e;margin-top:14px;">
+        Membership renewed, but the card email could not be sent. Please contact the library.
+      </p>
+    {% endif %}
+  {% elif renewal.status == 'rejected' %}
+    <div class="alert alert-danger">
+      Your renewal request was rejected.
+      {% if renewal.rejection_reason %}
+        <br>Reason: {{ renewal.rejection_reason }}
+      {% endif %}
+    </div>
+    {% if member.status == 'membership_closed' %}
+      <a href="{% url 'portal:member_renewal_request' %}" class="btn btn-primary">
+        Submit a New Renewal Request
+      </a>
+    {% endif %}
+  {% endif %}
+
+  <p style="margin-top:22px;">
+    <a href="{% url 'portal:member_dashboard' %}">Return to Dashboard</a>
+  </p>
+</div>
+{% endblock %}

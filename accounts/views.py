@@ -166,7 +166,11 @@ def _handle_otp_signin(request, *, admin_only: bool):
     base_ctx = {"is_admin_mode": admin_only}
 
     if request.method == "POST":
-        action = request.POST.get("action", "send_otp")
+        action = request.POST.get("action")
+        if not action:
+            # OTP forms may lose their submit button's action when the
+            # client-side loading state disables it before native submission.
+            action = "verify_otp" if request.POST.get("otp_code") and pending else "send_otp"
         client_ip = get_client_ip(request)
 
         if action == "reset":
@@ -427,15 +431,15 @@ def view_admin_signin(request):
 # 🚪 LOGOUT
 # ==========================================================
 @require_POST
+@never_cache
 def view_logout(request):
-    is_lib_admin = (
-        request.user.is_authenticated
-        and hasattr(request.user, "library")
-        and not hasattr(request.user, "member_profile")
-    )
     logout(request)
     messages.success(request, "Logged out successfully.")
-    return redirect("accounts:admin_signin" if is_lib_admin else "accounts:signin")
+    response = redirect("/?signed_out=1")
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response["Pragma"] = "no-cache"
+    response["Expires"] = "0"
+    return response
 
 
 # ==========================================================
@@ -448,7 +452,12 @@ def register_library(request):
     base_ctx = {"library_type_groups": Library.INSTITUTE_TYPE_CHOICES}
 
     if request.method == "POST":
-        action = request.POST.get("action", "send_otp")
+        action = (request.POST.get("action") or "").strip()
+        # The shared auth script disables the clicked submit button during the
+        # submit event. Disabled buttons are omitted from the browser's POST,
+        # so recognize an OTP submission by its code if its action is absent.
+        if not action:
+            action = "verify_otp" if request.POST.get("otp_code") else "send_otp"
         client_ip = get_client_ip(request)
 
         if action == "reset":
@@ -515,6 +524,13 @@ def register_library(request):
                 messages.error(request, err)
                 return render(request, "accounts/sign_up.html", {**base_ctx, "pending": pending, "post": {}})
 
+            try:
+                Library.phone_validator(pending.get("phone_number") or "")
+            except DjangoValidationError:
+                messages.error(request, "A valid phone number is required to register this library. Please restart registration and enter one.")
+                request.session.pop(session_key, None)
+                return redirect("accounts:signup")
+
             institute_email = pending["institute_email"]
 
             name_parts = pending["admin_full_name"].split(maxsplit=1)
@@ -568,6 +584,8 @@ def register_library(request):
                         terms_accepted_at=parsed_accepted_at,
                         declaration_acknowledgements=pending.get("acknowledgements") or {},
                     )
+                    from subscriptions.models import ensure_library_free_subscription
+                    ensure_library_free_subscription(library)
             except IntegrityError:
                 request.session.pop(session_key, None)
                 messages.error(request, "A library with this email is already registered.")
@@ -615,6 +633,7 @@ def register_library(request):
             "Library name":       library_name,
             "Library type":       institute_type,
             "Official email":     institute_email,
+            "Phone number":       phone_number,
             "Address":            address,
             "District":           district,
             "State":              state,
@@ -637,6 +656,12 @@ def register_library(request):
             messages.error(request, "Please enter a valid email address.")
             return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
+        try:
+            Library.phone_validator(phone_number)
+        except DjangoValidationError:
+            messages.error(request, "Please enter a valid phone number.")
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
+
         valid_types = Library.valid_institute_types()
         if institute_type not in valid_types:
             messages.error(request, "Invalid library type selected.")
@@ -646,19 +671,22 @@ def register_library(request):
             messages.error(request, "Institution name is required for academic/institutional libraries.")
             return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
+        if "library_logo" not in request.FILES:
+            messages.error(request, "Library logo is required. Please upload a JPG or PNG image (max 2 MB).")
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
+
         logo_b64 = None
         logo_mime = None
-        if "library_logo" in request.FILES:
-            try:
-                raw_logo, logo_mime = validate_uploaded_image(
-                    request.FILES["library_logo"],
-                    max_bytes=2 * 1024 * 1024,
-                    allowed_mimes=("image/jpeg", "image/png"),
-                )
-                logo_b64 = base64.b64encode(raw_logo).decode("ascii")
-            except ValueError as img_err:
-                messages.error(request, str(img_err))
-                return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
+        try:
+            raw_logo, logo_mime = validate_uploaded_image(
+                request.FILES["library_logo"],
+                max_bytes=2 * 1024 * 1024,
+                allowed_mimes=("image/jpeg", "image/png"),
+            )
+            logo_b64 = base64.b64encode(raw_logo).decode("ascii")
+        except ValueError as img_err:
+            messages.error(request, str(img_err))
+            return render(request, "accounts/sign_up.html", {**base_ctx, "post": p})
 
         ok_rl, err_rl = check_otp_send_rate_limit(
             scope=OTPVerification.SCOPE_LIBRARY,
@@ -765,6 +793,11 @@ def view_password_reset_confirm(request, uidb64, token):
             else:
                 user.set_password(new_pw)
                 user.save()
+                try:
+                    from core.email_service import send_password_change_confirmation_email
+                    send_password_change_confirmation_email(user)
+                except Exception:
+                    pass
                 messages.success(request, "Your password has been updated. Please sign in.")
                 return redirect("accounts:signin")
 
@@ -1375,7 +1408,22 @@ def settings_view(request):
                 raw_fee = (request.POST.get("membership_fee") or "").strip()
                 try:
                     fee_dec = Decimal(raw_fee)
-                    member_cfg.membership_fee = max(Decimal("0.00"), fee_dec.quantize(Decimal("0.01")))
+                    member_cfg.membership_fee = max(
+                        Decimal("0.00"),
+                        fee_dec.quantize(Decimal("0.01")),
+                    )
+                except (InvalidOperation, ValueError):
+                    pass
+
+                raw_monthly_fee = (
+                    request.POST.get("monthly_membership_fee") or ""
+                ).strip()
+                try:
+                    monthly_fee_dec = Decimal(raw_monthly_fee)
+                    member_cfg.monthly_membership_fee = max(
+                        Decimal("0.00"),
+                        monthly_fee_dec.quantize(Decimal("0.01")),
+                    )
                 except (InvalidOperation, ValueError):
                     pass
             member_cfg.allow_self_registration   = (not library.is_academic_institution) and (request.POST.get("allow_self_registration") == "on")
@@ -1388,6 +1436,37 @@ def settings_view(request):
             rules.teacher_borrow_limit = member_cfg.teacher_borrow_limit
             rules.save()
             messages.success(request, "Member settings saved.")
+
+        elif section == "features":
+            from subscriptions.features import sync_library_feature_settings
+            from subscriptions.models import LibraryFeatureSetting
+
+            controls = sync_library_feature_settings(library)
+            submitted = set(request.POST.getlist("enabled_feature"))
+            eligible_keys = {
+                item["feature"].key
+                for item in controls
+                if item["eligible"]
+                and item["feature"].feature_type == "boolean"
+                and item["feature"].implementation_status in ("implemented", "partial")
+            }
+            for item in controls:
+                feature = item["feature"]
+                if feature.key in eligible_keys:
+                    LibraryFeatureSetting.objects.update_or_create(
+                        library=library,
+                        feature=feature,
+                        defaults={
+                            "is_enabled": feature.key in submitted,
+                            "effective_enabled": feature.key in submitted,
+                            "plan_eligible": True,
+                            "is_locked": False,
+                        },
+                    )
+            if submitted - eligible_keys:
+                messages.warning(request, "Some selected features are locked by your plan and were not changed.")
+            else:
+                messages.success(request, "Feature controls saved. Plan-locked features remain unavailable.")
 
         # ── Subscription ──────────────────────────────────────────
         # Librarians may only toggle active/inactive.
@@ -1470,11 +1549,21 @@ def settings_view(request):
     # ── Plan feature flags for template gating ───────────────────────────
     from subscriptions.features import (
         company_plans_configured,
+        get_plan_limit,
         get_active_plan,
         library_has_feature,
+        sync_library_feature_settings,
     )
     unrestricted_mode = not company_plans_configured()
     plan = get_active_plan(library)
+    feature_groups = []
+    grouped_controls = {}
+    for item in sync_library_feature_settings(library):
+        group = item["feature"].group
+        if group.pk not in grouped_controls:
+            grouped_controls[group.pk] = {"group": group, "features": []}
+            feature_groups.append(grouped_controls[group.pk])
+        grouped_controls[group.pk]["features"].append(item)
 
     from core.gdrive_backup import get_target_drive_folder_name, oauth_is_configured
     from core.models import GoogleDriveBackupConnection
@@ -1489,7 +1578,20 @@ def settings_view(request):
         "appearance":            appearance,
         "subscription":          subscription,
         "plan":                  plan,
+        "feature_control_groups": feature_groups,
         "unrestricted_mode":     unrestricted_mode,
+        "plan_limits": {
+            "members": get_plan_limit(plan, "members") if plan else None,
+            "books": get_plan_limit(plan, "books") if plan else None,
+            "book_copies": get_plan_limit(plan, "book_copies") if plan else None,
+        },
+        "plan_feature_flags": {
+            "reports": library_has_feature(library, "reports"),
+            "data_export": library_has_feature(library, "data_export"),
+            "sms": library_has_feature(library, "sms"),
+            "email_reminders": library_has_feature(library, "email_reminders"),
+            "priority_support": library_has_feature(library, "priority_support"),
+        },
         "can_custom_branding":   library_has_feature(library, "custom_branding"),
         "can_email_reminders":   library_has_feature(library, "email_reminders"),
         "can_sms":               library_has_feature(library, "sms"),

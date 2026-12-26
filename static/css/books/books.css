@@ -25,12 +25,13 @@
   --green:  #10b981;
   --white:  #ffffff;
 
-  /* Books accent — resolves the missing --ink-* family */
-  --books-deep:   #0a1628;   /* darkest header bg    (was --ink-dark)  */
-  --books-mid:    #132035;   /* hover header bg      (was --ink-mid)   */
-  --books-dark:   #1a2e4a;   /* secondary header bg  (was --ink-deep)  */
-  --books-accent: #1a6fd4;   /* primary blue accent  (was --ink-accent)*/
-  --books-glow:   #60b4ff;   /* light blue highlight (was --ink-glow)  */
+  /* Books accent — unified Section 5 palette */
+  --books-deep:   #263445;
+  --books-mid:    #008493;
+  --books-dark:   #008493;
+  --books-accent: #009EAE;
+  --books-glow:   #00A6A6;
+  --books-blue:   #1677E8;
 
   /* Radii */
   --radius-sm: 6px;
@@ -57,47 +58,52 @@
 .breadcrumb-danger { color: var(--red); font-weight: 600; }
 
 /* ════════════════════════════════════════════════════════════
-   BOOKS PAGE HERO HEADER
-   Matches members' page-header style but with a gradient card.
+   BOOKS PAGE HEADER (Flat SaaS Reference Layout)
    ════════════════════════════════════════════════════════════ */
 .books-page-header {
-  background: linear-gradient(135deg, var(--books-deep) 0%, var(--books-dark) 55%, var(--books-accent) 100%);
-  padding: 22px 28px;
-  border-radius: var(--radius-lg);
+  background: transparent;
+  padding: 4px 0 18px 16px;
+  border: none;
+  border-bottom: 1px solid #E5E9EF;
+  border-radius: 0;
   margin-bottom: 20px;
-  position: relative; overflow: hidden;
-  box-shadow: 0 8px 28px rgba(10, 22, 40, .2);
-  display: flex; align-items: center; justify-content: space-between;
+  position: relative;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 .books-page-header::before {
   content: '';
-  position: absolute; inset: 0;
-  background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23ffffff' fill-opacity='0.025'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/svg%3E");
-  pointer-events: none;
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 18px;
+  width: 4px;
+  border-radius: 999px;
+  background: #009EAE;
 }
 .books-page-header::after {
-  content: '';
-  position: absolute; right: -60px; top: -60px;
-  width: 220px; height: 220px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, .04);
-  pointer-events: none;
+  display: none;
 }
 .books-page-header--mb { margin-bottom: 22px; }
 
 .header-text { position: relative; }
 .header-text h1 {
-  font-size: 1.45rem; font-weight: 800;
-  color: #ffffff; letter-spacing: -.02em;
+  font-size: 1.5rem; font-weight: 800;
+  color: #263445; letter-spacing: -.02em;
   display: flex; align-items: center; gap: 10px;
 }
-.header-text h1 i { opacity: .8; font-size: 1.2rem; }
+.header-text h1 i { color: #009EAE; font-size: 1.25rem; }
 .header-text p {
-  color: rgba(232, 240, 248, .75);
-  font-size: .85rem; margin-top: 5px;
+  color: #64748B;
+  font-size: .875rem; margin-top: 4px;
 }
 .header-actions {
-  display: flex; gap: 9px;
+  display: flex; gap: 8px;
+  flex-wrap: wrap;
   position: relative; flex-shrink: 0;
 }
 
@@ -106,7 +112,7 @@
    ════════════════════════════════════════════════════════════ */
 .btn {
   display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 17px;
+  padding: 9px 16px;
   border-radius: var(--radius);
   font-family: 'Inter', sans-serif;
   font-size: .84rem; font-weight: 600;
@@ -117,29 +123,29 @@
   position: relative; overflow: hidden;
 }
 .btn-primary {
-  background: linear-gradient(135deg, var(--books-accent), var(--blue-600));
+  background: #009EAE;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(26, 111, 212, .3);
+  box-shadow: 0 1px 3px rgba(0, 158, 174, .2);
 }
 .btn-primary:hover {
-  background: linear-gradient(135deg, #1457ac, var(--books-accent));
-  box-shadow: 0 4px 16px rgba(26, 111, 212, .45);
-  transform: translateY(-1px); color: #ffffff;
+  background: #008493;
+  box-shadow: 0 4px 10px rgba(0, 158, 174, .25);
+  color: #ffffff;
 }
 .btn-outline {
-  background: transparent;
-  color: var(--books-accent);
-  border: 1.5px solid #d1d5db;
+  background: #FFFFFF;
+  color: #263445;
+  border: 1px solid #E5E9EF;
 }
 .btn-outline:hover {
-  background: var(--blue-50); border-color: var(--books-accent);
-  transform: translateY(-1px); color: var(--books-accent);
+  background: #F4FAFC; border-color: #009EAE;
+  color: #009EAE;
 }
 .btn-ghost {
-  background: rgba(255, 255, 255, .12); color: #ffffff;
-  border: 1.5px solid rgba(255, 255, 255, .2);
+  background: #FFFFFF; color: #263445;
+  border: 1px solid #E5E9EF;
 }
-.btn-ghost:hover { background: rgba(255, 255, 255, .2); color: #ffffff; }
+.btn-ghost:hover { background: #F4FAFC; border-color: #009EAE; color: #009EAE; }
 .btn-danger {
   background: linear-gradient(135deg, #dc2626, var(--red));
   color: #ffffff;
@@ -275,6 +281,101 @@
 }
 .filter-select { min-width: 110px; cursor: pointer; }
 
+/* Label & Registration Batch Toolbar */
+.books-label-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #F8FAFC;
+  border: 1px solid #E5E9EF;
+  border-radius: 12px;
+}
+
+.books-batch-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 1 1 420px;
+}
+
+.books-batch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #263445;
+  white-space: nowrap;
+}
+
+.books-batch-label i {
+  color: #009EAE;
+  font-size: 13.5px;
+}
+
+.books-batch-select {
+  min-width: 260px;
+  max-width: 420px;
+  flex: 1 1 240px;
+  height: 36px;
+  padding: 6px 12px;
+  border: 1.5px solid #D5DCE6;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #263445;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.books-batch-select:focus {
+  border-color: #009EAE;
+  box-shadow: 0 0 0 3px rgba(0, 158, 174, 0.12);
+}
+
+.books-selected-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.books-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #E4F4FC;
+  color: #263445;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .books-label-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .books-batch-form,
+  .books-selected-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .books-batch-select {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+}
+
 /* Reset button — matches members btn-reset */
 .btn-reset-filter {
   padding: 9px 16px;
@@ -306,22 +407,23 @@
   min-width: 100%;
   border-collapse: collapse; font-size: .84rem;
 }
-.books-table thead { background: #f9fafb; }
+.books-table thead { background: #E4F4FC; }
 .books-table thead th {
-  background: var(--books-deep); color: #f3f4f6;
-  font-weight: 700; font-size: .7rem;
-  letter-spacing: .06em; text-transform: uppercase;
-  padding: 10px 12px; text-align: left;
+  background: #E4F4FC; color: #263445;
+  font-weight: 700; font-size: .72rem;
+  letter-spacing: .05em; text-transform: uppercase;
+  padding: 12px 14px; text-align: left;
   cursor: pointer; user-select: none;
-  transition: background .15s;
+  transition: background .15s, color .15s;
   white-space: nowrap;
+  border-bottom: 2px solid #BCE2F4;
 }
-.books-table thead th:hover { background: var(--books-mid); }
+.books-table thead th:hover { background: #D4ECF9; color: #009EAE; }
 .books-table thead th .sort-icon {
-  opacity: .35; margin-left: 5px; font-size: .65rem;
+  opacity: .55; margin-left: 5px; font-size: .68rem; color: #64748B;
 }
 .books-table thead th.sorted .sort-icon {
-  opacity: 1; color: var(--books-glow);
+  opacity: 1; color: #009EAE;
 }
 .books-table tbody tr {
   border-bottom: 1px solid #e5e7eb;
@@ -365,7 +467,9 @@
 /* Solid header backgrounds for sticky columns */
 .books-table thead th.col-sticky-status,
 .books-table thead th.col-sticky-actions {
-  background: var(--books-deep); z-index: 3;
+  background: #E4F4FC;
+  color: #263445;
+  z-index: 3;
 }
 /* Solid body backgrounds */
 .books-table tbody td.col-sticky-status,

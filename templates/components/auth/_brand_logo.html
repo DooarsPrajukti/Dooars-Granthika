@@ -1,0 +1,9 @@
+<span class="auth-logo-wrap {% if size == 'lg' %}is-lg{% endif %}">
+  <img
+    src="{% url 'site_logo' %}"
+    alt="{{ site_cfg.site_name|default:'Dooars Granthika' }} logo"
+    class="auth-logo-img"
+    onerror="this.hidden=true;this.nextElementSibling.hidden=false;"
+  />
+  <span class="auth-logo-fallback" hidden>logo</span>
+</span>

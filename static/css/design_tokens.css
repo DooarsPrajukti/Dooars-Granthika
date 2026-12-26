@@ -1,0 +1,254 @@
+/* ============================================================================
+   DOOARS GRANTHIKA — CENTRALIZED DESIGN TOKENS & SHARED UI PRIMITIVES
+   Global SaaS Palette:
+     - Main & Card Surfaces: Pure White (#FFFFFF)
+     - Sidebar Background: Warm Light Beige (#F8F5EF / #F5F1E8)
+     - Primary Cyan: #009EAE | Teal Accent: #00A6A6 | Secondary Blue: #1677E8
+     - Table Header: #E4F4FC | Borders: #E5E9EF
+     - Typography: Main Text (#263445) & Secondary Text (#64748B)
+   ============================================================================ */
+
+:root {
+  --main-bg: #FFFFFF;
+  --content-bg: #FFFFFF;
+
+  --sidebar-bg: #F8F5EF;
+  --sidebar-beige: #F5F1E8;
+  --sidebar-hover: #EFE8D8;
+  --sidebar-active: #009EAE;
+  --sidebar-active-soft: #E0F5F7;
+  --sidebar-text: #263445;
+  --sidebar-border: #E5E9EF;
+
+  --primary-color: #009EAE;
+  --primary-hover: #008493;
+  --secondary-color: #00A6A6;
+  --secondary-hover: #008B8B;
+
+  /* Brand & semantic accents */
+  --accent-blue: #1677E8;
+  --accent-cyan: #009EAE;
+  --accent-teal: #00A6A6;
+  --accent-violet: #1677E8;
+  --accent-amber: #D97706;
+  --accent-emerald: #16A34A;
+  --accent-rose: #DC2626;
+
+  --card-bg: #FFFFFF;
+  --surface-subtle: #F8FAFC;
+  --table-header-bg: #E4F4FC;
+  --border-color: #E5E9EF;
+
+  --text-primary: #263445;
+  --text-secondary: #64748B;
+
+  --success-color: #16A34A;
+  --warning-color: #D97706;
+  --danger-color: #DC2626;
+
+  --border-radius-sm: 8px;
+  --border-radius-md: 10px;
+  --border-radius-lg: 14px;
+
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
+
+  /* Standardized token aliases consumed by existing modules */
+  --bg-main: var(--main-bg);
+  --bg-base: var(--main-bg);
+  --bg-page: var(--main-bg);
+  --bg-white: var(--card-bg);
+  --bg-card: var(--card-bg);
+  --bg-surface: var(--card-bg);
+  --bg-sidebar: var(--sidebar-bg);
+  --primary: var(--primary-color);
+  --primary-dark: var(--primary-hover);
+  --accent: var(--primary-color);
+  --border-light: var(--border-color);
+  --border: var(--border-color);
+  --success: var(--success-color);
+  --warning: var(--warning-color);
+  --error: var(--danger-color);
+  --danger: var(--danger-color);
+  --radius-sm: var(--border-radius-sm);
+  --radius-md: var(--border-radius-md);
+  --radius-lg: var(--border-radius-lg);
+}
+
+/* Global focus ring for keyboard accessibility */
+:focus-visible {
+  outline: 2.5px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+/* Fallback for template buttons that do not use a component class yet. */
+button:not([class]),
+button[class=""] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--primary-color);
+  border-radius: var(--border-radius-md);
+  background: var(--primary-color);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease,
+    box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+button:not([class]):hover,
+button[class=""]:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+button:not([class]):disabled,
+button[class=""]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Keep labels readable on every filled blue primary action without breaking contextual white CTA buttons. */
+:where(.btn-primary,
+.btn--primary,
+.action-btn-primary,
+.btn-primary-lg,
+.btn-primary-sm,
+.btn-topbar,
+.btn-confirm,
+.btn-prim,
+.pb-btn--primary,
+.pr-btn--primary,
+.al-btn--primary,
+.fin-btn--primary) {
+  color: #FFFFFF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Shared reusable scanner button / inline badge / empty state / pagination */
+.dg-scanner-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--border-radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--primary-color);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.dg-scanner-trigger:hover {
+  background: #EFF6FF;
+  border-color: var(--primary-color);
+  color: var(--primary-hover);
+}
+
+/* Modern colorful section cards on pure white canvas */
+.dg-colorful-section {
+  background: #FFFFFF;
+  border: 1px solid var(--border-color);
+  border-top: 4px solid var(--accent-blue);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.dg-colorful-section--teal { border-top-color: var(--accent-teal); }
+.dg-colorful-section--violet { border-top-color: var(--accent-violet); }
+.dg-colorful-section--amber { border-top-color: var(--accent-amber); }
+.dg-colorful-section--emerald { border-top-color: var(--accent-emerald); }
+.dg-colorful-section--rose { border-top-color: var(--accent-rose); }
+
+.dg-scanner-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 6px;
+}
+
+.dg-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-color);
+  background: var(--card-bg);
+}
+
+.dg-pagination__info {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.dg-pagination__links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dg-page-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--border-radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.dg-page-link:hover {
+  border-color: var(--sidebar-bg);
+  color: var(--sidebar-active);
+  background: #ECFEFF;
+}
+
+.dg-page-link.is-active {
+  background: var(--sidebar-active);
+  border-color: var(--sidebar-active);
+  color: #FFFFFF;
+}
+
+/* White surface enforcement on dashboard & portal shells */
+body,
+.dashboard-wrapper,
+.main-content,
+.content-area,
+.app-shell,
+.main-area,
+.page-content,
+.portal-shell,
+.portal-main,
+.portal-content {
+  background-color: var(--main-bg);
+  color: var(--text-primary);
+}

@@ -1,0 +1,77 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+{% block title %}Enquiries{% endblock %}
+{% block breadcrumb %}Enquiries{% endblock %}
+{% block nav_enquiries %}active{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Enquiries</h1>
+    <p class="page-subtitle">Messages sent from the public Contact page.</p>
+  </div>
+</div>
+
+<div class="stats-grid" style="margin-bottom:20px;">
+  <div class="stat-card accent-blue"><div class="stat-label">All enquiries</div><div class="stat-value">{{ total_count }}</div></div>
+  <div class="stat-card accent-warning"><div class="stat-label">Unread</div><div class="stat-value">{{ unread_count }}</div></div>
+</div>
+
+<div class="card">
+  <form method="get" class="filters-bar">
+    <div class="filter-group">
+      <label class="filter-label" for="enquiry-status">Status</label>
+      <select id="enquiry-status" name="status" onchange="this.form.submit()">
+        <option value="all" {% if status == 'all' %}selected{% endif %}>All</option>
+        <option value="unread" {% if status == 'unread' %}selected{% endif %}>Unread</option>
+        <option value="read" {% if status == 'read' %}selected{% endif %}>Read</option>
+      </select>
+    </div>
+    <div class="filter-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="search" name="q" value="{{ search }}" placeholder="Search name, email, subject or message">
+    </div>
+    <button class="btn btn-secondary" type="submit">Search</button>
+    <div class="ml-auto" style="font-size:12px;color:var(--text-muted);">{{ enquiries.paginator.count }} shown</div>
+  </form>
+
+  <div class="table-wrapper" style="border:none;border-radius:0;">
+    <table>
+      <thead><tr><th>Sender</th><th>Subject</th><th>Message</th><th>Received</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      {% for enquiry in enquiries %}
+        <tr>
+          <td class="td-name">{{ enquiry.name }}<div class="text-muted" style="font-size:12px;font-weight:400;">{{ enquiry.email }}{% if enquiry.phone %}<br>{{ enquiry.phone }}{% endif %}{% if enquiry.organization %}<br>{{ enquiry.organization }}{% endif %}</div></td>
+          <td>{{ enquiry.get_subject_display }}</td>
+          <td style="min-width:240px;max-width:440px;white-space:normal;">
+            <details>
+              <summary style="cursor:pointer;">{{ enquiry.message|truncatechars:100 }}</summary>
+              <div style="white-space:pre-wrap;padding-top:10px;">{{ enquiry.message }}</div>
+            </details>
+          </td>
+          <td class="td-mono">{{ enquiry.submitted_at|date:"M d, Y" }}<br>{{ enquiry.submitted_at|date:"g:i A" }}</td>
+          <td>{% if enquiry.is_read %}<span class="badge badge-neutral">Read</span>{% else %}<span class="badge badge-warning">Unread</span>{% endif %}</td>
+          <td>
+            <form method="post" style="margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="enquiry_id" value="{{ enquiry.pk }}">
+              {% if enquiry.is_read %}<button class="btn btn-ghost btn-sm" name="action" value="mark_unread">Mark unread</button>{% else %}<button class="btn btn-secondary btn-sm" name="action" value="mark_read">Mark read</button>{% endif %}
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><div class="empty-title">No enquiries found</div><div class="empty-text">New messages from the Contact page will appear here.</div></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if enquiries.has_other_pages %}
+  <div class="pagination" style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;">
+    <span>Page {{ enquiries.number }} of {{ enquiries.paginator.num_pages }}</span>
+    <div>
+      {% if enquiries.has_previous %}<a class="btn btn-secondary btn-sm" href="?q={{ search|urlencode }}&amp;status={{ status }}&amp;page={{ enquiries.previous_page_number }}">Previous</a>{% endif %}
+      {% if enquiries.has_next %}<a class="btn btn-secondary btn-sm" href="?q={{ search|urlencode }}&amp;status={{ status }}&amp;page={{ enquiries.next_page_number }}">Next</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

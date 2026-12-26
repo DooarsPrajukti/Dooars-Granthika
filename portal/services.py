@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from accounts.utils import generate_random_password
 from core import email_service
+from core.realtime import publish_live_update
 from subscriptions.features import role_has_portal_access
 from .models import BookPreBooking, PortalNotification
 
@@ -150,14 +151,22 @@ def provision_portal_account(
             raw_password = generate_random_password(10)
             user.set_password(raw_password)
             user.save()
+            sent_ok = True
             if send_email and member.email:
                 try:
-                    email_service.send_portal_credentials_email(
-                        member, user.username, raw_password, library, portal_url=portal_url
+                    sent_ok = bool(
+                        email_service.send_portal_credentials_email(
+                            member,
+                            user.username,
+                            raw_password,
+                            library,
+                            portal_url=portal_url,
+                            synchronous=True,
+                        )
                     )
                 except Exception:
-                    pass
-            return user, raw_password, True
+                    sent_ok = False
+            return user, raw_password, sent_ok
 
         if changed:
             user.save()
@@ -179,24 +188,43 @@ def provision_portal_account(
         member.user = user
         member.save(update_fields=["user", "updated_at"])
 
+    sent_ok = True
     if send_email and member.email:
         try:
-            email_service.send_portal_credentials_email(
-                member, username, raw_password, library, portal_url=portal_url
+            sent_ok = bool(
+                email_service.send_portal_credentials_email(
+                    member,
+                    username,
+                    raw_password,
+                    library,
+                    portal_url=portal_url,
+                    synchronous=True,
+                )
             )
         except Exception:
-            pass
+            sent_ok = False
 
-    return user, raw_password, True
+    return user, raw_password, sent_ok
 
 
 def sync_member_portal_status(member) -> None:
-    """Enable/disable the linked portal User based on member.status."""
+    """
+    Synchronize portal login status with membership status.
+
+    A closed General Member retains portal login access for membership
+    renewal. Other inactive member statuses remain blocked.
+    """
     if not getattr(member, "user_id", None):
         return
     try:
         user = member.user
-        should_be_active = member.status == "active"
+        should_be_active = (
+            member.status == "active"
+            or (
+                member.role == "general"
+                and member.status == "membership_closed"
+            )
+        )
         if user.is_active != should_be_active:
             user.is_active = should_be_active
             user.save(update_fields=["is_active"])
@@ -214,7 +242,7 @@ def create_portal_notification(
     link_url: str = "",
 ) -> PortalNotification:
     """Create an in-app notification row for a Student, Teacher, or Library Member."""
-    return PortalNotification.objects.create(
+    notification = PortalNotification.objects.create(
         library=library,
         member=member,
         title=title[:180],
@@ -224,17 +252,45 @@ def create_portal_notification(
         link_url=link_url[:255] if link_url else "",
     )
 
+    publish_live_update(
+        library.pk,
+        "notifications",
+        "created",
+        member_id=member.pk,
+    )
+
+    return notification
+
 
 def expire_stale_prebookings(library, book) -> int:
     """Auto-expire any stale READY pre-bookings whose hold date has already passed."""
     if library is None or book is None:
         return 0
-    return BookPreBooking.objects.filter(
+    expired_qs = BookPreBooking.objects.filter(
         library=library,
         book=book,
         status=BookPreBooking.STATUS_READY,
         expires_at__lt=date.today(),
-    ).update(status=BookPreBooking.STATUS_EXPIRED, updated_at=timezone.now())
+    )
+
+    affected_member_ids = list(
+        expired_qs.values_list("member_id", flat=True).distinct()
+    )
+
+    updated_count = expired_qs.update(
+        status=BookPreBooking.STATUS_EXPIRED,
+        updated_at=timezone.now(),
+    )
+
+    if updated_count:
+        publish_live_update(
+            library.pk,
+            "prebookings",
+            "status_changed",
+            member_ids=affected_member_ids,
+        )
+
+    return updated_count
 
 
 def assign_copy_for_prebooking(
@@ -348,6 +404,8 @@ def notify_next_prebooking_for_book(
             exclude_booking_pk=next_booking.pk,
         )
 
+    affected_member_ids = {next_booking.member_id}
+
     if assigned_copy is not None:
         old_copy = next_booking.book_copy if next_booking.book_copy_id != assigned_copy.pk else None
         conflicting_pending = list(
@@ -366,6 +424,7 @@ def notify_next_prebooking_for_book(
             )
             other_pb.book_copy = replacement
             other_pb.save(update_fields=["book_copy", "updated_at"])
+            affected_member_ids.add(other_pb.member_id)
             old_copy = None
 
     next_booking.status = BookPreBooking.STATUS_READY
@@ -383,7 +442,14 @@ def notify_next_prebooking_for_book(
         target_path = reverse("portal:member_prebookings")
     portal_url = request.build_absolute_uri(target_path) if request else target_path
 
-    copy_note = f" (Book ID: {assigned_copy.copy_id})" if assigned_copy else ""
+    copy_number_note = (
+        f", Copy No. {assigned_copy.copy_number:03d}"
+        if assigned_copy and assigned_copy.copy_number else ""
+    )
+    copy_note = (
+        f" (Book ID: {assigned_copy.copy_id}{copy_number_note})"
+        if assigned_copy else ""
+    )
     create_portal_notification(
         library=library,
         member=member,
@@ -424,6 +490,13 @@ def notify_next_prebooking_for_book(
     except Exception:
         pass
 
+    publish_live_update(
+        library.pk,
+        "prebookings",
+        "status_changed",
+        member_ids=list(affected_member_ids),
+    )
+
     return next_booking
 
 
@@ -462,3 +535,10 @@ def fulfill_prebooking_on_issue(library, book, member, book_copy=None) -> None:
         ).update(is_read=True)
     except Exception:
         pass
+
+    publish_live_update(
+        library.pk,
+        "prebookings",
+        "status_changed",
+        member_id=member.pk,
+    )

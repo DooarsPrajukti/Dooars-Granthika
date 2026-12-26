@@ -10,7 +10,7 @@
     <p class="page-subtitle">Platform-wide resource usage and subscription health.</p>
   </div>
   <div class="page-actions">
-    <button class="btn btn-secondary" onclick="window.print()">
+    <button type="button" class="btn btn-secondary" onclick="window.print()">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
       Print
     </button>
@@ -81,7 +81,7 @@
             <td class="td-name">{{ sub.library.library_name }}</td>
             <td>{{ sub.plan|capfirst }}</td>
             <td class="td-mono {% if sub.expiry_date == today %}text-danger{% endif %}">
-              {{ sub.expiry_date|date:"M d, Y" }}
+              {% if sub.is_non_expiring %}No expiry{% else %}{{ sub.expiry_date|date:"M d, Y" }}{% endif %}
             </td>
             <td>
               <a href="{% url 'superuser:subscription_detail' sub.pk %}" class="btn btn-secondary btn-sm">View</a>

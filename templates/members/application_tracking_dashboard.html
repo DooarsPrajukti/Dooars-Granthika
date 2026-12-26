@@ -1,0 +1,166 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Application Status · {{ application.application_number }} — {{ site_cfg.site_name }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
+</head>
+<body>
+  <header class="auth-topbar">
+    <div class="auth-topbar-inner">
+      <a href="{% url 'home' %}" class="auth-topbar-brand">
+        {% include "components/auth/_brand_logo.html" %}
+        <span>{{ site_cfg.site_name }}</span>
+      </a>
+      <nav class="auth-topbar-nav" aria-label="Application status navigation">
+        <a href="{% url 'members:application_tracking' %}" class="auth-nav-pill is-active">Lookup Another ID</a>
+        <a href="{% url 'accounts:signin' %}" class="auth-nav-pill">Member Sign In</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="auth-page-container" style="max-width:860px;">
+    {% include "components/auth/_alerts.html" %}
+
+    <!-- Summary Card -->
+    <section class="auth-card is-wide" style="margin-bottom:20px;" aria-labelledby="status-heading">
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px;">
+        <div>
+          <div style="font-size:0.82rem; font-weight:700; color:var(--auth-cyan-active);">{{ application.library.library_name }}</div>
+          <h1 id="status-heading" class="auth-card-title" style="margin:4px 0 4px;">Application Status</h1>
+          <div style="font-size:0.9rem; color:var(--auth-text-secondary);">
+            Application ID: <strong style="color:var(--auth-text); font-family:ui-monospace, Menlo, Consolas, monospace;">{{ application.application_number }}</strong>
+          </div>
+        </div>
+        <div>
+          {% include "components/auth/_status_badge.html" with status_code=application.status status_label=application.get_status_display %}
+        </div>
+      </div>
+
+      <div class="auth-review-section" style="margin-bottom:18px;">
+        <div class="auth-kv-grid">
+          <div>
+            <div class="auth-kv-label">Applicant Name</div>
+            <div class="auth-kv-value">{{ application.full_name }}</div>
+          </div>
+          <div>
+            <div class="auth-kv-label">Membership Category</div>
+            <div class="auth-kv-value">{{ application.get_category_display }}</div>
+          </div>
+          <div>
+            <div class="auth-kv-label">Application Date</div>
+            <div class="auth-kv-value">{{ application.submitted_at|date:"d M Y, g:i A" }}</div>
+          </div>
+          <div>
+            <div class="auth-kv-label">Last Updated</div>
+            <div class="auth-kv-value">{{ application.updated_at|date:"d M Y, g:i A" }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Conditional Status Views -->
+      {% if application.status == 'approved' or application.status == 'account_activated' %}
+        <div class="auth-alert success" role="status" style="flex-direction:column; align-items:flex-start; gap:10px;">
+          <div style="font-weight:800; font-size:1rem;">Membership Approved &amp; Active</div>
+          <p style="margin:0;">
+            Your membership application with <strong>{{ application.library.library_name }}</strong> has been approved{% if application.member %} (Member ID: <strong>{{ application.member.member_id }}</strong>){% endif %}.
+            Sign in on the Member Sign In page using your Member ID or registered email address with a 6-digit Email OTP (no password required).
+          </p>
+          <a href="{% url 'accounts:signin' %}" class="auth-btn auth-btn-primary">Go to Member Sign In →</a>
+        </div>
+      {% elif application.status == 'rejected' %}
+        <div class="auth-alert error" role="alert" style="flex-direction:column; align-items:flex-start; gap:6px;">
+          <div style="font-weight:800; font-size:1rem;">Application Not Approved</div>
+          <p style="margin:0;">
+            <strong>Reason:</strong> {{ application.rejection_reason|default:"No specific reason was provided by the library." }}
+          </p>
+        </div>
+      {% elif application.status == 'waiting_list' %}
+        <div class="auth-alert warning" role="status" style="flex-direction:column; align-items:flex-start; gap:6px;">
+          <div style="font-weight:800; font-size:1rem;">Currently on Waiting List</div>
+          <p style="margin:0;">
+            This library is currently at full membership capacity. Your application is preserved on the waiting list for librarian review when a slot opens.
+          </p>
+        </div>
+      {% elif application.status == 'information_required' and application.information_request %}
+        <div class="auth-alert warning" style="flex-direction:column; align-items:stretch; gap:12px;" role="region" aria-labelledby="request-heading">
+          <div>
+            <div id="request-heading" style="font-weight:800; font-size:1rem; margin-bottom:4px;">Additional Information Requested</div>
+            <p style="margin:0; color:var(--auth-text);">{{ application.information_request }}</p>
+          </div>
+
+          <form method="post" enctype="multipart/form-data" action="{% url 'members:application_submit_information' application.pk %}" data-auth-form novalidate style="background:#FFFFFF; border:1px solid var(--auth-warning-border); border-radius:var(--auth-radius-md); padding:16px;">
+            {% csrf_token %}
+            <div class="auth-field" style="margin-bottom:14px;">
+              <label class="auth-label" for="response">Your Response</label>
+              <textarea name="response" id="response" class="auth-textarea" maxlength="4000" placeholder="Explain the clarification or provide any requested details."></textarea>
+            </div>
+
+            <div class="auth-field" style="margin-bottom:14px;">
+              <label class="auth-label" for="attachment">Supporting Document (Optional)</label>
+              <div
+                class="auth-dropzone"
+                data-dropzone
+                data-max-bytes="5242880"
+                data-allowed-mimes="application/pdf,image/jpeg,image/png,image/webp"
+                data-type-error="Upload a PDF, JPG, PNG, or WebP document."
+                data-size-error="Attachment must be 5 MB or smaller."
+              >
+                <input id="attachment" type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" />
+                <div class="auth-dropzone-title">Upload supporting file (optional)</div>
+                <div class="auth-dropzone-sub">PDF, JPG, PNG, or WebP · Max 5 MB</div>
+              </div>
+              <div class="auth-file-preview is-hidden" data-file-preview>
+                <img class="auth-file-thumb is-hidden" data-file-thumb alt="Attachment preview" />
+                <div class="auth-file-meta">
+                  <div class="auth-file-name" data-file-name></div>
+                  <div class="auth-file-size" data-file-size></div>
+                </div>
+              </div>
+              <span class="auth-field-error" data-file-error></span>
+            </div>
+
+            <button class="auth-btn auth-btn-primary" type="submit" data-loading-text="Sending Response...">
+              <span class="auth-spinner" aria-hidden="true"></span>
+              <span data-btn-label>Send Response</span>
+            </button>
+          </form>
+        </div>
+      {% endif %}
+
+      {% if responses %}
+        <div style="margin-top:20px;">
+          <h2 style="font-size:1.05rem; font-weight:800; margin:0 0 10px;">Submitted Responses</h2>
+          {% for response in responses %}
+            <article class="auth-review-section" style="margin-bottom:10px; background:var(--auth-subtle);">
+              <div style="font-size:0.78rem; color:var(--auth-text-secondary); margin-bottom:6px;">
+                Sent on {{ response.submitted_at|date:"d M Y, g:i A" }}
+              </div>
+              {% if response.message %}
+                <p style="margin:0 0 6px; white-space:pre-wrap; color:var(--auth-text);">{{ response.message }}</p>
+              {% endif %}
+              {% if response.attachment %}
+                <div style="font-size:0.86rem; font-weight:600; color:var(--auth-cyan-active);">
+                  Attachment submitted: {{ response.attachment_name }}
+                </div>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
+    <!-- Vertical Application Timeline -->
+    <section class="auth-card is-wide" aria-labelledby="timeline-heading">
+      <h2 id="timeline-heading" class="auth-card-title" style="font-size:1.25rem; margin-bottom:4px;">Application Progress Timeline</h2>
+      <p class="auth-card-subtitle">Verified review milestones recorded by {{ application.library.library_name }}.</p>
+      {% include "components/auth/_timeline.html" with history=history %}
+    </section>
+  </main>
+
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+</body>
+</html>

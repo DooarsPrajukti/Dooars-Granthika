@@ -1,0 +1,606 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block title %}Edit {{ member.full_name }} - Dooars Granthika{% endblock %}
+
+{% block nav_members %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/member_edit.css' %}" />
+<style>
+.role-selector{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem}
+.role-option{flex:1;min-width:150px;display:flex;flex-direction:column;align-items:center;
+  gap:.4rem;padding:1.25rem 1rem;border:2px solid #e5e7eb;border-radius:12px;cursor:pointer;
+  transition:border-color .2s,background .2s;background:#fff;text-align:center}
+.role-option input[type="radio"]{display:none}
+.role-option i{font-size:1.75rem;color:#6b7280}
+.role-option span{font-weight:600;color:#374151;font-size:.95rem}
+.role-option small{color:#9ca3af;font-size:.8rem}
+.role-option.selected,.role-option:hover{border-color:#3b82f6;background:#eff6ff}
+.role-option.selected i,.role-option:hover i{color:#3b82f6}
+.role-option[data-role="teacher"].selected,.role-option[data-role="teacher"]:hover{border-color:#8b5cf6;background:#f5f3ff}
+.role-option[data-role="teacher"].selected i,.role-option[data-role="teacher"]:hover i{color:#8b5cf6}
+.role-option[data-role="general"].selected,.role-option[data-role="general"]:hover{border-color:#6b7280;background:#f9fafb}
+.role-option[data-role="general"].selected i,.role-option[data-role="general"]:hover i{color:#6b7280}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="form-container">
+
+  <!-- Form Header -->
+  <div class="form-header">
+    <h2><i class="fas fa-user-edit"></i> Edit Member: {{ member.full_name }}</h2>
+    <p>Update member information below</p>
+  </div>
+
+  <form id="memberForm" method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+    <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:1rem 1.25rem;margin-bottom:1.25rem;">
+      <strong style="display:block;margin-bottom:4px;"><i class="fas fa-exclamation-triangle"></i> Action Blocked</strong>
+      {% for err in form.non_field_errors %}
+        <div>{{ err }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- ── 1. Member Role ─────────────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-user-tag"></i> Member Role
+      </div>
+      <div class="form-group full-width">
+        <label class="required">Role</label>
+        <div class="role-selector" id="roleSelectorGroup">
+          {% with cur=form.role.value|default:member.role %}
+
+          {# Student card — Institution type only #}
+          {% if institute_type == "Institution" %}
+          <label class="role-option {% if cur == 'student' or not cur %}selected{% endif %}" data-role="student">
+            <input type="radio" name="role" value="student"
+                   {% if cur == 'student' or not cur %}checked{% endif %} />
+            <i class="fas fa-user-graduate"></i>
+            <span>Student</span>
+            <small>Enrolled academic student</small>
+          </label>
+          {% endif %}
+
+          {# Teacher card — Institution type only #}
+          {% if institute_type == "Institution" %}
+          <label class="role-option {% if cur == 'teacher' %}selected{% endif %}" data-role="teacher">
+            <input type="radio" name="role" value="teacher"
+                   {% if cur == 'teacher' %}checked{% endif %} />
+            <i class="fas fa-chalkboard-teacher"></i>
+            <span>Teacher / Faculty</span>
+            <small>Teaching or research staff</small>
+          </label>
+          {% endif %}
+
+          {# General card — non-Institution types only #}
+          {% if institute_type != "Institution" %}
+          <label class="role-option {% if cur == 'general' %}selected{% endif %}" data-role="general">
+            <input type="radio" name="role" value="general"
+                   {% if cur == 'general' %}checked{% endif %} />
+            <i class="fas fa-user"></i>
+            <span>General Member</span>
+            <small>Govt / Rural / Urban / Public</small>
+          </label>
+          {% endif %}
+
+          {% endwith %}
+        </div>
+        {% if form.role.errors %}<span class="error-message">{{ form.role.errors.0 }}</span>{% endif %}
+      </div>
+    </div>
+
+    <!-- ── 2. Personal Information ───────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-user"></i> Personal Information
+      </div>
+      <div class="form-grid">
+
+        <div class="form-group">
+          <label for="firstName" class="required">First Name</label>
+          <input type="text" id="firstName" name="first_name" class="form-control" required
+                 value="{{ form.first_name.value|default:member.first_name }}" />
+          {% if form.first_name.errors %}<span class="error-message">{{ form.first_name.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="lastName" class="required">Last Name</label>
+          <input type="text" id="lastName" name="last_name" class="form-control" required
+                 value="{{ form.last_name.value|default:member.last_name }}" />
+          {% if form.last_name.errors %}<span class="error-message">{{ form.last_name.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="dateOfBirth" class="required">Date of Birth</label>
+          <input type="date" id="dateOfBirth" name="date_of_birth" class="form-control" required
+                 value="{{ form.date_of_birth.value|default:member.date_of_birth|date:'Y-m-d' }}" />
+          {% if form.date_of_birth.errors %}<span class="error-message">{{ form.date_of_birth.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="gender" class="required">Gender</label>
+          <select id="gender" name="gender" class="form-control" required>
+            <option value="">Select Gender</option>
+            <option value="M" {% if form.gender.value|default:member.gender == 'M' %}selected{% endif %}>Male</option>
+            <option value="F" {% if form.gender.value|default:member.gender == 'F' %}selected{% endif %}>Female</option>
+            <option value="O" {% if form.gender.value|default:member.gender == 'O' %}selected{% endif %}>Other</option>
+          </select>
+          {% if form.gender.errors %}<span class="error-message">{{ form.gender.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group full-width">
+          <label for="address">Address</label>
+          <textarea id="address" name="address" class="form-control" rows="3"
+                    placeholder="House No., Village/Town, District, State, PIN">{{ form.address.value|default:member.address|default_if_none:"" }}</textarea>
+          {% if form.address.errors %}<span class="error-message">{{ form.address.errors.0 }}</span>{% endif %}
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── 3. Contact Information ────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-phone"></i> Contact Information
+      </div>
+      <div class="form-grid">
+
+        <div class="form-group">
+          <label for="email" class="required">Email Address</label>
+          <input type="email" id="email" name="email" class="form-control" required
+                 value="{{ form.email.value|default:member.email }}" />
+          {% if form.email.errors %}<span class="error-message">{{ form.email.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group">
+          <label for="phone" class="required">Phone Number</label>
+          <input type="tel" id="phone" name="phone" class="form-control" required
+                 placeholder="10-digit number" maxlength="10"
+                 value="{{ form.phone.value|default:member.phone }}" />
+          {% if form.phone.errors %}<span class="error-message">{{ form.phone.errors.0 }}</span>{% endif %}
+        </div>
+
+        <!-- Alternate Phone — all roles -->
+        <div class="form-group">
+          <label for="alternatePhone">Alternate Phone</label>
+          <input type="tel" id="alternatePhone" name="alternate_phone" class="form-control"
+                 placeholder="Optional alternate 10-digit number" maxlength="10"
+                 value="{{ form.alternate_phone.value|default:member.alternate_phone|default_if_none:'' }}" />
+          {% if form.alternate_phone.errors %}<span class="error-message">{{ form.alternate_phone.errors.0 }}</span>{% endif %}
+        </div>
+
+        <!-- Guardian Phone — student only (Institution type) -->
+        {% if institute_type == "Institution" %}
+        <div class="form-group" id="guardian-phone-wrapper">
+          <label for="guardianPhone">Guardian / Parent Phone</label>
+          <input type="tel" id="guardianPhone" name="guardian_phone" class="form-control"
+                 placeholder="Parent or guardian 10-digit number" maxlength="10"
+                 value="{{ form.guardian_phone.value|default:member.guardian_phone|default_if_none:'' }}" />
+          {% if form.guardian_phone.errors %}<span class="error-message">{{ form.guardian_phone.errors.0 }}</span>{% endif %}
+        </div>
+        {% endif %}
+
+      </div>
+    </div>
+
+    <!-- ── 4. Academic / Professional Information ─────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-graduation-cap"></i>
+        <span id="academicSectionTitle">
+          {% if institute_type == "Institution" %}Academic Information{% else %}Additional Information{% endif %}
+        </span>
+      </div>
+
+      <div class="form-subsection-label">
+        <i class="fas fa-list-ul"></i> Select or Create
+      </div>
+
+      <!-- Department — Institution type only (Student / Teacher roles) -->
+      {% if institute_type == "Institution" %}
+      <div class="form-group--soc">
+        <div class="select-or-create" id="soc-department">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">
+              Department <span id="dept-star">*</span>
+            </div>
+            <select name="department" id="department" class="form-control">
+              <option value="">— Select existing department —</option>
+              {% for dept in departments %}
+              <option value="{{ dept.id }}"
+                      {% if form.department.value|default:member.department_id|default:''|stringformat:"s" == dept.id|stringformat:"s" %}selected{% endif %}>
+                {{ dept.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new department</div>
+            <input type="text" name="new_department" id="new_department" class="form-control"
+                   placeholder="e.g. Computer Science"
+                   value="{{ request.POST.new_department|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching department already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.department.errors %}<span class="error-message">{{ form.department.errors.0 }}</span>{% endif %}
+      </div>
+      {% endif %}{# end institute_type == "Institution" — department #}
+
+      {# Course, Academic Year, Semester — Institution type only #}
+      {% if institute_type == "Institution" %}
+      <div class="form-group--soc role-field student-field" id="soc-course-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-course">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Course</div>
+            <select name="course" id="course" class="form-control">
+              <option value="">— Select existing course —</option>
+              {% for course in courses %}
+              <option value="{{ course.id }}"
+                      {% if form.course.value|default:member.course_id|default:''|stringformat:"s" == course.id|stringformat:"s" %}selected{% endif %}>
+                {{ course.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new course</div>
+            <input type="text" name="new_course" id="new_course" class="form-control"
+                   placeholder="e.g. B.Sc. Honours"
+                   value="{{ request.POST.new_course|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching course already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.course.errors %}<span class="error-message">{{ form.course.errors.0 }}</span>{% endif %}
+      </div>
+
+      <!-- Academic Year — student only -->
+      <div class="form-group--soc role-field student-field" id="soc-year-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-year">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Academic Year</div>
+            <select name="year" id="year" class="form-control">
+              <option value="">— Select existing year —</option>
+              {% for yr in academic_years %}
+              <option value="{{ yr.id }}"
+                      {% if form.year.value|default:member.year_id|default:''|stringformat:"s" == yr.id|stringformat:"s" %}selected{% endif %}>
+                {{ yr.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new year</div>
+            <input type="text" name="new_year" id="new_year" class="form-control"
+                   placeholder="e.g. 3rd Year"
+                   value="{{ request.POST.new_year|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching year already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.year.errors %}<span class="error-message">{{ form.year.errors.0 }}</span>{% endif %}
+      </div>
+
+      <!-- Semester — student only -->
+      <div class="form-group--soc role-field student-field" id="soc-semester-wrapper" style="margin-bottom:1rem;">
+        <div class="select-or-create" id="soc-semester">
+          <div class="select-or-create__left">
+            <div class="select-or-create__heading">Semester</div>
+            <select name="semester" id="semester" class="form-control">
+              <option value="">— Select existing semester —</option>
+              {% for sem in semesters %}
+              <option value="{{ sem.id }}"
+                      {% if form.semester.value|default:member.semester_id|default:''|stringformat:"s" == sem.id|stringformat:"s" %}selected{% endif %}>
+                {{ sem.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="select-or-create__right">
+            <div class="select-or-create__heading">Or create a new semester</div>
+            <input type="text" name="new_semester" id="new_semester" class="form-control"
+                   placeholder="e.g. Semester 5"
+                   value="{{ request.POST.new_semester|default:'' }}" />
+            <div class="select-or-create__hint">
+              <i class="fas fa-info-circle"></i>
+              If a matching semester already exists it will be reused automatically.
+            </div>
+          </div>
+        </div>
+        {% if form.semester.errors %}<span class="error-message">{{ form.semester.errors.0 }}</span>{% endif %}
+      </div>
+      {% endif %}{# end institute_type == "Institution" — course/year/semester #}
+
+      <!-- Area Type — non-Institution types only -->
+      {% if institute_type != "Institution" %}
+      <div class="form-group role-field general-field" id="area-type-wrapper" style="margin-bottom:1rem;">
+        <label for="areaType">Area Type</label>
+        <select id="areaType" name="area_type" class="form-control">
+          <option value="">— Select area type —</option>
+          {% comment %}
+            area_type is packed inside academic_notes as "[Urban] notes…" by GeneralMemberForm.
+            The form.__init__ parses it back out into self.fields["area_type"].initial.
+            On a validation re-render, request.POST.area_type will be set.
+          {% endcomment %}
+          <option value="urban"      {% if form.area_type.value == 'urban'      or request.POST.area_type == 'urban'      %}selected{% endif %}>Urban</option>
+          <option value="rural"      {% if form.area_type.value == 'rural'      or request.POST.area_type == 'rural'      %}selected{% endif %}>Rural</option>
+          <option value="peri_urban" {% if form.area_type.value == 'peri_urban' or request.POST.area_type == 'peri_urban' %}selected{% endif %}>Peri-Urban</option>
+          <option value="other"      {% if form.area_type.value == 'other'      or request.POST.area_type == 'other'      %}selected{% endif %}>Other</option>
+        </select>
+        <small class="form-hint">Rural / Urban classification for community members.</small>
+      </div>
+      {% endif %}{# end institute_type != "Institution" — area type #}
+
+      <hr class="form-subsection-divider" />
+
+      <div class="form-subsection-label">
+        <i class="fas fa-keyboard"></i> Enter Details
+      </div>
+
+      <div class="form-grid">
+
+        <!-- Roll Number / Employee ID / Govt ID — label and behaviour changes by institute type -->
+        <div class="form-group" id="roll-wrapper">
+          {% if institute_type == "Institution" %}
+            <label for="rollNumber" id="roll-label">Roll Number</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control"
+                   placeholder="e.g. CS2024001"
+                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
+          {% else %}
+            <label for="rollNumber" id="roll-label" class="required">Government ID</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control" required
+                   placeholder="Aadhaar / Voter ID / PAN…"
+                   value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
+          {% endif %}
+          {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
+        </div>
+
+        <!-- Admission Year — Institution type only -->
+        {% if institute_type == "Institution" %}
+        <div class="form-group role-field student-field" id="admission-wrapper">
+          <label for="admissionYear">Admission Year</label>
+          <input type="number" id="admissionYear" name="admission_year" class="form-control"
+                 min="2000" max="2100"
+                 value="{{ form.admission_year.value|default:member.admission_year|default_if_none:'' }}" />
+          {% if form.admission_year.errors %}<span class="error-message">{{ form.admission_year.errors.0 }}</span>{% endif %}
+        </div>
+        {% endif %}
+
+        {% with cur_role=form.role.value|default:member.role %}
+        <div class="form-group">
+          <label for="status">
+            Status
+            <span class="status-badge {{ member.status }}" style="margin-left:6px; font-size:.75rem; padding:2px 8px;">
+              Current: {{ member.get_status_display }}
+            </span>
+          </label>
+          <select id="status" name="status" class="form-control" data-current-status="{{ member.status }}">
+            <option value="" {% if not form.status.value or form.status.value == member.status %}selected{% endif %} hidden>
+              {{ member.get_status_display }} (Current — leave unchanged)
+            </option>
+            {% if member.status != 'active' %}
+              <option value="active" {% if form.status.value == 'active' %}selected{% endif %}>Active</option>
+            {% endif %}
+            {% if member.status != 'inactive' %}
+              <option value="inactive" {% if form.status.value == 'inactive' %}selected{% endif %}>Inactive</option>
+            {% endif %}
+            {% if cur_role == 'teacher' %}
+              {% if member.status != 'retired' %}
+                <option value="retired" {% if form.status.value == 'retired' %}selected{% endif %}>Retired</option>
+              {% endif %}
+            {% else %}
+              {% if member.status != 'passout' %}
+                <option value="passout" {% if form.status.value == 'passout' %}selected{% endif %}>Pass Out</option>
+              {% endif %}
+            {% endif %}
+          </select>
+          <small class="form-hint" id="statusHint">
+            {% if cur_role == 'teacher' %}
+              {% if member.status == 'active' %}
+                Select Inactive (Transferred / On Leave) or Retired, or leave unchanged.
+              {% elif member.status == 'inactive' %}
+                Select Active or Retired to update status, or leave unchanged.
+              {% elif member.status == 'retired' %}
+                Retired is set. Admin can change status to Active or Inactive, or leave unchanged.
+              {% else %}
+                Select a new status or leave unchanged.
+              {% endif %}
+            {% else %}
+              {% if member.status == 'active' %}
+                Select Inactive or Pass Out to update status, or leave unchanged.
+              {% elif member.status == 'inactive' %}
+                Select Active or Pass Out to update status, or leave unchanged.
+              {% elif member.status == 'passout' %}
+                Pass Out is set. Admin can change status to Active or Inactive, or leave unchanged.
+              {% else %}
+                Select a new status or leave unchanged.
+              {% endif %}
+            {% endif %}
+          </small>
+          {% if form.status.errors %}<span class="error-message">{{ form.status.errors.0 }}</span>{% endif %}
+        </div>
+
+        <!-- Teacher Inactive Reason & Leave Controls -->
+        <div class="form-group full-width" id="teacherInactivePanel" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:1rem;">
+          <div style="font-weight:700;color:#1e293b;margin-bottom:.75rem;">
+            <i class="fas fa-info-circle" style="color:#6366f1;"></i> Teacher Inactive Reason
+          </div>
+          <div class="form-grid" style="gap:1rem;">
+            <div class="form-group" style="margin:0;">
+              <label for="inactiveReasonType" class="required">Reason</label>
+              {% with cur_reason=form.inactive_reason_type.value|default:member.inactive_reason_type %}
+              <select id="inactiveReasonType" name="inactive_reason_type" class="form-control">
+                <option value="">— Select inactive reason —</option>
+                <option value="transferred" {% if cur_reason == 'transferred' %}selected{% endif %}>Transferred</option>
+                <option value="on_leave" {% if cur_reason == 'on_leave' %}selected{% endif %}>On Leave</option>
+              </select>
+              {% endwith %}
+              {% if form.inactive_reason_type.errors %}<span class="error-message">{{ form.inactive_reason_type.errors.0 }}</span>{% endif %}
+            </div>
+
+            <div class="form-group" id="teacherLeaveDaysWrap" style="margin:0;display:none;">
+              <label for="leaveDays" class="required">Leave Days</label>
+              <input type="number" id="leaveDays" name="leave_days" class="form-control" min="1"
+                     placeholder="e.g. 15"
+                     value="{{ form.leave_days.value|default:member.leave_days|default_if_none:'' }}" />
+              {% if form.leave_days.errors %}<span class="error-message">{{ form.leave_days.errors.0 }}</span>{% endif %}
+            </div>
+
+            <div class="form-group" id="teacherLeaveStartWrap" style="margin:0;display:none;">
+              <label for="leaveStartDate">Leave Start Date</label>
+              <input type="date" id="leaveStartDate" name="leave_start_date" class="form-control"
+                     value="{{ form.leave_start_date.value|default:member.leave_start_date|date:'Y-m-d' }}" />
+              {% if form.leave_start_date.errors %}<span class="error-message">{{ form.leave_start_date.errors.0 }}</span>{% endif %}
+            </div>
+
+            {% if member.status == 'inactive' and member.inactive_reason_type == 'on_leave' %}
+            <div class="form-group" id="teacherAddLeaveWrap" style="margin:0;display:none;">
+              <label for="additionalLeaveDays">Add Extra Leave Days (Optional)</label>
+              <input type="number" id="additionalLeaveDays" name="additional_leave_days" class="form-control" min="1"
+                     placeholder="Add more days to current {{ member.leave_days|default:0 }} days"
+                     value="{{ form.additional_leave_days.value|default:'' }}" />
+              <small class="form-hint">Adds on top of Leave Days above.</small>
+            </div>
+            {% endif %}
+          </div>
+
+          <div id="teacherTransferNotice" style="display:none;margin-top:.85rem;padding:.85rem 1rem;border-radius:8px;{% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;{% else %}background:#fef3c7;border:1px solid #fde68a;color:#92400e;{% endif %}">
+            {% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}
+              <i class="fas fa-check-circle"></i>
+              <strong>Library Clearance Verified:</strong> All books &amp; dues are cleared. This teacher can be marked Transferred.
+            {% else %}
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem;">
+                <div>
+                  <i class="fas fa-exclamation-triangle"></i>
+                  <strong>Library Clearance Required:</strong> Before transferring a teacher, all borrowed books and fines must be cleared via Clearance Check.
+                  {% if blocking_reasons.has_blocking %}
+                    <div style="font-size:.85rem;margin-top:4px;">
+                      Pending: {{ blocking_reasons.active_loans }} book(s), {{ blocking_reasons.lost_items }} lost item(s), ₹{{ blocking_reasons.unpaid_fine|floatformat:2 }} fine(s).
+                    </div>
+                  {% endif %}
+                </div>
+                <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" class="btn btn-primary btn-sm" style="white-space:nowrap;">
+                  <i class="fas fa-clipboard-check"></i> Go to Clearance Check
+                </a>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Teacher Retirement Library Clearance Notice -->
+        <div class="form-group full-width" id="teacherRetireNotice" style="display:none;margin-top:.25rem;padding:.85rem 1rem;border-radius:8px;{% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;{% else %}background:#fef3c7;border:1px solid #fde68a;color:#92400e;{% endif %}">
+          {% if member.clearance_status == 'cleared' and not blocking_reasons.has_blocking %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem;">
+              <div>
+                <i class="fas fa-check-circle"></i>
+                <strong>Library Clearance Verified:</strong> All books &amp; dues are cleared. This teacher can be marked Retired.
+              </div>
+              <a href="{% url 'members:clearance_certificate' member.pk %}" class="btn btn-secondary btn-sm" style="white-space:nowrap;">
+                <i class="fas fa-download"></i> Download Certificate
+              </a>
+            </div>
+          {% else %}
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.75rem;">
+              <div>
+                <i class="fas fa-exclamation-triangle"></i>
+                <strong>Library Clearance Certificate Required:</strong> Before retirement, all borrowed books and fines must be cleared and a Library Clearance Certificate must be issued via Clearance Check.
+                {% if blocking_reasons.has_blocking %}
+                  <div style="font-size:.85rem;margin-top:4px;">
+                    Pending: {{ blocking_reasons.active_loans }} book(s), {{ blocking_reasons.lost_items }} lost item(s), ₹{{ blocking_reasons.unpaid_fine|floatformat:2 }} fine(s).
+                  </div>
+                {% endif %}
+              </div>
+              <a href="{% url 'members:clearance_check' %}?member_id={{ member.member_id|urlencode }}" class="btn btn-primary btn-sm" style="white-space:nowrap;">
+                <i class="fas fa-clipboard-check"></i> Go to Clearance Check
+              </a>
+            </div>
+          {% endif %}
+        </div>
+        {% endwith %}
+
+        <!-- Specialization / Designation / Occupation — label changes by role -->
+        <div class="form-group">
+          <label for="specialization" id="spec-label">
+            {% if institute_type == "Institution" %}Specialization / Subject{% else %}Occupation{% endif %}
+          </label>
+          <input type="text" id="specialization" name="specialization" class="form-control"
+                 placeholder="{% if institute_type == 'Institution' %}e.g. Machine Learning, Finance…{% else %}e.g. Farmer, Govt. Teacher…{% endif %}"
+                 value="{{ form.specialization.value|default:member.specialization|default_if_none:'' }}" />
+          {% if form.specialization.errors %}<span class="error-message">{{ form.specialization.errors.0 }}</span>{% endif %}
+        </div>
+
+        <div class="form-group full-width">
+          <label for="academicNotes" id="notes-label">Notes / Remarks</label>
+          <textarea id="academicNotes" name="academic_notes" class="form-control" rows="2"
+                    placeholder="Any additional information…">{{ form.academic_notes.value|default:member.academic_notes|default_if_none:"" }}</textarea>
+          {% if form.academic_notes.errors %}<span class="error-message">{{ form.academic_notes.errors.0 }}</span>{% endif %}
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── 5. Photo Upload ───────────────────────────────────── -->
+    <div class="form-section">
+      <div class="form-section-title">
+        <i class="fas fa-camera"></i> Member Photo
+      </div>
+
+      {% if member.photo %}
+      <div style="margin-bottom:1rem;display:flex;align-items:center;gap:1rem;">
+        <img src="{% url 'members:member_photo' member.id %}?v={{ member.updated_at.timestamp|floatformat:0 }}" alt="{{ member.full_name }}"
+             class="current-photo-preview"
+             style="width:80px;height:80px;object-fit:cover;border-radius:10px;border:2px solid #e5e7eb;" />
+        <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;color:#374151;cursor:pointer;">
+          <input type="checkbox" name="clear_photo" id="clearPhoto"
+                 style="width:16px;height:16px;cursor:pointer;" />
+          Remove existing photo
+        </label>
+      </div>
+      {% endif %}
+
+      <div class="file-input-wrapper">
+        <label for="memberPhoto" class="file-input-label">
+          <i class="fas fa-cloud-upload-alt"></i>
+          <div class="file-input-text">
+            <span>{% if member.photo %}Change photo{% else %}Upload photo{% endif %}</span>
+            <small>JPG, PNG or GIF (MAX. 5MB)</small>
+          </div>
+        </label>
+        <input type="file" id="memberPhoto" name="photo_upload" accept="image/*" />
+        {% if form.photo_upload.errors %}<span class="error-message">{{ form.photo_upload.errors.0 }}</span>{% endif %}
+      </div>
+      <div id="photoPreview" class="image-preview"></div>
+    </div>
+
+    <!-- ── Form Actions ──────────────────────────────────────── -->
+    <div class="form-actions">
+      <a href="{% url 'members:member_detail' member.id %}" class="btn btn-secondary">
+        <i class="fas fa-times"></i> Cancel
+      </a>
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-save"></i> Save Changes
+      </button>
+    </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/members/members.js' %}"></script>
+<script src="{% static 'js/members/member_edit.js' %}"></script>
+
+{% endblock %}

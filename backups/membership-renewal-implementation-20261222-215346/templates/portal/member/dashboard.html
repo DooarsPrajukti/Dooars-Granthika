@@ -1,0 +1,131 @@
+{% extends "portal/member/base_member.html" %}
+{% block title %}Member Dashboard — {{ library.library_name|default:site_cfg.site_name }}{% endblock %}
+{% block nav_home %}active{% endblock %}
+{% block page_heading %}Library Member Dashboard{% endblock %}
+
+{% block content %}
+{% if member.is_membership_expired %}
+<div class="alert alert-danger" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div>
+    <strong>Membership Expired!</strong> Your membership at {{ library.library_name }} expired on <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>. Contact your library administrator to renew your membership before borrowing or pre-booking books.
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;border:none;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+    <div>
+      <div style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#93c5fd;font-weight:700;">Digital Membership Card</div>
+      <div style="font-size:20px;font-weight:800;margin-top:4px;">{{ member.full_name }} · <code style="color:#bfdbfe;">{{ member.member_id }}</code></div>
+      <div style="font-size:13px;color:#dbeafe;margin-top:4px;">
+        {% if member.membership_expires_at %}
+          Valid From: <strong>{{ member.membership_valid_from|date:"d M Y"|default:member.date_joined|date:"d M Y" }}</strong>
+          · Valid Until: <strong>{{ member.membership_expires_at|date:"d M Y" }}</strong>
+          {% if not member.is_membership_expired %}
+            ({{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left)
+          {% endif %}
+        {% else %}
+          Active Member at {{ library.library_name }}
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <a href="{% url 'portal:id_card' %}" class="btn btn-primary" style="background:#fff;color:#1e3a8a;">
+        <i class="fas fa-id-card"></i> Download Card PDF
+      </a>
+      <a href="{{ member_card_verify_url }}" target="_blank" class="btn btn-secondary" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
+        <i class="fas fa-qrcode"></i> View QR Verification
+      </a>
+    </div>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ active_loans|length }}</div>
+    <div class="kpi-lbl">My Active Borrowed Books</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ in_stock_titles }} / {{ total_titles }}</div>
+    <div class="kpi-lbl">Titles In Stock ({{ library.library_name }})</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ on_rent_copies }}</div>
+    <div class="kpi-lbl">Copies Currently On Rent</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-val">{{ prebookings|length }}</div>
+    <div class="kpi-lbl">Active Pre-Bookings</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>My Current Loans &amp; Remaining Time Period</span>
+    <a href="{% url 'portal:member_loans' %}" class="btn btn-secondary btn-sm">Full Loan History</a>
+  </div>
+  {% if active_loans %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Issued Date</th>
+          <th>Due Date</th>
+          <th>Time Period</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in active_loans %}
+        <tr>
+          <td><strong>{{ t.book.title }}</strong><br><small style="color:#64748b;">{{ t.book.author }}</small></td>
+          <td>{{ t.issue_date|date:"d M Y" }}</td>
+          <td>{{ t.due_date|date:"d M Y" }}</td>
+          <td>
+            {% if t.overdue_days_count %}
+              <span class="badge badge-red">Overdue by {{ t.overdue_days_count }} day{{ t.overdue_days_count|pluralize }}</span>
+            {% else %}
+              <span class="badge badge-green">{{ t.days_remaining }} day{{ t.days_remaining|pluralize }} left</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b; font-size:13.5px;">You have no books borrowed right now.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>My Pre-Bookings &amp; Ready Alerts</span>
+    <a href="{% url 'portal:member_books' %}" class="btn btn-primary btn-sm">Browse &amp; Pre-Book Books</a>
+  </div>
+  {% if prebookings %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Book</th><th>Status</th><th>Hold Until</th></tr></thead>
+      <tbody>
+        {% for pb in prebookings %}
+        <tr>
+          <td><strong>{{ pb.book.title }}</strong></td>
+          <td>
+            {% if pb.status == 'ready' %}
+              <span class="badge badge-green">Ready for Pickup!</span>
+            {% else %}
+              <span class="badge badge-amber">Waiting in Queue</span>
+            {% endif %}
+          </td>
+          <td>{{ pb.expires_at|date:"d M Y"|default:"Waiting for return" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b; font-size:13.5px;">No active pre-bookings.</p>
+  {% endif %}
+</div>
+{% endblock %}

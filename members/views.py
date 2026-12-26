@@ -15,6 +15,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse, HttpResponse
+from django.db import transaction as db_transaction
 from django.db.models import Q, Count, Sum, F, ExpressionWrapper, IntegerField
 from django.utils import timezone
 from django.core.paginator import Paginator
@@ -24,7 +25,7 @@ from datetime import timedelta
 import base64
 import json
 
-from .models import Member, MemberRegistrationRequest, Department, Course, AcademicYear, Semester, Transaction
+from .models import Member, MemberRegistrationRequest, MemberRenewalRequest, Department, Course, AcademicYear, Semester, Transaction
 from .forms import (
     MemberForm, DepartmentForm, CourseForm, AcademicYearForm, SemesterForm,
     StudentMemberForm, TeacherMemberForm, GeneralMemberForm,
@@ -223,16 +224,50 @@ def _safe_int(val):
         return None
 
 
+def _parse_general_area_label(academic_notes: str | None) -> str:
+    """Extract readable Area Type badge label (e.g. 'Rural', 'Urban') from general academic_notes."""
+    import re
+    raw = (academic_notes or "").strip()
+    match = re.match(r"^\[([^\]]+)\]", raw)
+    return match.group(1).strip() if match else ""
+
+
+def _enrich_general_members(rows):
+    """Attach `general_area_label` and `govt_id_summary` to General Member instances for clean table rendering."""
+    items = list(rows)
+    for m in items:
+        m.general_area_label = _parse_general_area_label(m.academic_notes)
+        m.govt_id_summary = _resolve_member_govt_id(m)
+    return items
+
+
 @_library_admin_required
 def members_list(request):
+    institute_type = _get_institute_type(request.user)
+    is_institution = institute_type == "Institution"
     members = Member.objects.filter(owner=request.user).select_related(
-        "department", "course", "year", "semester"
+        "department", "course", "year", "semester", "application_record"
     )
 
+    requested_role = (request.GET.get("role") or "").strip()
+    if is_institution:
+        members = members.filter(role__in=["student", "teacher"])
+        if requested_role not in ("student", "teacher"):
+            requested_role = ""
+    else:
+        members = members.filter(role="general")
+        requested_role = "general"
+
     if request.GET.get("status"):
-        members = members.filter(status=request.GET["status"])
-    if request.GET.get("role"):
-        members = members.filter(role=request.GET["role"])
+        requested_status = request.GET["status"]
+        if requested_status != "passout" or is_institution:
+            members = members.filter(status=requested_status)
+            if requested_status == "passout":
+                members = members.filter(role__in=["student", "teacher"])
+        else:
+            members = members.none()
+    if requested_role:
+        members = members.filter(role=requested_role)
     if _safe_int(request.GET.get("department")) is not None:
         members = members.filter(department_id=_safe_int(request.GET["department"]))
     if _safe_int(request.GET.get("course")) is not None:
@@ -242,34 +277,112 @@ def members_list(request):
     if _safe_int(request.GET.get("semester")) is not None:
         members = members.filter(semester_id=_safe_int(request.GET["semester"]))
 
+    area_filter = (request.GET.get("area_type") or "").strip()
+    if area_filter:
+        area_label = {
+            "urban": "Urban",
+            "rural": "Rural",
+            "peri_urban": "Peri-Urban",
+            "other": "Other",
+        }.get(area_filter, area_filter)
+        members = members.filter(academic_notes__istartswith=f"[{area_label}]")
+
+    validity_filter = (request.GET.get("validity") or "").strip()
+    today = timezone.localdate()
+    if validity_filter == "valid":
+        members = members.filter(
+            Q(membership_expires_at__isnull=True) | Q(membership_expires_at__gte=today)
+        ).exclude(status="membership_closed")
+    elif validity_filter == "expired":
+        members = members.filter(membership_expires_at__lt=today)
+    elif validity_filter == "expiring_soon":
+        members = members.filter(
+            membership_expires_at__gte=today,
+            membership_expires_at__lte=today + timedelta(days=30),
+        )
+
     search = request.GET.get("search", "").strip()
     if search:
         members = members.filter(
             Q(first_name__icontains=search) | Q(last_name__icontains=search)
             | Q(email__icontains=search)    | Q(member_id__icontains=search)
             | Q(phone__icontains=search)    | Q(roll_number__icontains=search)
+            | Q(specialization__icontains=search)
         )
 
     total_count = members.count()
     page_obj    = _paginate(members, request)
+
+    student_qs = members.filter(role="student") if is_institution else members.none()
+    teacher_qs = members.filter(role="teacher") if is_institution else members.none()
+    general_qs = members.filter(role="general")
+
+    student_total_count = student_qs.count() if is_institution else 0
+    teacher_total_count = teacher_qs.count() if is_institution else 0
+    general_total_count = general_qs.count()
+
+    is_general_mode = not is_institution
+    if is_general_mode:
+        general_members = _enrich_general_members(page_obj.object_list)
+        student_members = []
+        teacher_members = []
+    elif requested_role == "student":
+        student_members = list(page_obj.object_list)
+        teacher_members = []
+        general_members = []
+    elif requested_role == "teacher":
+        student_members = []
+        teacher_members = list(page_obj.object_list)
+        general_members = []
+    else:
+        student_members = list(student_qs[:50])
+        teacher_members = list(teacher_qs[:50])
+        general_members = []
+
+    general_active_count = general_qs.filter(status="active").count()
+    general_id_verified_count = general_qs.filter(
+        Q(govt_id_document__isnull=False)
+        | Q(application_record__identity_document__isnull=False)
+    ).count()
+    general_attention_count = general_qs.filter(
+        Q(status="membership_closed")
+        | Q(status="inactive")
+        | Q(membership_expires_at__lt=today)
+    ).count()
+
     context = {
         **_owner_ctx(request),
-        "members":      page_obj,
-        "page_obj":     page_obj,
-        "is_paginated": page_obj.has_other_pages(),
-        "total_count":  total_count,
+        "members":                    page_obj,
+        "page_obj":                   page_obj,
+        "is_paginated":               page_obj.has_other_pages() and (is_general_mode or bool(requested_role)),
+        "total_count":                total_count,
+        "requested_role":             requested_role,
+        "is_general_mode":            is_general_mode,
+        "student_members":            student_members,
+        "teacher_members":            teacher_members,
+        "general_members":            general_members,
+        "student_total_count":        student_total_count,
+        "teacher_total_count":        teacher_total_count,
+        "general_total_count":        general_total_count,
+        "general_active_count":       general_active_count,
+        "general_id_verified_count":  general_id_verified_count,
+        "general_attention_count":    general_attention_count,
     }
     return render(request, "members/members_list.html", context)
 
 
 @_library_admin_required
 def members_active(request):
+    institute_type = _get_institute_type(request.user)
+    is_institution = institute_type == "Institution"
+    allowed_roles = ("student", "teacher") if is_institution else ("general",)
     members = Member.objects.filter(
-        owner=request.user, status="active"
+        owner=request.user, status="active", role__in=allowed_roles
     ).select_related("department", "course", "year", "semester")
 
-    if request.GET.get("role"):
-        members = members.filter(role=request.GET["role"])
+    req_role = (request.GET.get("role") or "").strip()
+    if req_role in allowed_roles:
+        members = members.filter(role=req_role)
     if _safe_int(request.GET.get("department")) is not None:
         members = members.filter(department_id=_safe_int(request.GET["department"]))
     if _safe_int(request.GET.get("course")) is not None:
@@ -281,8 +394,11 @@ def members_active(request):
     if search:
         members = members.filter(
             Q(first_name__icontains=search) | Q(last_name__icontains=search)
-            | Q(email__icontains=search)    | Q(member_id__icontains=search)
+            | Q(email__icontains=search) | Q(member_id__icontains=search)
+            | Q(phone__icontains=search)
         )
+    if request.GET.get("clearance"):
+        members = members.filter(clearance_status=request.GET["clearance"])
 
     total_count = members.count()
     page_obj    = _paginate(members, request)
@@ -298,12 +414,16 @@ def members_active(request):
 
 @_library_admin_required
 def members_inactive(request):
+    institute_type = _get_institute_type(request.user)
+    is_institution = institute_type == "Institution"
+    allowed_roles = ("student", "teacher") if is_institution else ("general",)
     members = Member.objects.filter(
-        owner=request.user, status="inactive"
+        owner=request.user, status="inactive", role__in=allowed_roles
     ).select_related("department", "course", "year", "semester")
 
-    if request.GET.get("role"):
-        members = members.filter(role=request.GET["role"])
+    req_role = (request.GET.get("role") or "").strip()
+    if req_role in allowed_roles:
+        members = members.filter(role=req_role)
     if _safe_int(request.GET.get("department")) is not None:
         members = members.filter(department_id=_safe_int(request.GET["department"]))
     if request.GET.get("reason"):
@@ -313,6 +433,14 @@ def members_inactive(request):
         )
     if _safe_int(request.GET.get("year")) is not None:
         members = members.filter(year_id=_safe_int(request.GET["year"]))
+
+    search = request.GET.get("search", "").strip()
+    if search:
+        members = members.filter(
+            Q(first_name__icontains=search) | Q(last_name__icontains=search)
+            | Q(email__icontains=search) | Q(member_id__icontains=search)
+            | Q(phone__icontains=search)
+        )
 
     total_count = members.count()
     page_obj    = _paginate(members, request)
@@ -419,8 +547,12 @@ def teachers_inactive_retired(request):
 @_library_admin_required
 def members_passout(request):
     """Pass-out members with department / passout-year / clearance filtering."""
+    if _get_institute_type(request.user) != "Institution":
+        messages.info(request, "Pass Out status is available for institutional student records only.")
+        return redirect("members:members_list")
+
     members = Member.objects.filter(
-        owner=request.user, status="passout"
+        owner=request.user, status="passout", role__in=["student", "teacher"]
     ).select_related("department", "course", "year", "semester")
 
     if _safe_int(request.GET.get("department")) is not None:
@@ -443,7 +575,7 @@ def members_passout(request):
 
     # Distinct passout years for the dropdown
     passout_years = (
-        Member.objects.filter(owner=request.user, status="passout")
+        Member.objects.filter(owner=request.user, status="passout", role__in=["student", "teacher"])
         .exclude(admission_year__isnull=True)
         .exclude(course__isnull=True)
         .annotate(
@@ -475,6 +607,36 @@ def members_passout(request):
 # Member CRUD
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _resolve_member_govt_id(member):
+    """Resolve Government ID metadata and encrypted bytes from Member or linked application."""
+    app_record = getattr(member, "application_record", None)
+    id_type_display = member.get_govt_id_type_display() if member.govt_id_type else ""
+    if not id_type_display and app_record and app_record.id_type:
+        id_type_display = app_record.get_id_type_display()
+
+    raw_doc = bytes(member.govt_id_document) if member.govt_id_document else b""
+    mime = (member.govt_id_document_mime or "").strip()
+    name = (member.govt_id_document_name or "").strip()
+    from_application = False
+
+    if not raw_doc and app_record and app_record.identity_document:
+        raw_doc = bytes(app_record.identity_document)
+        mime = (app_record.identity_document_mime_type or "").strip()
+        name = (app_record.identity_document_name or "").strip()
+        from_application = True
+
+    return {
+        "raw": raw_doc,
+        "mime": mime or "application/octet-stream",
+        "name": name or "government-id",
+        "type_display": id_type_display,
+        "available": bool(raw_doc),
+        "is_image": bool(raw_doc and (mime or "").lower().startswith("image/")),
+        "from_application": from_application,
+        "app_record": app_record,
+    }
+
+
 @_library_admin_required
 def member_detail(request, pk):
     member = get_object_or_404(Member, pk=pk, owner=request.user)
@@ -500,14 +662,34 @@ def member_detail(request, pk):
 
     from .id_card import build_member_card_verify_url
     library = getattr(request.user, "library", None)
+    general_area_type = ""
+    general_notes = ""
+    if member.role == "general":
+        import re
+        notes_raw = (member.academic_notes or "").strip()
+        matched = re.match(r"^\[([^\]]+)\]\s*(.*)$", notes_raw, re.DOTALL)
+        if matched:
+            general_area_type = matched.group(1).strip()
+            general_notes = matched.group(2).strip()
+        else:
+            general_notes = notes_raw
+
+    govt_id_info = _resolve_member_govt_id(member)
+
     context = {
-        "member":           member,
-        "library":          library,
-        "has_photo":        has_photo,
-        "transactions":     transactions,
-        "portal_eligible":  portal_eligible,
-        "blocking_reasons": _build_blocking_reasons(member, request.user),
-        "card_verify_url":  build_member_card_verify_url(member, request=request),
+        "member":                member,
+        "library":               library,
+        "has_photo":             has_photo,
+        "transactions":          transactions,
+        "portal_eligible":       portal_eligible,
+        "blocking_reasons":      _build_blocking_reasons(member, request.user),
+        "card_verify_url":       build_member_card_verify_url(member, request=request),
+        "general_area_type":     general_area_type,
+        "general_notes":         general_notes,
+        "govt_id_type_display":  govt_id_info["type_display"],
+        "govt_id_doc_available": govt_id_info["available"],
+        "govt_id_is_image":      govt_id_info["is_image"],
+        "govt_id_doc_name":      govt_id_info["name"],
     }
     return render(request, "members/member_detail.html", context)
 
@@ -525,35 +707,52 @@ def member_add(request):
             messages.warning(request, err_members)
             return redirect("subscriptions:plans")
         role = request.POST.get("role", default_role)
-        if institute_type and institute_type != "Institution":
+        if institute_type == "Institution":
+            if role not in ("student", "teacher"):
+                role = default_role
+        elif institute_type:
             role = "general"
         FormClass = _get_role_form(role)
         form      = FormClass(request.POST, request.FILES, user=request.user)
         if form.is_valid():
-            member = form.save_with_create()
-            send_member_confirmation_email(member)
-            portal_created = False
             try:
-                from portal.services import provision_portal_account
-                library = getattr(request.user, "library", None)
-                _, _, portal_created = provision_portal_account(
-                    member, library=library, send_email=True, request=request
-                )
-            except Exception:
-                pass
-            if portal_created and member.user:
-                label_map = {
-                    "teacher": "Teacher ID (Portal Login ID)",
-                    "student": "Student ID (Portal Login ID)",
-                    "general": "Member ID (Portal Login ID)",
-                }
-                id_label = label_map.get(member.role, "Portal Login ID")
+                from subscriptions.features import member_capacity_lock
+                with member_capacity_lock(library, 1):
+                    member = form.save_with_create()
+            except ValueError as exc:
+                messages.warning(request, str(exc))
+                return redirect("subscriptions:plans")
+            from .onboarding_service import deliver_member_onboarding_email
+            library = getattr(request.user, "library", None)
+            delivery = deliver_member_onboarding_email(
+                member,
+                library=library,
+                request=request,
+                synchronous=True,
+            )
+            label_map = {
+                "teacher": "Teacher ID (Portal Login ID)",
+                "student": "Student ID (Portal Login ID)",
+                "general": "Member ID (Portal Login ID)",
+            }
+            id_label = label_map.get(member.role, "Portal Login ID")
+            login_id = delivery.get("login_id") or member.member_id
+            if delivery.get("email_sent"):
                 messages.success(
                     request,
-                    f"Member {member.full_name} added! {id_label}: {member.user.username} (emailed to {member.email}).",
+                    f"Member {member.full_name} added! {id_label}: {login_id}. "
+                    f"Confirmation, Login ID & Digital Library Card PDF sent to {member.email}.",
                 )
             else:
-                messages.success(request, f"Member {member.full_name} added successfully!")
+                messages.success(
+                    request,
+                    f"Member {member.full_name} added! {id_label}: {login_id}.",
+                )
+                messages.warning(
+                    request,
+                    f"Welcome & Library Card email could not be delivered to {member.email or 'member'}: "
+                    f"{delivery.get('error') or 'Check email settings.'}",
+                )
             return redirect("members:member_detail", pk=member.pk)
         messages.error(request, "Please correct the errors below.")
     else:
@@ -574,23 +773,39 @@ def member_edit(request, pk):
 
     if request.method == "POST":
         role      = request.POST.get("role", member.role)
-        if institute_type and institute_type != "Institution":
+        if institute_type == "Institution":
+            if role not in ("student", "teacher"):
+                role = member.role if member.role in ("student", "teacher") else "student"
+        elif institute_type:
             role = "general"
+        had_no_user = member.user_id is None
         FormClass = _get_role_form(role)
         form      = FormClass(request.POST, request.FILES, instance=member, user=request.user)
         if form.is_valid():
-            member = form.save_with_create()
+            try:
+                if member.status != "active" and form.cleaned_data.get("status") == "active":
+                    from subscriptions.features import member_capacity_lock
+                    with member_capacity_lock(getattr(request.user, "library", None), 1):
+                        member = form.save_with_create()
+                else:
+                    member = form.save_with_create()
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect("members:member_edit", pk=member.pk)
             try:
                 from portal.services import (
-                    provision_portal_account,
                     sync_member_portal_status,
                     sync_member_portal_username,
                 )
                 sync_member_portal_status(member)
                 sync_member_portal_username(member)
-                if member.status == "active" and member.user is None:
-                    provision_portal_account(
-                        member, library=getattr(request.user, "library", None), send_email=True, request=request
+                if member.status == "active" and had_no_user:
+                    from .onboarding_service import deliver_member_onboarding_email
+                    deliver_member_onboarding_email(
+                        member,
+                        library=getattr(request.user, "library", None),
+                        request=request,
+                        synchronous=True,
                     )
             except Exception:
                 pass
@@ -602,12 +817,16 @@ def member_edit(request, pk):
     else:
         form = _get_role_form(member.role)(instance=member, user=request.user)
 
+    govt_id_info = _resolve_member_govt_id(member)
     context = {
         **_owner_ctx(request),
-        "form":             form,
-        "member":           member,
-        "institute_type":   institute_type,
-        "blocking_reasons": _build_blocking_reasons(member, request.user),
+        "form":                  form,
+        "member":                member,
+        "institute_type":        institute_type,
+        "blocking_reasons":      _build_blocking_reasons(member, request.user),
+        "govt_id_doc_available": govt_id_info["available"],
+        "govt_id_is_image":      govt_id_info["is_image"],
+        "govt_id_doc_name":      govt_id_info["name"],
     }
     return render(request, "members/member_edit.html", context)
 
@@ -654,25 +873,123 @@ def member_send_portal_credentials(request, pk):
 @_library_admin_required
 def member_delete(request, pk):
     """
-    Delete a member record.
+    General Members are closed after clearance checks; their Member record,
+    transaction history and portal login are retained.
 
-    • AJAX POST (Accept: application/json or X-Requested-With: XMLHttpRequest)
-      → returns JSON { success, message, redirect_url }
-      JS should navigate to redirect_url on success.
-
-    • Regular HTML POST (form submit)
-      → deletes and redirects to members_list with a Django message.
-
-    • Any other method
-      → redirects back to the detail page (safe fallback).
+    Student and Teacher deletion keeps the existing behavior.
     """
     if request.method != "POST":
         return redirect("members:member_detail", pk=pk)
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
-    name   = member.full_name
-    portal_user = member.user
+    name = member.full_name
     json_resp = _wants_json(request)
+
+    if member.role == "general":
+        if member.status not in ("active", "membership_closed"):
+            msg = (
+                f"Cannot close membership while the member status is "
+                f"'{member.get_status_display()}'."
+            )
+            if json_resp:
+                return JsonResponse({"success": False, "message": msg}, status=400)
+            messages.error(request, msg)
+            return redirect("members:member_detail", pk=pk)
+
+        if member.status == "membership_closed":
+            try:
+                from portal.services import sync_member_portal_status
+                sync_member_portal_status(member)
+            except Exception:
+                pass
+
+            msg = (
+                f"Membership for {name} is already closed. "
+                "The existing portal login remains available for renewal."
+            )
+            if json_resp:
+                return JsonResponse({
+                    "success": True,
+                    "message": msg,
+                    "redirect_url": reverse("members:members_list"),
+                })
+            messages.info(request, msg)
+            return redirect("members:members_list")
+
+        # Use the same authoritative clearance blocker helper as
+        # the Library Clearance Certificate workflow.
+        blocking = _build_blocking_reasons(member, request.user)
+
+        if blocking["has_blocking"]:
+            reasons = []
+            if blocking["active_loans"]:
+                reasons.append(
+                    f'{blocking["active_loans"]} active/unreturned or overdue book(s)'
+                )
+            if blocking["lost_items"]:
+                reasons.append(
+                    f'{blocking["lost_items"]} unresolved lost item(s)'
+                )
+            if blocking["unpaid_fine"] > 0:
+                reasons.append(
+                    f'₹{blocking["unpaid_fine"]:.2f} unpaid fine(s)'
+                )
+
+            msg = (
+                "Membership cannot be closed. Clear all outstanding obligations first: "
+                + "; ".join(reasons)
+                + "."
+            )
+            if json_resp:
+                return JsonResponse({
+                    "success": False,
+                    "message": msg,
+                    "blocking": blocking,
+                }, status=400)
+            messages.error(request, msg)
+            return redirect("members:member_detail", pk=pk)
+
+        now = timezone.now()
+        member.status = "membership_closed"
+
+        if member.clearance_status != "cleared":
+            member.clearance_status = "cleared"
+            member.clearance_date = now
+            member.cleared_by = request.user
+
+        member.save()
+
+        try:
+            _resolve_clearance_requests(member, request.user)
+        except Exception:
+            pass
+
+        try:
+            from portal.services import sync_member_portal_status
+            sync_member_portal_status(member)
+        except Exception:
+            pass
+
+        msg = (
+            f"Membership closed successfully for {name}. "
+            "Member ID, transaction history and portal login have been retained. "
+            "The member can sign in to request renewal."
+        )
+
+        if json_resp:
+            return JsonResponse({
+                "success": True,
+                "message": msg,
+                "redirect_url": reverse("members:members_list"),
+                "new_status": member.status,
+                "portal_login_retained": True,
+            })
+
+        messages.success(request, msg)
+        return redirect("members:members_list")
+
+    # Existing hard-delete behavior for non-General Members.
+    portal_user = member.user
 
     try:
         member.delete()
@@ -696,11 +1013,10 @@ def member_delete(request, pk):
     msg = f"Member {name} deleted successfully!"
 
     if json_resp:
-        from django.urls import reverse as _reverse
         return JsonResponse({
-            "success":      True,
-            "message":      msg,
-            "redirect_url": _reverse("members:members_list"),
+            "success": True,
+            "message": msg,
+            "redirect_url": reverse("members:members_list"),
         })
 
     messages.success(request, msg)
@@ -744,6 +1060,38 @@ def member_photo(request, pk):
     return response
 
 
+@_library_admin_required
+def member_govt_id_document(request, pk):
+    """Serve decrypted Government ID Card document (JPG/PNG/WebP/PDF) for a member to the owning library admin."""
+    from .models import MemberApplicationDocumentAccessLog, decrypt_application_identity_document
+    from core.security import get_client_ip, sanitize_filename
+
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+    info = _resolve_member_govt_id(member)
+    if not info["available"]:
+        return HttpResponse("No Government ID document uploaded for this member.", status=404, content_type="text/plain")
+
+    if info["from_application"] and info["app_record"] is not None:
+        try:
+            MemberApplicationDocumentAccessLog.objects.create(
+                application=info["app_record"],
+                accessed_by=request.user,
+                document_kind="identity",
+                ip_address=get_client_ip(request) or None,
+            )
+        except Exception:
+            pass
+
+    raw_plain = decrypt_application_identity_document(info["raw"])
+    disposition = "attachment" if request.GET.get("download") == "1" else "inline"
+    safe_name = sanitize_filename(info["name"], default="government-id")
+    response = HttpResponse(raw_plain, content_type=info["mime"])
+    response["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Member actions
 # ──────────────────────────────────────────────────────────────────────────────
@@ -762,15 +1110,38 @@ def member_reactivate(request, pk):
         return redirect("members:members_inactive")
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
-    member.status          = "active"
-    member.inactive_since  = None
-    member.inactive_reason = None
-    member.save()
+
+    if member.role == "general" and member.status == "membership_closed":
+        msg = "This membership is closed. Use membership renewal to activate it again."
+        if _wants_json(request):
+            return JsonResponse({"success": False, "message": msg}, status=400)
+        messages.error(request, msg)
+        return redirect("members:member_detail", pk=pk)
+
+    old_status = member.status
+    try:
+        from subscriptions.features import member_capacity_lock
+        with member_capacity_lock(getattr(request.user, "library", None), 1):
+            member.status = "active"
+            member.inactive_since = None
+            member.inactive_reason = None
+            member.save()
+    except ValueError as exc:
+        if _wants_json(request):
+            return JsonResponse({"success": False, "message": str(exc)}, status=400)
+        messages.error(request, str(exc))
+        return redirect("members:member_detail", pk=pk)
     try:
         from portal.services import sync_member_portal_status
         sync_member_portal_status(member)
     except Exception:
         pass
+    if old_status != member.status:
+        try:
+            from core.email_service import send_member_status_change_email
+            send_member_status_change_email(member, old_status, member.status, reason="Membership reactivated by the library administrator.")
+        except Exception:
+            pass
 
     msg = f"Member {member.full_name} reactivated successfully!"
 
@@ -850,20 +1221,28 @@ def teacher_add_leave(request, pk):
 def _resolve_clearance_requests(member, owner) -> None:
     """Mark any pending portal ClearanceRequests for *member* approved & notify."""
     try:
-        from portal.models import ClearanceRequest, PortalNotification
+        from portal.models import ClearanceRequest, ClearanceRequestAudit, PortalNotification
         from portal.services import create_portal_notification
 
         library = getattr(owner, "library", None)
         if library is None:
             return
-        pending_qs = ClearanceRequest.objects.filter(
-            library=library, member=member, status=ClearanceRequest.STATUS_PENDING
-        )
-        if pending_qs.exists():
-            pending_qs.update(
-                status=ClearanceRequest.STATUS_APPROVED,
-                resolved_at=timezone.now(),
+        now = timezone.now()
+        with db_transaction.atomic():
+            pending_qs = ClearanceRequest.objects.select_for_update().filter(
+                library=library, member=member, status=ClearanceRequest.STATUS_PENDING
             )
+            for clearance_request in pending_qs:
+                clearance_request.status = ClearanceRequest.STATUS_APPROVED
+                clearance_request.resolved_at = now
+                clearance_request.save(update_fields=["status", "resolved_at"])
+                ClearanceRequestAudit.objects.create(
+                    clearance_request=clearance_request,
+                    from_status=ClearanceRequest.STATUS_PENDING,
+                    to_status=ClearanceRequest.STATUS_APPROVED,
+                    reason="Approved when the member was cleared by the administrator.",
+                    actor=owner,
+                )
         create_portal_notification(
             library=library,
             member=member,
@@ -877,6 +1256,130 @@ def _resolve_clearance_requests(member, owner) -> None:
 
 
 @_library_admin_required
+@require_POST
+def clearance_request_action(request, pk):
+    """Approve, reject, or manually cancel a portal clearance request."""
+    from portal.models import ClearanceRequest, ClearanceRequestAudit
+
+    action = (request.POST.get("action") or "").strip().lower()
+    decision_note = " ".join((request.POST.get("reason") or "").split())[:500]
+    if action not in {"approve", "reject", "cancel"}:
+        messages.error(request, "Choose a valid clearance action.")
+        return redirect("members:pending_clearance")
+    if action in {"reject", "cancel"} and len(decision_note) < 5:
+        messages.error(request, "Add a reason of at least 5 characters for rejection or cancellation.")
+        return redirect("members:pending_clearance")
+
+    library = request.user.library
+    error_message = ""
+    outcome = ""
+    with db_transaction.atomic():
+        clearance_request = get_object_or_404(
+            ClearanceRequest.objects.select_for_update().select_related("member"),
+            pk=pk,
+            library=library,
+        )
+        member = Member.objects.select_for_update().get(pk=clearance_request.member_id, owner=request.user)
+        previous_member_status = member.status
+        if clearance_request.status != ClearanceRequest.STATUS_PENDING:
+            error_message = "This clearance request has already been resolved."
+        else:
+            now = timezone.now()
+            if action == "approve":
+                blocking = _build_blocking_reasons(member, request.user)
+                if blocking["has_blocking"]:
+                    error_message = (
+                        "Approval blocked: resolve the outstanding books, lost or damaged items, and unpaid fines first."
+                    )
+                else:
+                    member.clearance_status = "cleared"
+                    member.clearance_date = now
+                    member.cleared_by = request.user
+                    if member.role == "general":
+                        member.status = "membership_closed"
+                    elif member.role == "student":
+                        member.status = "passout"
+                    elif member.role == "teacher" and clearance_request.reason == ClearanceRequest.REASON_RETIREMENT:
+                        member.status = "retired"
+                    elif member.role == "teacher" and clearance_request.reason == ClearanceRequest.REASON_TRANSFER:
+                        member.status = "inactive"
+                        member.inactive_reason_type = Member.INACTIVE_REASON_TRANSFERRED
+                        member.inactive_reason = "Transferred"
+                    member.save()
+                    clearance_request.status = ClearanceRequest.STATUS_APPROVED
+                    clearance_request.admin_note = decision_note
+                    clearance_request.resolved_at = now
+                    clearance_request.save(update_fields=["status", "admin_note", "resolved_at"])
+                    outcome = "approved"
+            elif action == "reject":
+                clearance_request.status = ClearanceRequest.STATUS_REJECTED
+                clearance_request.admin_note = decision_note
+                clearance_request.resolved_at = now
+                clearance_request.save(update_fields=["status", "admin_note", "resolved_at"])
+                outcome = "rejected"
+            else:
+                clearance_request.status = ClearanceRequest.STATUS_CANCELLED
+                clearance_request.admin_note = decision_note
+                clearance_request.cancellation_reason = decision_note
+                clearance_request.cancelled_at = now
+                clearance_request.resolved_at = now
+                clearance_request.save(update_fields=["status", "admin_note", "cancellation_reason", "cancelled_at", "resolved_at"])
+                outcome = "cancelled"
+
+            if outcome:
+                ClearanceRequestAudit.objects.create(
+                    clearance_request=clearance_request,
+                    from_status=ClearanceRequest.STATUS_PENDING,
+                    to_status=clearance_request.status,
+                    reason=decision_note or f"Clearance request {outcome} by administrator.",
+                    actor=request.user,
+                )
+
+    if error_message:
+        messages.error(request, error_message)
+        return redirect("members:pending_clearance")
+
+    try:
+        from portal.models import PortalNotification
+        from portal.services import create_portal_notification, sync_member_portal_status
+
+        label = {"approved": "approved", "rejected": "rejected", "cancelled": "cancelled"}[outcome]
+        create_portal_notification(
+            library=library,
+            member=member,
+            title=f"Clearance Request {label.title()}",
+            message=(
+                "Your clearance is approved. Your certificate is ready in the portal."
+                if outcome == "approved"
+                else f"Your clearance request was {label}. Reason: {decision_note}"
+            ),
+            notif_type=PortalNotification.TYPE_GENERAL,
+            link_url="/portal/clearance/",
+        )
+        if outcome == "approved":
+            sync_member_portal_status(member)
+    except Exception:
+        pass
+
+    if outcome == "approved":
+        try:
+            from core import email_service
+            email_service.send_clearance_request_email(member, clearance_request, "approved", detail=decision_note)
+            if previous_member_status != member.status:
+                email_service.send_member_status_change_email(member, previous_member_status, member.status, reason="Clearance approved by the library administrator.")
+        except Exception:
+            pass
+    else:
+        try:
+            from core.email_service import send_clearance_request_email
+            send_clearance_request_email(member, clearance_request, outcome, detail=decision_note)
+        except Exception:
+            pass
+    messages.success(request, f"Clearance request {outcome}.")
+    return redirect("members:pending_clearance")
+
+
+@_library_admin_required
 def member_mark_cleared(request, pk):
     """
     Mark a member as cleared.
@@ -887,6 +1390,7 @@ def member_mark_cleared(request, pk):
         return redirect("members:pending_clearance")
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
+    old_status = member.status
     pending_books, pending_fines, lost_items = _pending_counts(member, request.user)
     json_resp = _wants_json(request)
 
@@ -895,9 +1399,29 @@ def member_mark_cleared(request, pk):
         member.clearance_status = "cleared"
         member.clearance_date   = timezone.now()
         member.cleared_by       = request.user
+
+        if member.role == "general":
+            member.status = "membership_closed"
+
         member.save()
+
+        if old_status != member.status:
+            try:
+                from core.email_service import send_member_status_change_email
+                send_member_status_change_email(member, old_status, member.status, reason="Membership closed after clearance.")
+            except Exception:
+                pass
         _resolve_clearance_requests(member, request.user)
-        msg = f"{member.full_name} has been marked as cleared."
+
+        if member.role == "general":
+            try:
+                from portal.services import sync_member_portal_status
+                sync_member_portal_status(member)
+            except Exception:
+                pass
+            msg = f"{member.full_name} has been cleared and their membership has been closed."
+        else:
+            msg = f"{member.full_name} has been marked as cleared."
         if json_resp:
             return JsonResponse({"success": True, "message": msg})
         messages.success(request, msg)
@@ -1154,7 +1678,7 @@ def pending_clearance(request):
             clearance_requests = list(
                 ClearanceRequest.objects.filter(
                     library=lib, status=ClearanceRequest.STATUS_PENDING
-                ).select_related("member", "member__department")[:25]
+                ).select_related("member", "member__department").prefetch_related("audit_entries")[:25]
             )
     except Exception:
         pass
@@ -1173,60 +1697,61 @@ def pending_clearance(request):
 
 @_library_admin_required
 def clearance_certificate(request, pk):
-    """
-    Generate and stream a library clearance certificate PDF.
-    Uses the full institutional-letter layout from clearance_certificate.py.
-    Falls back to plain text if ReportLab is not installed.
-    Only members with clearance_status == 'cleared' get a certificate.
-    """
-    member = get_object_or_404(
-        Member, pk=pk, owner=request.user, clearance_status="cleared"
-    )
+    """Generate and download the official PDF clearance certificate."""
+    import logging
 
-    library = None
-    try:
-        library = request.user.library
-    except Exception:
-        pass
+    member = get_object_or_404(
+        Member.objects.select_related("department", "cleared_by"),
+        pk=pk,
+        owner=request.user,
+        clearance_status="cleared",
+    )
+    library = getattr(request.user, "library", None)
+    blocking = _build_blocking_reasons(member, request.user)
+    if blocking["has_blocking"]:
+        messages.error(request, "This certificate is no longer available because the member has an outstanding library obligation.")
+        return redirect("members:member_detail", pk=pk)
 
     try:
         from django.urls import reverse as _reverse
-        from .clearance_certificate import build_clearance_pdf, compute_clearance_signature
+        from .clearance_certificate import (
+            build_clearance_pdf,
+            compute_clearance_signature,
+        )
+
         sig = compute_clearance_signature(member)
         verify_url = request.build_absolute_uri(
             _reverse("members:verify_clearance", args=[member.pk, sig])
         )
-        pdf_bytes, filename = build_clearance_pdf(member, library, verify_url=verify_url)
+        pdf_bytes, filename = build_clearance_pdf(
+            member,
+            library=library,
+            verify_url=verify_url,
+        )
+
+        if not pdf_bytes.startswith(b"%PDF-"):
+            raise RuntimeError("The certificate generator returned invalid PDF data.")
+
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
-        return response
-
-    except ImportError:
-        cleared_by = "System"
-        if member.cleared_by:
-            cleared_by = member.cleared_by.get_full_name() or member.cleared_by.username
-
-        lines = [
-            "LIBRARY CLEARANCE CERTIFICATE",
-            "=" * 44,
-            f"Institution  : {getattr(library, 'library_name', 'Library') if library else 'Library'}",
-            f"Member Name  : {member.full_name}",
-            f"Member ID    : {member.member_id}",
-            f"Role         : {member.get_role_display()}",
-            f"Department   : {member.department.name if member.department else 'N/A'}",
-            f"Clearance    : {member.clearance_date.strftime('%d %B %Y') if member.clearance_date else 'N/A'}",
-            f"Cleared By   : {cleared_by}",
-            "=" * 44,
-            "All library obligations have been settled.",
-        ]
-        filename = f"clearance_{member.member_id}.txt"
-        response = HttpResponse("\n".join(lines).encode(), content_type="text/plain")
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Content-Length"] = str(len(pdf_bytes))
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect("members:member_detail", pk=pk)
+
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Admin clearance PDF generation failed for member %s", member.pk
+        )
+        messages.error(
+            request,
+            "The PDF certificate could not be generated. Please check the server log.",
+        )
+        return redirect("members:member_detail", pk=pk)
+
 
 
 def verify_clearance(request, pk, sig):
@@ -1235,6 +1760,8 @@ def verify_clearance(request, pk, sig):
 
     member = Member.objects.select_related("department", "cleared_by", "owner__library").filter(pk=pk).first()
     is_valid = bool(member and verify_clearance_signature(member, sig))
+    if is_valid:
+        is_valid = not _build_blocking_reasons(member, member.owner)["has_blocking"]
     library = getattr(member.owner, "library", None) if member else None
     inst_name = getattr(library, "library_name", None) or "Library"
     cert_no = _cert_number(member.member_id, inst_name, member.role) if is_valid else ""
@@ -1270,10 +1797,18 @@ def issue_clearance(request, pk):
               → Commits: clearance_status=cleared, status=passout, saves member.
                 Returns { success, certificate_url } so JS opens the PDF.
     """
+    member = get_object_or_404(Member, pk=pk, owner=request.user)
+
+    # Open the member-specific clearance check from the admin notification.
+    if request.method == "GET":
+        from django.urls import reverse as _reverse
+        from urllib.parse import urlencode
+        target_url = _reverse("members:clearance_check")
+        query_string = urlencode({"member_id": member.member_id})
+        return redirect(f"{target_url}?{query_string}")
+
     if request.method != "POST":
         return JsonResponse({"success": False, "message": "Method not allowed."}, status=405)
-
-    member = get_object_or_404(Member, pk=pk, owner=request.user)
 
     # Parse body — support JSON body and form POST
     confirm = False
@@ -1319,6 +1854,11 @@ def issue_clearance(request, pk):
                 f"{member.full_name} has no pending books, fines, or lost-item obligations. "
                 "Select the target status and confirm to issue the library clearance certificate."
             )
+        elif member.role == "general":
+            preflight_msg = (
+                f"{member.full_name} has no pending books, fines, or lost-item obligations. "
+                "Confirm to issue the Library Clearance Certificate and close their membership."
+            )
         else:
             preflight_msg = (
                 f"{member.full_name} has no pending books, fines, or lost-item obligations. "
@@ -1333,29 +1873,48 @@ def issue_clearance(request, pk):
         })
 
     # Step 2: commit
-    now = timezone.now()
-    if member.clearance_status != "cleared":
-        member.clearance_status = "cleared"
-        member.clearance_date   = now
-        member.cleared_by       = request.user
+    with db_transaction.atomic():
+        member = Member.objects.select_for_update().get(pk=member.pk, owner=request.user)
+        latest_blocking = _build_blocking_reasons(member, request.user)
+        if latest_blocking["has_blocking"]:
+            return JsonResponse({
+                "success": False,
+                "message": "Cannot issue clearance because a blocking obligation was recorded before approval.",
+                "blocking": latest_blocking,
+            }, status=400)
+        old_status = member.status
+        now = timezone.now()
+        if member.clearance_status != "cleared":
+            member.clearance_status = "cleared"
+            member.clearance_date = now
+            member.cleared_by = request.user
 
-    if member.role == "teacher":
-        if target_status == "transferred":
-            member.status = "inactive"
-            member.inactive_reason_type = Member.INACTIVE_REASON_TRANSFERRED
-            member.inactive_reason = "Transferred"
-            action_note = "marked Inactive (Transferred)"
-        elif target_status == "retired":
-            member.status = "retired"
-            action_note = "marked Retired"
+        if member.role == "teacher":
+            if target_status == "transferred":
+                member.status = "inactive"
+                member.inactive_reason_type = Member.INACTIVE_REASON_TRANSFERRED
+                member.inactive_reason = "Transferred"
+                action_note = "marked Inactive (Transferred)"
+            elif target_status == "retired":
+                member.status = "retired"
+                action_note = "marked Retired"
+            else:
+                action_note = "granted Library Clearance"
+        elif member.role == "general":
+            member.status = "membership_closed"
+            action_note = "granted Library Clearance and closed the membership"
         else:
-            action_note = "granted Library Clearance"
-    else:
-        member.status = "passout"
-        action_note = "moved to Passout"
+            member.status = "passout"
+            action_note = "moved to Passout"
 
-    member.save()
-    _resolve_clearance_requests(member, request.user)
+        member.save()
+        _resolve_clearance_requests(member, request.user)
+    if old_status != member.status:
+        try:
+            from core.email_service import send_member_status_change_email
+            send_member_status_change_email(member, old_status, member.status, reason="Clearance approved by the library administrator.")
+        except Exception:
+            pass
     try:
         from portal.services import sync_member_portal_status
         sync_member_portal_status(member)
@@ -1398,19 +1957,44 @@ def _build_blocking_reasons(member, owner):
         pass
 
     if library is not None:
-        from transactions.models import Transaction as TxnModel
+        from transactions.models import Transaction as TxnModel, MissingBook as MissingBookModel
         from finance.models import Fine as FineModel
-        from django.db.models import Sum as _Sum
+        from django.db.models import (
+            Exists as _Exists,
+            OuterRef as _OuterRef,
+            Q as _Q,
+            Sum as _Sum,
+        )
 
         active_loans = TxnModel.objects.for_library(library).filter(
             member=member,
             status__in=[TxnModel.STATUS_ISSUED, TxnModel.STATUS_OVERDUE],
         ).count()
 
-        lost_items = TxnModel.objects.for_library(library).filter(
-            member=member,
-            status=TxnModel.STATUS_LOST,
-        ).exclude(missing_record__status="recovered").count()
+        settled_lost_penalties = FineModel.objects.for_library(library).filter(
+            transaction_id=_OuterRef("pk"),
+            fine_type=FineModel.TYPE_LOST,
+            status__in=(FineModel.STATUS_PAID, FineModel.STATUS_WAIVED),
+        )
+
+        lost_items = (
+            TxnModel.objects.for_library(library)
+            .filter(
+                member=member,
+                status=TxnModel.STATUS_LOST,
+            )
+            .annotate(
+                lost_penalty_settled=_Exists(settled_lost_penalties)
+            )
+            .exclude(
+                missing_record__status=MissingBookModel.STATUS_RECOVERED
+            )
+            .exclude(
+                _Q(missing_record__penalty_paid=True)
+                | _Q(lost_penalty_settled=True)
+            )
+            .count()
+        )
 
         unpaid_fine = float(
             FineModel.objects.for_library(library).filter(
@@ -1434,7 +2018,10 @@ def _build_blocking_reasons(member, owner):
     ).count()
 
     lost_items = Transaction.objects.filter(
-        member=member, owner=owner, status="lost"
+        member=member,
+        owner=owner,
+        status="lost",
+        fine_paid=False,
     ).count()
 
     unpaid_fine = float(
@@ -1455,20 +2042,54 @@ def _build_blocking_reasons(member, owner):
 
 @_library_admin_required
 def member_id_card(request, pk):
-    """Download printable Digital Library ID Card PDF (with QR + Barcode) for a member."""
+    """Download print-ready A5 Landscape Foldable Library Membership Card PDF (?side=inside|outside|duplex&bleed=1)."""
     from .id_card import build_member_card_verify_url, build_member_id_card_pdf
 
     member = get_object_or_404(
-        Member.objects.select_related("department", "course"),
+        Member.objects.select_related("department", "course", "year", "semester", "application_record"),
         pk=pk,
         owner=request.user,
     )
     library = getattr(request.user, "library", None)
     verify_url = build_member_card_verify_url(member, request=request)
-    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
+    side = (request.GET.get("side") or "inside").strip().lower()
+    if side not in ("inside", "outside", "duplex"):
+        side = "inside"
+    bleed = (request.GET.get("bleed") or "").strip().lower() in ("1", "true", "yes")
+    pdf_bytes, filename = build_member_id_card_pdf(
+        member,
+        library=library,
+        verify_url=verify_url,
+        side=side,
+        bleed=bleed,
+        request=request,
+    )
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+@_library_admin_required
+def member_id_card_preview(request, pk):
+    """Complete Preview Studio (Front/Back Cover, Inside Left/Right, Folded Mockup & Print PDFs)."""
+    from .id_card import build_member_card_preview_context
+
+    member = get_object_or_404(
+        Member.objects.select_related("department", "course", "year", "semester", "application_record"),
+        pk=pk,
+        owner=request.user,
+    )
+    library = getattr(request.user, "library", None)
+    card_ctx = build_member_card_preview_context(member, library=library, request=request)
+    return render(
+        request,
+        "members/id_card_preview.html",
+        {
+            **_owner_ctx(request),
+            "member": member,
+            "card_ctx": card_ctx,
+        },
+    )
 
 
 def verify_member_card(request, pk, sig):
@@ -1528,7 +2149,15 @@ def member_email_id_card(request, pk):
     verify_url = build_member_card_verify_url(member, request=request)
     pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
     portal_url = request.build_absolute_uri(reverse("accounts:signin"))
-    ok = send_membership_card_email(member, library, pdf_bytes, filename, verify_url, portal_url=portal_url)
+    ok = send_membership_card_email(
+        member,
+        library,
+        pdf_bytes,
+        filename,
+        verify_url,
+        portal_url=portal_url,
+        synchronous=True,
+    )
     if ok:
         messages.success(request, f"Digital Membership Card PDF emailed to {member.email}.")
     else:
@@ -1541,6 +2170,14 @@ def member_email_id_card(request, pk):
 def member_renew_validity(request, pk):
     """Extend a member's membership validity term from today or current expiry date."""
     member = get_object_or_404(Member, pk=pk, owner=request.user)
+    if member.role == "general":
+        messages.error(
+            request,
+            "General Member renewals must be submitted and approved "
+            "through the Membership Renewal request queue.",
+        )
+        return redirect("members:member_detail", pk=pk)
+
     library = getattr(request.user, "library", None)
     cfg = getattr(library, "member_settings", None)
     default_days = max(1, int(getattr(cfg, "membership_validity_days", 365) or 365))
@@ -1555,8 +2192,18 @@ def member_renew_validity(request, pk):
     if not member.membership_valid_from:
         member.membership_valid_from = today
     member.membership_expires_at = base + timedelta(days=days)
-    member.status = "active"
-    member.save(update_fields=["membership_valid_from", "membership_expires_at", "status", "updated_at"])
+    was_inactive = member.status != "active"
+    try:
+        if was_inactive:
+            from subscriptions.features import member_capacity_lock
+            with member_capacity_lock(library, 1):
+                member.status = "active"
+                member.save(update_fields=["membership_valid_from", "membership_expires_at", "status", "updated_at"])
+        else:
+            member.save(update_fields=["membership_valid_from", "membership_expires_at", "status", "updated_at"])
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("members:member_detail", pk=pk)
     messages.success(
         request,
         f"Membership renewed for {member.full_name} — valid until {member.membership_expires_at.strftime('%d %b %Y')}.",
@@ -1573,9 +2220,19 @@ def member_registrations_list(request):
         return redirect("members:members_list")
 
     status_filter = (request.GET.get("status") or "").strip()
-    qs = MemberRegistrationRequest.objects.filter(library=library).select_related("member", "reviewed_by")
+    qs = MemberRegistrationRequest.objects.filter(
+        library=library
+    ).select_related("member", "reviewed_by")
+
+    renewal_qs = MemberRenewalRequest.objects.filter(
+        library=library
+    ).select_related("member", "reviewed_by")
+
     if status_filter in dict(MemberRegistrationRequest.STATUS_CHOICES):
         qs = qs.filter(status=status_filter)
+
+    if status_filter in dict(MemberRenewalRequest.STATUS_CHOICES):
+        renewal_qs = renewal_qs.filter(status=status_filter)
 
     counts = {
         "pending_approval": MemberRegistrationRequest.objects.filter(
@@ -1583,6 +2240,9 @@ def member_registrations_list(request):
         ).count(),
         "pending_payment": MemberRegistrationRequest.objects.filter(
             library=library, status=MemberRegistrationRequest.STATUS_PENDING_PAYMENT
+        ).count(),
+        "waiting_list": MemberRegistrationRequest.objects.filter(
+            library=library, status=MemberRegistrationRequest.STATUS_WAITING_LIST
         ).count(),
         "approved": MemberRegistrationRequest.objects.filter(
             library=library, status=MemberRegistrationRequest.STATUS_APPROVED
@@ -1592,9 +2252,30 @@ def member_registrations_list(request):
         ).count(),
     }
 
+    renewal_counts = {
+        "pending_approval": MemberRenewalRequest.objects.filter(
+            library=library,
+            status=MemberRenewalRequest.STATUS_PENDING_APPROVAL,
+        ).count(),
+        "pending_payment": MemberRenewalRequest.objects.filter(
+            library=library,
+            status=MemberRenewalRequest.STATUS_PENDING_PAYMENT,
+        ).count(),
+        "approved": MemberRenewalRequest.objects.filter(
+            library=library,
+            status=MemberRenewalRequest.STATUS_APPROVED,
+        ).count(),
+        "rejected": MemberRenewalRequest.objects.filter(
+            library=library,
+            status=MemberRenewalRequest.STATUS_REJECTED,
+        ).count(),
+    }
+
     return render(request, "members/registrations_list.html", {
         "library": library,
         "registrations": qs,
+        "renewal_requests": renewal_qs,
+        "renewal_counts": renewal_counts,
         "status_filter": status_filter,
         "counts": counts,
     })
@@ -1603,32 +2284,150 @@ def member_registrations_list(request):
 @_library_admin_required
 @require_POST
 def member_registration_approve(request, pk):
-    """Approve a self-registration request, create permanent Member, and email Digital Card QR PDF."""
+    """Approve a registration or retry one independent email delivery."""
+    import logging
     from .registration_service import approve_registration_request
 
+    logger = logging.getLogger(__name__)
     library = getattr(request.user, "library", None)
-    reg_req = get_object_or_404(MemberRegistrationRequest, pk=pk, library=library)
+
+    reg_req = get_object_or_404(
+        MemberRegistrationRequest,
+        pk=pk,
+        library=library,
+    )
+
+    delivery = (request.POST.get("delivery") or "").strip().lower()
+    if delivery not in ("", "credentials", "card"):
+        messages.error(request, "Invalid email retry action.")
+        return redirect("members:member_registrations")
+
+    is_retry = bool(delivery)
+
     if reg_req.status == MemberRegistrationRequest.STATUS_REJECTED:
         messages.error(request, "Rejected applications cannot be approved.")
         return redirect("members:member_registrations")
-    if reg_req.fee_amount > 0 and reg_req.payment_status not in (
-        MemberRegistrationRequest.PAY_PAID,
-        MemberRegistrationRequest.PAY_SUBMITTED,
-        MemberRegistrationRequest.PAY_NOT_REQUIRED,
+
+    if is_retry and (
+        reg_req.status != MemberRegistrationRequest.STATUS_APPROVED
+        or reg_req.member_id is None
     ):
-        messages.error(request, "Membership fee payment must be completed or submitted before approval.")
+        messages.error(
+            request,
+            "Approve this registration before retrying an email.",
+        )
         return redirect("members:member_registrations")
 
+    if not is_retry and reg_req.status != MemberRegistrationRequest.STATUS_APPROVED:
+        if (
+            reg_req.fee_amount > 0
+            and reg_req.payment_status not in (
+                MemberRegistrationRequest.PAY_PAID,
+                MemberRegistrationRequest.PAY_SUBMITTED,
+                MemberRegistrationRequest.PAY_NOT_REQUIRED,
+            )
+        ):
+            messages.error(
+                request,
+                "Membership fee payment must be completed or submitted before approval.",
+            )
+            return redirect("members:member_registrations")
+
     try:
-        member = approve_registration_request(reg_req, approved_by=request.user, request=request)
+        member = approve_registration_request(
+            reg_req,
+            approved_by=request.user,
+            request=request,
+            delivery=delivery or None,
+        )
+        reg_req.refresh_from_db()
+
     except ValueError as exc:
+        if (
+            str(exc).startswith("Member limit reached")
+            and reg_req.status == MemberRegistrationRequest.STATUS_PENDING_APPROVAL
+        ):
+            reg_req.status = MemberRegistrationRequest.STATUS_WAITING_LIST
+            reg_req.save(update_fields=["status", "updated_at"])
         messages.error(request, str(exc))
         return redirect("members:member_registrations")
 
-    messages.success(
-        request,
-        f"Approved {member.full_name}! Member ID {member.member_id} created and Digital Card (QR) sent to {member.email}.",
-    )
+    except Exception:
+        logger.exception(
+            "Registration approval failed for request %s",
+            reg_req.pk,
+        )
+        messages.error(
+            request,
+            "Approval could not be completed. Please check the server log.",
+        )
+        return redirect("members:member_registrations")
+
+    if delivery == "credentials":
+        if reg_req.credentials_email_sent:
+            messages.success(
+                request,
+                "Login Confirmation email was accepted by the email backend.",
+            )
+        else:
+            messages.warning(
+                request,
+                "Login Confirmation email failed: "
+                + (reg_req.credentials_email_error or "Unknown email error"),
+            )
+
+    elif delivery == "card":
+        if reg_req.membership_card_email_sent:
+            messages.success(
+                request,
+                "A5 Membership Card PDF email was accepted by the email backend.",
+            )
+        else:
+            messages.warning(
+                request,
+                "A5 Membership Card email failed: "
+                + (reg_req.membership_card_email_error or "Unknown email error"),
+            )
+
+    else:
+        if reg_req.credentials_email_sent:
+            messages.success(
+                request,
+                f"Login Confirmation email accepted for {member.email}.",
+            )
+        else:
+            messages.warning(
+                request,
+                "Login Confirmation email is pending/failed: "
+                + (reg_req.credentials_email_error or "Unknown email error"),
+            )
+
+        if reg_req.membership_card_email_sent:
+            messages.success(
+                request,
+                f"A5 Membership Card PDF email accepted for {member.email}.",
+            )
+        else:
+            messages.warning(
+                request,
+                "A5 Membership Card email is pending/failed: "
+                + (reg_req.membership_card_email_error or "Unknown email error"),
+            )
+
+        messages.info(
+            request,
+            f"Membership approved. Member ID: {member.member_id}.",
+        )
+
+    try:
+        from core.realtime import publish_live_update
+        publish_live_update(library.pk, "registrations", "status_changed")
+    except Exception:
+        pass
+
+    if is_retry:
+        return redirect("members:member_registrations")
+
     return redirect("members:member_detail", pk=member.pk)
 
 
@@ -1647,8 +2446,231 @@ def member_registration_reject(request, pk):
     reg_req.reviewed_by = request.user
     reg_req.reviewed_at = timezone.now()
     reg_req.save(update_fields=["status", "rejection_reason", "reviewed_by", "reviewed_at", "updated_at"])
+    try:
+        from core.realtime import publish_live_update
+        publish_live_update(library.pk, "registrations", "status_changed")
+    except Exception:
+        pass
     messages.info(request, f"Registration {reg_req.request_code} marked as rejected.")
     return redirect("members:member_registrations")
+
+
+
+
+@_library_admin_required
+@require_POST
+def member_renewal_verify_payment(request, pk):
+    """Verify a submitted manual renewal payment before approval."""
+    library = getattr(request.user, "library", None)
+    renewal = get_object_or_404(
+        MemberRenewalRequest,
+        pk=pk,
+        library=library,
+    )
+
+    if renewal.status != MemberRenewalRequest.STATUS_PENDING_APPROVAL:
+        messages.error(request, "Only renewals pending approval can have payment verified.")
+        return redirect("members:member_registrations")
+
+    if renewal.fee_amount <= 0:
+        messages.error(request, "This renewal does not require payment verification.")
+        return redirect("members:member_registrations")
+
+    if renewal.payment_status == MemberRenewalRequest.PAY_PAID:
+        messages.info(request, "Payment is already verified.")
+        return redirect("members:member_registrations")
+
+    if renewal.payment_status != MemberRenewalRequest.PAY_SUBMITTED:
+        messages.error(request, "No submitted payment is available for verification.")
+        return redirect("members:member_registrations")
+
+    if not (renewal.payment_reference or renewal.gateway_payment_id):
+        messages.error(request, "Payment reference or gateway payment ID is missing.")
+        return redirect("members:member_registrations")
+
+    renewal.payment_status = MemberRenewalRequest.PAY_PAID
+    renewal.paid_at = timezone.now()
+    renewal.receipt_number = (
+        renewal.receipt_number or f"RCP-{renewal.request_code}"
+    )
+    renewal.save(update_fields=[
+        "payment_status",
+        "paid_at",
+        "receipt_number",
+        "updated_at",
+    ])
+
+    messages.success(
+        request,
+        f"Payment verified for {renewal.request_code}. "
+        "Membership approval is still pending.",
+    )
+    return redirect("members:member_registrations")
+
+
+@_library_admin_required
+@require_POST
+def member_renewal_approve(request, pk):
+    """Approve a renewal only after required payment has been verified."""
+    import logging
+    from .renewal_service import (
+        approve_membership_renewal,
+        deliver_renewal_membership_card,
+    )
+
+    logger = logging.getLogger(__name__)
+    library = getattr(request.user, "library", None)
+    renewal = get_object_or_404(
+        MemberRenewalRequest,
+        pk=pk,
+        library=library,
+    )
+
+    if renewal.status == MemberRenewalRequest.STATUS_APPROVED:
+        messages.info(request, "This membership renewal is already approved.")
+        return redirect("members:member_registrations")
+
+    try:
+        member = approve_membership_renewal(
+            renewal,
+            approved_by=request.user,
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("members:member_registrations")
+    except Exception:
+        logger.exception("Membership renewal approval failed: %s", renewal.pk)
+        messages.error(
+            request,
+            "Renewal approval failed. Check the server log for details.",
+        )
+        return redirect("members:member_registrations")
+
+    renewal.refresh_from_db()
+
+    card_sent = deliver_renewal_membership_card(
+        renewal,
+        request=request,
+    )
+    renewal.refresh_from_db()
+
+    messages.success(
+        request,
+        f"Membership renewed for {member.full_name}. "
+        f"Member ID retained: {member.member_id}.",
+    )
+
+    if card_sent:
+        messages.success(request, "Updated membership card email was sent.")
+    else:
+        messages.warning(
+            request,
+            "Membership is active, but card email failed. "
+            "Use Retry Card Email in the renewal queue. "
+            + (renewal.membership_card_email_error or ""),
+        )
+
+    try:
+        from core.realtime import publish_live_update
+        publish_live_update(library.pk, "registrations", "status_changed")
+    except Exception:
+        pass
+
+    return redirect("members:member_registrations")
+
+
+@_library_admin_required
+@require_POST
+def member_renewal_reject(request, pk):
+    """Reject a renewal request without deleting the existing member."""
+    library = getattr(request.user, "library", None)
+    renewal = get_object_or_404(
+        MemberRenewalRequest,
+        pk=pk,
+        library=library,
+    )
+
+    if renewal.status == MemberRenewalRequest.STATUS_APPROVED:
+        messages.warning(request, "An approved renewal cannot be rejected.")
+        return redirect("members:member_registrations")
+
+    if renewal.status == MemberRenewalRequest.STATUS_REJECTED:
+        messages.info(request, "This renewal request is already rejected.")
+        return redirect("members:member_registrations")
+
+    was_paid = renewal.payment_status == MemberRenewalRequest.PAY_PAID
+
+    renewal.status = MemberRenewalRequest.STATUS_REJECTED
+    renewal.rejection_reason = (
+        request.POST.get("reason")
+        or "Membership renewal declined by administrator."
+    ).strip()[:500]
+    renewal.reviewed_by = request.user
+    renewal.reviewed_at = timezone.now()
+    renewal.save(update_fields=[
+        "status",
+        "rejection_reason",
+        "reviewed_by",
+        "reviewed_at",
+        "updated_at",
+    ])
+
+    if was_paid:
+        messages.warning(
+            request,
+            f"{renewal.request_code} rejected. Payment was already marked paid; "
+            "handle any refund separately.",
+        )
+    else:
+        messages.info(request, f"Renewal {renewal.request_code} rejected.")
+
+    try:
+        from core.realtime import publish_live_update
+        publish_live_update(library.pk, "registrations", "status_changed")
+    except Exception:
+        pass
+
+    return redirect("members:member_registrations")
+
+
+@_library_admin_required
+@require_POST
+def member_renewal_card_retry(request, pk):
+    """Retry delivery of an updated membership card after approval."""
+    import logging
+    from .renewal_service import deliver_renewal_membership_card
+
+    logger = logging.getLogger(__name__)
+    library = getattr(request.user, "library", None)
+    renewal = get_object_or_404(
+        MemberRenewalRequest,
+        pk=pk,
+        library=library,
+    )
+
+    try:
+        sent = deliver_renewal_membership_card(
+            renewal,
+            request=request,
+        )
+        renewal.refresh_from_db()
+
+        if sent:
+            messages.success(request, "Updated membership card email sent.")
+        else:
+            messages.warning(
+                request,
+                "Card email could not be sent: "
+                + (renewal.membership_card_email_error or "Unknown email error"),
+            )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    except Exception:
+        logger.exception("Renewal card retry failed: %s", renewal.pk)
+        messages.error(request, "Card email retry failed. Check the server log.")
+
+    return redirect("members:member_registrations")
+
 
 
 @_library_admin_required
@@ -1670,6 +2692,7 @@ def member_import_bulk(request):
                     form.cleaned_data["import_file"],
                     request.user,
                     default_role=default_role,
+                    allowed_roles=("student", "teacher") if institute_type == "Institution" else ("general",),
                 )
                 if not rows:
                     messages.error(request, "No member rows found in the uploaded file.")
@@ -1695,49 +2718,64 @@ def member_import_bulk(request):
             library = getattr(request.user, "library", None)
             from subscriptions.features import check_library_quota
 
-            created = skipped = 0
+            created = skipped = emailed = email_failed = 0
+            from .onboarding_service import deliver_member_onboarding_email
             for r in rows:
                 if str(r["row"]) not in selected or r["status"] != "new":
                     skipped += 1
                     continue
-                ok_quota, err_quota = check_library_quota(library, "members", 1)
-                if not ok_quota:
-                    messages.warning(request, err_quota)
-                    break
-
                 d = r["data"]
-                role = d["role"] if institute_type == "Institution" else "general"
+                role = (
+                    d["role"]
+                    if (institute_type == "Institution" and d["role"] in ("student", "teacher"))
+                    else ("student" if institute_type == "Institution" else "general")
+                )
                 dept = Department.objects.get_or_create(owner=request.user, name=d["department"])[0] if d["department"] else None
                 course = Course.objects.get_or_create(owner=request.user, name=d["course"])[0] if d["course"] else None
                 yr = AcademicYear.objects.get_or_create(owner=request.user, name=d["year"])[0] if d["year"] else None
                 sem = Semester.objects.get_or_create(owner=request.user, name=d["semester"])[0] if d["semester"] else None
 
-                member = Member.objects.create(
-                    owner=request.user,
-                    role=role,
-                    first_name=d["first_name"],
-                    last_name=d["last_name"],
-                    email=d["email"],
-                    phone=d["phone"],
-                    date_of_birth=_dt.strptime(d["date_of_birth"], "%Y-%m-%d").date(),
-                    gender=d["gender"],
-                    department=dept,
-                    course=course,
-                    year=yr,
-                    semester=sem,
-                    roll_number=d["roll_number"] or None,
-                    admission_year=d["admission_year"],
-                    address=d["address"] or None,
-                    status="active",
-                )
                 try:
-                    from portal.services import provision_portal_account
-                    provision_portal_account(member, library=library, send_email=False, request=request)
-                except Exception:
-                    pass
+                    from subscriptions.features import member_capacity_lock
+                    with member_capacity_lock(library, 1):
+                        member = Member.objects.create(
+                            owner=request.user,
+                            role=role,
+                            first_name=d["first_name"],
+                            last_name=d["last_name"],
+                            email=d["email"],
+                            phone=d["phone"],
+                            date_of_birth=_dt.strptime(d["date_of_birth"], "%Y-%m-%d").date(),
+                            gender=d["gender"],
+                            department=dept,
+                            course=course,
+                            year=yr,
+                            semester=sem,
+                            roll_number=d["roll_number"] or None,
+                            admission_year=d["admission_year"],
+                            address=d["address"] or None,
+                            status="active",
+                        )
+                except ValueError as exc:
+                    messages.warning(request, str(exc))
+                    break
+                delivery = deliver_member_onboarding_email(
+                    member,
+                    library=library,
+                    request=request,
+                    synchronous=True,
+                )
+                if delivery.get("email_sent"):
+                    emailed += 1
+                else:
+                    email_failed += 1
                 created += 1
 
-            messages.success(request, f"Bulk import complete: {created} member(s) added, {skipped} skipped.")
+            summary_msg = f"Bulk import complete: {created} member(s) added ({emailed} confirmation & library card email(s) sent), {skipped} skipped."
+            if email_failed:
+                messages.warning(request, f"{summary_msg} {email_failed} email(s) could not be delivered — check email settings.")
+            else:
+                messages.success(request, summary_msg)
             return redirect("members:members_list")
 
     return render(request, "members/member_import.html", {"step": "upload", "form": MemberImportForm()})
@@ -1773,16 +2811,28 @@ def download_member_import_template(request):
         c.alignment = Alignment(horizontal="center", vertical="center")
         ws.column_dimensions[get_column_letter(ci)].width = max(16, len(h) + 4)
 
+    is_institution = _get_institute_type(request.user) == "Institution"
+    role_hint = "student / teacher" if is_institution else "general"
+    sample_role = "student" if is_institution else "general"
     ws.append([
         "Required", "Required", "Required (unique)", "10-digit mobile",
-        "YYYY-MM-DD", "M / F / O", "student / teacher / general",
-        "e.g. Computer Science", "e.g. B.Tech", "e.g. 1st Year",
-        "e.g. Semester 1", "Optional", "e.g. 2025", "Optional",
+        "YYYY-MM-DD", "M / F / O", role_hint,
+        "e.g. Computer Science" if is_institution else "Optional",
+        "e.g. B.Tech" if is_institution else "Optional",
+        "e.g. 1st Year" if is_institution else "Optional",
+        "e.g. Semester 1" if is_institution else "Optional",
+        "Optional", "e.g. 2025" if is_institution else "Optional", "Optional",
     ])
     ws.append([
         "Aarav", "Roy", "aarav.roy@example.com", "9876543210",
-        "2005-04-12", "M", "student", "Computer Science", "B.Tech",
-        "1st Year", "Semester 1", "CS2025001", 2025, "Alipurduar, WB",
+        "2005-04-12", "M", sample_role,
+        "Computer Science" if is_institution else "",
+        "B.Tech" if is_institution else "",
+        "1st Year" if is_institution else "",
+        "Semester 1" if is_institution else "",
+        "CS2025001" if is_institution else "",
+        2025 if is_institution else "",
+        "Alipurduar, WB",
     ])
     ws.freeze_panes = "A3"
 

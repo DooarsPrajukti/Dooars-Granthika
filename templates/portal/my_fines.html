@@ -19,6 +19,8 @@
 
 <div class="card">
   <div class="card-title"><i class="fas fa-exclamation-circle" style="color:#ef4444;"></i> Unpaid Fines ({{ unpaid_fines|length }})</div>
+  {% if gateway_ready %}<p role="status" style="color:#92400e;background:#fffbeb;padding:10px 12px;border-radius:8px;">Test Mode — No Real Money Will Be Charged.</p>{% endif %}
+  <p id="finePaymentNotice" role="status" hidden style="color:#92400e;background:#fffbeb;padding:10px 12px;border-radius:8px;"></p>
   <div class="table-wrap">
     <table>
       <thead>
@@ -55,6 +57,7 @@
   </div>
 </div>
 
+{% if can_view_payment_history %}
 <div class="card">
   <div class="card-title"><i class="fas fa-receipt" style="color:#10b981;"></i> Payment Receipts ({{ paid_payments|length }})</div>
   <div class="table-wrap">
@@ -90,6 +93,7 @@
     </table>
   </div>
 </div>
+{% endif %}
 
 <form id="portalRazorpayCallbackForm" method="post" action="{% url 'portal:fine_payment_success' %}" style="display:none;">
   {% csrf_token %}
@@ -104,33 +108,53 @@
 <script>
 document.querySelectorAll('.pay-online-btn').forEach(btn => {
   btn.addEventListener('click', async function () {
+    if (this.disabled) return;
+    const payButton = this;
+    const originalLabel = payButton.innerHTML;
+    payButton.disabled = true;
+    payButton.textContent = 'Starting test payment…';
     const fineId = this.dataset.fineId;
     const fd = new FormData();
     fd.append('fine_id', fineId);
     fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
 
-    const res = await fetch("{% url 'portal:create_fine_order' %}", { method: 'POST', body: fd });
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      alert(data.error || 'Could not start online payment.');
-      return;
+    try {
+      const res = await fetch("{% url 'portal:create_fine_order' %}", { method: 'POST', body: fd, credentials: 'same-origin' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Could not start online payment.');
+      const rzp = new Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: 'INR',
+        name: "{{ library.library_name|escapejs }}",
+        description: `Library Fine ${data.fine_id}`,
+        order_id: data.order_id,
+        handler: function (resp) {
+          document.getElementById('cbFineId').value = data.fine_id;
+          document.getElementById('cbOrderId').value = resp.razorpay_order_id;
+          document.getElementById('cbPaymentId').value = resp.razorpay_payment_id;
+          document.getElementById('cbSignature').value = resp.razorpay_signature;
+          document.getElementById('portalRazorpayCallbackForm').submit();
+        },
+        modal: { ondismiss: () => {
+          document.getElementById('finePaymentNotice').textContent = 'Payment cancelled. No receipt was issued; you can try again.';
+          document.getElementById('finePaymentNotice').hidden = false;
+          payButton.disabled = false;
+          payButton.innerHTML = originalLabel;
+        } },
+      });
+      rzp.on('payment.failed', function (resp) {
+        document.getElementById('finePaymentNotice').textContent = resp.error?.description || 'The test payment failed. No receipt was issued.';
+        document.getElementById('finePaymentNotice').hidden = false;
+        payButton.disabled = false;
+        payButton.innerHTML = originalLabel;
+      });
+      rzp.open();
+    } catch (error) {
+      alert(error.message || 'Could not start online payment.');
+      payButton.disabled = false;
+      payButton.innerHTML = originalLabel;
     }
-    const rzp = new Razorpay({
-      key: data.key_id,
-      amount: data.amount,
-      currency: 'INR',
-      name: "{{ library.library_name|escapejs }}",
-      description: `Library Fine ${data.fine_id}`,
-      order_id: data.order_id,
-      handler: function (resp) {
-        document.getElementById('cbFineId').value = data.fine_id;
-        document.getElementById('cbOrderId').value = resp.razorpay_order_id;
-        document.getElementById('cbPaymentId').value = resp.razorpay_payment_id;
-        document.getElementById('cbSignature').value = resp.razorpay_signature;
-        document.getElementById('portalRazorpayCallbackForm').submit();
-      }
-    });
-    rzp.open();
   });
 });
 </script>

@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/transactions/issue_book.css' %}">
+<link rel="stylesheet" href="{% static 'css/transactions/issue_book.css' %}?v=20261226c">
 <style>
 /* ── Suggestion Dropdown ──────────────────────────────────────── */
 .suggest-dropdown {
@@ -47,7 +47,7 @@
   border-radius: 50%;
   flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  background: #009EAE;
   color: #fff;
   font-weight: 700;
   font-size: 0.85rem;
@@ -191,6 +191,8 @@
       <form method="POST" action="" id="issueBookForm" novalidate>
         {% csrf_token %}
 
+        {% include "components/scanner_modal.html" with scanner_heading="Hardware & Camera Scanner" scanner_mode="issue" %}
+
         {# Hidden PK fields — populated by issue_book.js after AJAX lookup resolves #}
         {{ form.member }}
         {{ form.book }}
@@ -237,10 +239,9 @@
                     value="{{ prefill_member_id|default:'' }}"
                   >
                   <span class="id-field-status" id="memberIdStatus"></span>
-                  <button type="button" id="scanMemberQrBtn" class="btn btn--ghost"
-                          style="padding:6px 10px;font-size:.78rem;white-space:nowrap;border-left:1px solid #e2e8f0;"
-                          title="Scan Member QR / Barcode">
-                    <i class="fas fa-qrcode"></i> Scan
+                  <button type="button" id="scanMemberQrBtn" class="id-field-scan-btn"
+                          title="Scan Member ID barcode">
+                    <i class="fas fa-barcode"></i> Scan Barcode
                   </button>
                 </div>
                 {% if form.member.errors %}
@@ -317,14 +318,13 @@
                     name="book_copy_id"
                     id="bookCopyIdInput"
                     class="id-field-input{% if form.book_copy.errors %} id-field-input--error{% endif %}"
-                    placeholder="e.g. BK-001"
+                    placeholder="e.g. DGDGRBK1226001"
                     autocomplete="off"
                     spellcheck="false"
                     value="{{ prefill_book_copy_id|default:'' }}"
                   >
                   <span class="id-field-status" id="bookCopyIdStatus"></span>
-                  <button type="button" id="scanBookQrBtn" class="btn btn--ghost"
-                          style="padding:6px 10px;font-size:.78rem;white-space:nowrap;border-left:1px solid #e2e8f0;"
+                  <button type="button" id="scanBookQrBtn" class="id-field-scan-btn"
                           title="Scan Book Copy QR / Barcode">
                     <i class="fas fa-barcode"></i> Scan
                   </button>
@@ -351,6 +351,7 @@
                 <div class="id-preview__info">
                   <span class="id-preview__name" id="bookPreviewTitle">—</span>
                   <span class="id-preview__meta" id="bookPreviewAuthor">—</span>
+                  <span class="id-preview__meta" id="bookPreviewCopyMeta">—</span>
                   <span class="id-preview__isbn" id="bookPreviewIsbn">—</span>
                 </div>
                 <div class="id-preview__avail" id="bookPreviewAvail">
@@ -426,7 +427,7 @@
           <button type="button" class="btn btn--ghost" onclick="history.back()">Cancel</button>
           <button type="submit" class="btn btn--primary btn--lg" id="submitBtn">
             <svg viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            Issue Book
+            Confirm Issue
           </button>
         </div>
 
@@ -620,12 +621,21 @@
   window.MEMBER_SUGGESTIONS_URL = "{% url 'transactions:member_suggestions_api' %}";
   window.BOOK_SEARCH_URL        = "{% url 'transactions:book_search_api' %}";
 </script>
-<script src="{% static 'js/core/qr_scanner.js' %}"></script>
+<script src="{% static 'js/core/qr_scanner.js' %}?v=20261226b"></script>
 <script src="{% static 'js/transactions/issue_book.js' %}"></script>
 <script>
+  window.DGScanner?.bindUsbInput(document.getElementById('memberIdInput'), function (code) {
+    window.triggerMemberLookup?.(code);
+    document.getElementById('bookCopyIdInput')?.focus();
+  });
+  window.DGScanner?.bindUsbInput(document.getElementById('bookCopyIdInput'), function (code) {
+    window.triggerBookLookup?.(code);
+  });
   document.getElementById('scanMemberQrBtn')?.addEventListener('click', () => {
     window.openBarcodeCameraScanner?.({
-      title: 'Scan Member ID (QR / Barcode)',
+      title: 'Scan Member ID Barcode',
+      barcodeOnly: true,
+      formats: ['code_128'],
       onDetected: code => {
         window.triggerMemberLookup?.(code);
         document.getElementById('bookCopyIdInput')?.focus();

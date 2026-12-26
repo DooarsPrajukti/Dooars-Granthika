@@ -1,296 +1,405 @@
 /**
- * Sign Up / Registration Authentication
- * Django POST only — no pywebview dependency.
+ * Sign Up / Multi-Step Library Registration
+ * Preserves Django POST fields, location_cascade.js dropdowns, conditional
+ * academic Institution Name handling, logo validation, and Email OTP submit.
  */
+(function () {
+  "use strict";
 
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const phoneRegex  = /^[+\d][\d\s\-().]{6,19}$/;
+  var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var phoneRegex = /^[+\d][\d\s\-().]{6,19}$/;
 
-const FIELD_IDS = [
-  "libraryName", "instituteType", "instituteEmail",
-  "phoneNumber", "address", "district", "state", "country"
-];
+  var STEP1_FIELDS = ["libraryName", "instituteType"];
+  var STEP2_FIELDS = ["instituteEmail", "phoneNumber", "address", "country", "state", "district"];
+  var OPTIONAL_FIELDS = [];
+  var REQUIRED_DECLARATION_IDS = ["declaration_terms", "declaration_privacy", "declaration_authority"];
 
-// instituteName validated separately (conditional on instituteType)
-const OPTIONAL_FIELDS = ["phoneNumber"];
+  var ACADEMIC_TYPES = new Set([
+    "Institution", "academic_library", "school_library", "college_library",
+    "university_library", "professional_technical_library",
+    "research_institution_library", "open_distance_learning_library",
+    "institution_managed"
+  ]);
 
-// ===========================
-// Message Display
-// ===========================
-function showMessage(message, type = "success") {
-  const msgBox = document.getElementById("status-msg");
-  if (!msgBox) return;
-  msgBox.textContent = message;
-  msgBox.className = `status ${type}`;
-  setTimeout(() => {
+  var FIELD_LABELS = {
+    libraryLogo: "Library Logo",
+    libraryName: "Library Name",
+    instituteType: "Library Type",
+    instituteName: "Institution Name",
+    instituteEmail: "Official Email",
+    phoneNumber: "Phone Number",
+    address: "Address",
+    country: "Country",
+    state: "State",
+    district: "District",
+    adminFullName: "Administrator Full Name",
+    declaration: "Required Declarations"
+  };
+
+  function showMessage(message, type) {
+    var msgBox = document.getElementById("status-msg");
+    if (!msgBox) return;
+    msgBox.textContent = message;
+    msgBox.className = "auth-alert " + (type || "error");
+    msgBox.classList.remove("is-hidden");
+  }
+
+  function clearMessage() {
+    var msgBox = document.getElementById("status-msg");
+    if (!msgBox) return;
     msgBox.textContent = "";
-    msgBox.className = "status";
-  }, type === "success" ? 8000 : 5000);
-}
-
-// ===========================
-// Field Validation
-// ===========================
-function validateField(fieldId) {
-  const field = document.getElementById(fieldId);
-  const group = document.getElementById(fieldId + "-group");
-  if (!field || !group) return true;
-
-  const value      = field.value.trim();
-  const isOptional = OPTIONAL_FIELDS.includes(fieldId);
-  let   isValid    = true;
-
-  if (!value) {
-    if (isOptional) {
-      group.classList.remove("error", "success");
-      return true;
-    }
-    isValid = false;
-  } else if (fieldId === "instituteType") {
-    isValid = value !== "";
-  } else if (fieldId === "instituteEmail") {
-    isValid = emailRegex.test(value);
-  } else if (fieldId === "phoneNumber") {
-    isValid = phoneRegex.test(value);
+    msgBox.className = "auth-alert error is-hidden";
   }
 
-  group.classList.toggle("error",   !isValid);
-  group.classList.toggle("success",  isValid);
-  return isValid;
-}
-
-// ===========================
-// Password Validation
-// ===========================
-function validatePasswords() {
-  const pw   = document.getElementById("adminPassword");
-  const cpw  = document.getElementById("adminConfirmPassword");
-  const pwG  = document.getElementById("adminPassword-group");
-  const cpwG = document.getElementById("adminConfirmPassword-group");
-  let valid  = true;
-
-  if (!pw?.value || pw.value.length < 8) {
-    pwG?.classList.add("error");
-    pwG?.classList.remove("success");
-    valid = false;
-  } else {
-    pwG?.classList.remove("error");
-    pwG?.classList.add("success");
+  function setSubmitErrorHint(message) {
+    var hint = document.getElementById("submit-error-hint");
+    if (!hint) return;
+    if (!message) {
+      hint.textContent = "";
+      hint.classList.add("is-hidden");
+    } else {
+      hint.textContent = message;
+      hint.classList.remove("is-hidden");
+    }
   }
 
-  if (!cpw?.value || cpw.value !== pw?.value) {
-    cpwG?.classList.add("error");
-    cpwG?.classList.remove("success");
-    valid = false;
-  } else {
-    cpwG?.classList.remove("error");
-    cpwG?.classList.add("success");
+  function validateField(fieldId) {
+    var field = document.getElementById(fieldId);
+    var group = document.getElementById(fieldId + "-group");
+    if (!field || !group) return true;
+
+    var value = (field.value || "").trim();
+    var isOptional = OPTIONAL_FIELDS.indexOf(fieldId) !== -1;
+    var isValid = true;
+
+    if (!value) {
+      if (isOptional) {
+        group.classList.remove("error", "success");
+        return true;
+      }
+      isValid = false;
+    } else if (fieldId === "instituteEmail") {
+      isValid = emailRegex.test(value);
+    } else if (fieldId === "phoneNumber") {
+      isValid = phoneRegex.test(value);
+    }
+
+    group.classList.toggle("error", !isValid);
+    group.classList.toggle("success", isValid);
+    return isValid;
   }
 
-  return valid;
-}
+  function validateInstituteName() {
+    var group = document.getElementById("instituteName-group");
+    if (!group || group.style.display === "none" || group.classList.contains("is-hidden")) return true;
+    var field = document.getElementById("instituteName");
+    var isValid = (field && field.value ? field.value.trim().length > 0 : false);
+    group.classList.toggle("error", !isValid);
+    group.classList.toggle("success", isValid);
+    return isValid;
+  }
 
-// ===========================
-// Admin Name Validation
-// ===========================
-function validateAdminFullName() {
-  const field = document.getElementById("adminFullName");
-  const group = document.getElementById("adminFullName-group");
-  if (!field || !group) return true;
-  const isValid = field.value.trim().length > 0;
-  group.classList.toggle("error",   !isValid);
-  group.classList.toggle("success",  isValid);
-  return isValid;
-}
+  function validateAdminFullName() {
+    var field = document.getElementById("adminFullName");
+    var group = document.getElementById("adminFullName-group");
+    if (!field || !group) return true;
+    var isValid = field.value.trim().length > 0;
+    group.classList.toggle("error", !isValid);
+    group.classList.toggle("success", isValid);
+    return isValid;
+  }
 
-// ===========================
-// Institution Name Validation
-// (only when type === Institution)
-// ===========================
-function validateInstituteName() {
-  const group = document.getElementById("instituteName-group");
-  if (!group || group.style.display === "none") return true;
-  const field   = document.getElementById("instituteName");
-  const isValid = field?.value.trim().length > 0;
-  group.classList.toggle("error",   !isValid);
-  group.classList.toggle("success",  isValid);
-  return isValid;
-}
+  function validateDeclaration() {
+    var box = document.getElementById("declaration-group");
+    if (!box) return true;
+    var boxes = REQUIRED_DECLARATION_IDS
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean);
+    if (!boxes.length) return true;
+    var isChecked = boxes.every(function (cb) { return cb.checked; });
+    box.classList.toggle("error", !isChecked);
+    return isChecked;
+  }
 
-// ===========================
-// Declaration Validation
-// ===========================
-function validateDeclaration() {
-  const checkbox = document.getElementById("declaration");
-  const box      = document.getElementById("declaration-group");
-  if (!checkbox || !box) return true;
-  const isChecked = checkbox.checked;
-  box.classList.toggle("error", !isChecked);
-  return isChecked;
-}
-
-// ===========================
-// Full Form Validation
-// ===========================
-function validateForm() {
-  const main        = FIELD_IDS.every(id => validateField(id));
-  const instName    = validateInstituteName();
-  const name        = validateAdminFullName();
-  const pw          = validatePasswords();
-  const declaration = validateDeclaration();
-  return main && instName && name && pw && declaration;
-}
-
-// ===========================
-// Reset Button State
-// ===========================
-function resetButton() {
-  const btn     = document.getElementById("registerBtn");
-  const btnText = btn?.querySelector(".btn-text");
-  if (!btn) return;
-  btn.disabled = false;
-  btn.classList.remove("loading");
-  if (btnText) btnText.textContent = "Create Library Account";
-}
-
-// ===========================
-// Init
-// ===========================
-document.addEventListener("DOMContentLoaded", function () {
-  console.log("sign_up.js loaded");
-
-  // ── Logo upload: live preview + validation ────────────────────
-  const logoInput    = document.getElementById("libraryLogo");
-  const logoPreview  = document.getElementById("logoPreview");
-  const logoWrap     = document.getElementById("logoPreviewWrap");
-  const logoFileName = document.getElementById("logoFileName");
-  const logoError    = document.getElementById("logoError");
-
-  logoInput?.addEventListener("change", function () {
-    const file = this.files[0];
-    logoError.classList.remove("visible");
-
-    if (!file) {
-      logoFileName.textContent = "No file chosen";
-      logoWrap.classList.remove("has-upload");
-      return;
+  function validateLibraryLogo() {
+    var input = document.getElementById("libraryLogo");
+    var group = document.getElementById("libraryLogo-group");
+    var logoError = document.getElementById("logoError");
+    if (!input) return true;
+    var file = input.files && input.files[0];
+    var ok = Boolean(file && ["image/jpeg", "image/png"].indexOf(file.type) !== -1 && file.size <= 2 * 1024 * 1024);
+    if (group) {
+      group.classList.toggle("error", !ok);
+      group.classList.toggle("is-invalid", !ok);
     }
-
-    // Validate type
-    if (!["image/jpeg", "image/png"].includes(file.type)) {
-      logoError.classList.add("visible");
-      this.value = "";
-      logoFileName.textContent = "No file chosen";
-      logoWrap.classList.remove("has-upload");
-      return;
+    if (logoError) {
+      logoError.textContent = "Library logo is required (JPG or PNG under 2 MB).";
+      logoError.classList.toggle("is-visible", !ok);
     }
+    return ok;
+  }
 
-    // Validate size (2 MB)
-    if (file.size > 2 * 1024 * 1024) {
-      logoError.classList.add("visible");
-      this.value = "";
-      logoFileName.textContent = "No file chosen";
-      logoWrap.classList.remove("has-upload");
-      return;
+  function validateStep(stepNum) {
+    var invalid = [];
+    if (stepNum === 1) {
+      if (!validateLibraryLogo()) invalid.push(FIELD_LABELS.libraryLogo);
+      STEP1_FIELDS.forEach(function (id) {
+        if (!validateField(id)) invalid.push(FIELD_LABELS[id] || id);
+      });
+      if (!validateInstituteName()) invalid.push(FIELD_LABELS.instituteName);
+    } else if (stepNum === 2) {
+      STEP2_FIELDS.forEach(function (id) {
+        if (!validateField(id)) invalid.push(FIELD_LABELS[id] || id);
+      });
+    } else if (stepNum === 3) {
+      if (!validateAdminFullName()) invalid.push(FIELD_LABELS.adminFullName);
+      if (!validateDeclaration()) invalid.push(FIELD_LABELS.declaration);
     }
+    return invalid;
+  }
 
-    // Show preview
-    logoFileName.textContent = file.name;
-    logoWrap.classList.add("has-upload");
-    const reader = new FileReader();
-    reader.onload = e => { logoPreview.src = e.target.result; };
-    reader.readAsDataURL(file);
-  });
+  function resetButton() {
+    var btn = document.getElementById("registerBtn");
+    var btnText = btn ? btn.querySelector(".btn-text") : null;
+    if (!btn) return;
+    btn.disabled = false;
+    btn.classList.remove("is-loading");
+    if (btnText) btnText.textContent = "Send Verification OTP";
+  }
 
-  // ── Main fields: blur + live re-validation ────────────────────
-  FIELD_IDS.forEach(fieldId => {
-    const field = document.getElementById(fieldId);
-    if (!field) return;
-    field.addEventListener("blur", () => validateField(fieldId));
-    field.addEventListener("input", () => {
-      if (document.getElementById(fieldId + "-group")?.classList.contains("error")) {
-        validateField(fieldId);
-      }
-    });
-  });
+  document.addEventListener("DOMContentLoaded", function () {
+    resetButton();
 
-  // ── Password fields ───────────────────────────────────────────
-  ["adminPassword", "adminConfirmPassword"].forEach(id => {
-    const field = document.getElementById(id);
-    field?.addEventListener("blur",  validatePasswords);
-    field?.addEventListener("input", () => {
-      if (document.getElementById(id + "-group")?.classList.contains("error")) {
-        validatePasswords();
-      }
-    });
-  });
+    var wizard = document.getElementById("signupWizard");
+    var form = document.getElementById("registrationForm");
+    if (!wizard || !form) return;
 
-  // ── Admin full name ───────────────────────────────────────────
-  const nameField = document.getElementById("adminFullName");
-  nameField?.addEventListener("blur",  validateAdminFullName);
-  nameField?.addEventListener("input", () => {
-    if (document.getElementById("adminFullName-group")?.classList.contains("error")) {
-      validateAdminFullName();
-    }
-  });
+    var panes = Array.from(wizard.querySelectorAll("[data-signup-pane]"));
+    var stepItems = Array.from(wizard.querySelectorAll("[data-step-indicator]"));
+    var currentStep = 1;
 
-  // ── Institution name ──────────────────────────────────────────
-  const instField = document.getElementById("instituteName");
-  instField?.addEventListener("blur",  validateInstituteName);
-  instField?.addEventListener("input", () => {
-    if (document.getElementById("instituteName-group")?.classList.contains("error")) {
-      validateInstituteName();
-    }
-  });
+    function toggleInstituteNameGroup() {
+      var instituteType = document.getElementById("instituteType");
+      var instituteNameGroup = document.getElementById("instituteName-group");
+      var instituteNameInput = document.getElementById("instituteName");
+      var reviewInstRow = document.getElementById("review-inst-row");
+      if (!instituteType || !instituteNameGroup || !instituteNameInput) return;
 
-  // ── Declaration checkbox ──────────────────────────────────────
-  document.getElementById("declaration")
-    ?.addEventListener("change", () => {
-      if (document.getElementById("declaration-group")?.classList.contains("error")) {
-        validateDeclaration();
-      }
-    });
-
-  // ── Institute type → show / hide institution name ─────────────
-  const instituteType      = document.getElementById("instituteType");
-  const instituteNameGroup = document.getElementById("instituteName-group");
-  const instituteNameInput = document.getElementById("instituteName");
-
-  if (instituteType && instituteNameGroup && instituteNameInput) {
-    // Hidden on load
-    instituteNameGroup.style.display = "none";
-
-    instituteType.addEventListener("change", function () {
-      if (this.value === "Institution") {
-        instituteNameGroup.style.display = "block";
+      if (ACADEMIC_TYPES.has(instituteType.value)) {
+        instituteNameGroup.style.display = "";
+        if (reviewInstRow) reviewInstRow.style.display = "";
       } else {
         instituteNameGroup.style.display = "none";
         instituteNameInput.value = "";
         instituteNameGroup.classList.remove("error", "success");
+        if (reviewInstRow) reviewInstRow.style.display = "none";
+      }
+    }
+
+    function populateReview() {
+      function valOf(id) {
+        var el = document.getElementById(id);
+        if (!el) return "—";
+        if (el.tagName === "SELECT") {
+          var opt = el.options[el.selectedIndex];
+          return (opt && opt.value) ? opt.text : "—";
+        }
+        return (el.value || "").trim() || "—";
+      }
+
+      var map = {
+        libraryName: valOf("libraryName"),
+        instituteType: valOf("instituteType"),
+        instituteName: valOf("instituteName"),
+        instituteEmail: valOf("instituteEmail"),
+        phoneNumber: valOf("phoneNumber"),
+        address: valOf("address"),
+        districtState: (valOf("district") !== "—" ? valOf("district") + ", " : "") + valOf("state"),
+        country: valOf("country"),
+        adminFullName: valOf("adminFullName")
+      };
+
+      var logoInput = document.getElementById("libraryLogo");
+      var logoFile = logoInput && logoInput.files && logoInput.files[0];
+      map.libraryLogo = logoFile ? logoFile.name : "—";
+
+      wizard.querySelectorAll("[data-signup-review]").forEach(function (el) {
+        var key = el.dataset.signupReview;
+        if (key in map) el.textContent = map[key];
+      });
+    }
+
+    function goToStep(target) {
+      currentStep = Math.max(1, Math.min(4, target));
+      clearMessage();
+      setSubmitErrorHint("");
+
+      panes.forEach(function (pane) {
+        var num = parseInt(pane.dataset.signupPane, 10);
+        pane.classList.toggle("is-hidden", num !== currentStep);
+      });
+      stepItems.forEach(function (item) {
+        var num = parseInt(item.dataset.stepIndicator, 10);
+        item.classList.toggle("is-active", num === currentStep);
+        item.classList.toggle("is-done", num < currentStep);
+        item.classList.toggle("is-clickable", num <= currentStep);
+        if (num === currentStep) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+      });
+
+      if (currentStep === 4) {
+        toggleInstituteNameGroup();
+        populateReview();
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    // Logo upload preview & validation
+    var logoInput = document.getElementById("libraryLogo");
+    var logoPreview = document.getElementById("logoPreview");
+    var logoPlaceholderBadge = document.getElementById("logoPlaceholderBadge");
+    var logoFileName = document.getElementById("logoFileName");
+    var logoError = document.getElementById("logoError");
+
+    if (logoInput) {
+      logoInput.addEventListener("change", function () {
+        var file = this.files && this.files[0];
+        if (logoError) logoError.classList.remove("is-visible");
+
+        if (!file) {
+          if (logoFileName) logoFileName.textContent = "No file chosen";
+          if (logoPreview) logoPreview.classList.add("is-hidden");
+          if (logoPlaceholderBadge) logoPlaceholderBadge.hidden = false;
+          validateLibraryLogo();
+          return;
+        }
+
+        if (["image/jpeg", "image/png"].indexOf(file.type) === -1 || file.size > 2 * 1024 * 1024) {
+          this.value = "";
+          if (logoFileName) logoFileName.textContent = "No file chosen";
+          if (logoPreview) logoPreview.classList.add("is-hidden");
+          if (logoPlaceholderBadge) logoPlaceholderBadge.hidden = false;
+          validateLibraryLogo();
+          return;
+        }
+
+        var logoGroup = document.getElementById("libraryLogo-group");
+        if (logoGroup) logoGroup.classList.remove("error", "is-invalid");
+        if (logoError) logoError.classList.remove("is-visible");
+        if (logoFileName) logoFileName.textContent = file.name;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          if (logoPreview) {
+            logoPreview.src = ev.target.result;
+            logoPreview.classList.remove("is-hidden");
+          }
+          if (logoPlaceholderBadge) logoPlaceholderBadge.hidden = true;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Live field validation listeners
+    STEP1_FIELDS.concat(STEP2_FIELDS).forEach(function (fieldId) {
+      var field = document.getElementById(fieldId);
+      if (!field) return;
+      field.addEventListener("blur", function () { validateField(fieldId); });
+      field.addEventListener("change", function () { validateField(fieldId); });
+      field.addEventListener("input", function () {
+        var group = document.getElementById(fieldId + "-group");
+        if (group && group.classList.contains("error")) validateField(fieldId);
+      });
+    });
+
+    var instNameInput = document.getElementById("instituteName");
+    if (instNameInput) {
+      instNameInput.addEventListener("blur", validateInstituteName);
+      instNameInput.addEventListener("input", function () {
+        var grp = document.getElementById("instituteName-group");
+        if (grp && grp.classList.contains("error")) validateInstituteName();
+      });
+    }
+
+    var adminNameInput = document.getElementById("adminFullName");
+    if (adminNameInput) {
+      adminNameInput.addEventListener("blur", validateAdminFullName);
+      adminNameInput.addEventListener("input", function () {
+        var grp = document.getElementById("adminFullName-group");
+        if (grp && grp.classList.contains("error")) validateAdminFullName();
+      });
+    }
+
+    REQUIRED_DECLARATION_IDS.forEach(function (id) {
+      var cb = document.getElementById(id);
+      if (cb) {
+        cb.addEventListener("change", function () {
+          var grp = document.getElementById("declaration-group");
+          if (grp && grp.classList.contains("error")) validateDeclaration();
+        });
       }
     });
-  }
 
-  // ── Form submit ───────────────────────────────────────────────
-  document.getElementById("registrationForm")
-    ?.addEventListener("submit", function (e) {
+    var instituteTypeSelect = document.getElementById("instituteType");
+    if (instituteTypeSelect) {
+      toggleInstituteNameGroup();
+      instituteTypeSelect.addEventListener("change", toggleInstituteNameGroup);
+    }
+
+    wizard.querySelectorAll("[data-signup-next]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var nextStep = parseInt(btn.dataset.signupNext, 10);
+        var invalid = validateStep(currentStep);
+        if (invalid.length > 0) {
+          showMessage("Please complete or fix: " + invalid.join(", "), "error");
+          var firstErr = wizard.querySelector("[data-signup-pane='" + currentStep + "'] .error input, [data-signup-pane='" + currentStep + "'] .error select");
+          if (firstErr) firstErr.focus();
+          return;
+        }
+        goToStep(nextStep);
+      });
+    });
+
+    wizard.querySelectorAll("[data-signup-prev], [data-signup-jump]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = parseInt(btn.dataset.signupPrev || btn.dataset.signupJump, 10);
+        goToStep(target);
+      });
+    });
+
+    stepItems.forEach(function (item) {
+      item.addEventListener("click", function () {
+        var target = parseInt(item.dataset.stepIndicator, 10);
+        if (target < currentStep) goToStep(target);
+      });
+    });
+
+    form.addEventListener("submit", function (e) {
       e.preventDefault();
-
-      if (!validateForm()) {
-        showMessage("⚠️ Please fix the errors above before submitting.", "error");
-        document.querySelector(".form-group.error")
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-        return;
+      for (var s = 1; s <= 3; s++) {
+        var invalid = validateStep(s);
+        if (invalid.length > 0) {
+          goToStep(s);
+          var msg = "Please complete or fix: " + invalid.join(", ");
+          showMessage(msg, "error");
+          setSubmitErrorHint(msg);
+          return;
+        }
       }
 
-      // Loading state
-      const btn     = document.getElementById("registerBtn");
-      const btnText = btn?.querySelector(".btn-text");
-      if (btn)     btn.disabled = true;
-      if (btn)     btn.classList.add("loading");
-      if (btnText) btnText.textContent = "Registering...";
+      setSubmitErrorHint("");
+      var btn = document.getElementById("registerBtn");
+      var btnText = btn ? btn.querySelector(".btn-text") : null;
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.add("is-loading");
+      }
+      if (btnText) btnText.textContent = "Sending OTP...";
 
-      // Native Django POST
-      this.submit();
+      HTMLFormElement.prototype.submit.call(this);
     });
-});
+
+    goToStep(1);
+  });
+
+  window.addEventListener("pageshow", resetButton);
+})();

@@ -599,3 +599,7 @@ Run the test suite per app using Django's standard test runner:
 ## 📄 License
 
 This project is proprietary software developed for **Dooars Granthika**. All rights reserved.
+
+### Razorpay configuration
+
+Set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET in the project-root .env file. The platform environment credentials are used when a library does not have its own complete active Razorpay configuration; a library's active credentials take precedence. The key ID may be sent to Razorpay Checkout in the browser. The key secret and webhook secret stay server-side. Restart Django after changing .env.

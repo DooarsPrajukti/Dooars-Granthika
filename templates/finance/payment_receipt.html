@@ -17,7 +17,7 @@
     <svg viewBox="0 0 6 10" fill="none"><path d="M1 1l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <a href="{% url 'finance:income_list' %}">Income</a>
     <svg viewBox="0 0 6 10" fill="none"><path d="M1 1l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span>Receipt #{{ payment.receipt_number|default:payment.pk }}</span>
+    <span>Receipt #{{ receipt_number }}</span>
   </nav>
 
   <!-- Actions bar (hidden on print) -->
@@ -31,9 +31,9 @@
         <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v9M6 9l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         Download PDF
       </a>
-      <button class="pr-btn pr-btn--primary" onclick="window.print()">
+      <button type="button" class="pr-btn pr-btn--primary" onclick="window.print()">
         <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2" width="12" height="4" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="8" width="16" height="8" rx="1" stroke="currentColor" stroke-width="1.5"/><path d="M6 14h8M6 17h5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
-        Print Receipt
+        Print Preview
       </button>
     </div>
   </div>
@@ -63,12 +63,10 @@
           </div>
         </div>
 
-        {% if payment.receipt_number or payment.gateway_payment_id %}
         <div class="pr-header-pill">
           <span class="pr-header-pill__label">Receipt No.</span>
-          <span class="pr-header-pill__value">{{ payment.receipt_number|default:payment.gateway_payment_id }}</span>
+          <span class="pr-header-pill__value">{{ receipt_number }}</span>
         </div>
-        {% endif %}
       </div>
 
       <!-- Status + amount -->

@@ -9,33 +9,117 @@
   const toggleBtn = document.getElementById('sidebar-toggle');
   const overlay = document.getElementById('sidebar-overlay');
 
+  function setSidebarOpen(isOpen) {
+    if (!sidebar) return;
+    sidebar.classList.toggle('open', isOpen);
+    if (overlay) overlay.classList.toggle('active', isOpen);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(isOpen));
+    document.body.style.overflow = (isOpen && window.innerWidth <= 1024) ? 'hidden' : '';
+  }
+
   if (toggleBtn && sidebar) {
     toggleBtn.addEventListener('click', () => {
-      sidebar.classList.toggle('open');
-      if (overlay) overlay.classList.toggle('active');
+      setSidebarOpen(!sidebar.classList.contains('open'));
     });
   }
 
   if (overlay) {
-    overlay.addEventListener('click', () => {
-      if (sidebar) sidebar.classList.remove('open');
-      overlay.classList.remove('active');
-    });
+    overlay.addEventListener('click', () => setSidebarOpen(false));
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sidebar && sidebar.classList.contains('open')) {
+      setSidebarOpen(false);
+    }
+  });
 
   // Auto-close sidebar on nav item click (mobile)
   document.querySelectorAll('.nav-item').forEach(item => {
     item.addEventListener('click', () => {
       if (window.innerWidth <= 1024 && sidebar) {
-        sidebar.classList.remove('open');
-        if (overlay) overlay.classList.remove('active');
+        setSidebarOpen(false);
       }
     });
+  });
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 1024 && sidebar?.classList.contains('open')) {
+      setSidebarOpen(false);
+    }
   });
 })();
 
 /* ── Active Nav Highlight ───────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
+  const notifMenu = document.querySelector('.notification-menu');
+  const notifButton = document.getElementById('notif-btn');
+  const notifPanel = document.getElementById('notif-panel');
+  const notifItems = notifPanel?.querySelector('.notification-panel__items');
+  const notifDot = notifButton?.querySelector('.dot');
+  let notificationsLoaded = false;
+
+  const loadNotifications = async () => {
+    if (!notifMenu || !notifItems || notificationsLoaded) return;
+    try {
+      const response = await fetch(notifMenu.dataset.feedUrl, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (!response.ok) throw new Error('Notification request failed');
+      const data = await response.json();
+      notifItems.replaceChildren();
+      if (notifDot) notifDot.hidden = !data.items.length;
+      if (!data.items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'notification-empty';
+        empty.textContent = 'No new notifications.';
+        notifItems.append(empty);
+      } else {
+        data.items.forEach(item => {
+          const link = document.createElement('a');
+          link.className = 'notification-item';
+          link.href = item.url;
+          const title = document.createElement('span');
+          title.className = 'notification-item__title';
+          title.textContent = item.title;
+          const detail = document.createElement('span');
+          detail.className = 'notification-item__detail';
+          detail.textContent = item.detail;
+          link.append(title, detail);
+          notifItems.append(link);
+        });
+      }
+      notificationsLoaded = true;
+    } catch (_) {
+      notifItems.replaceChildren();
+      const error = document.createElement('div');
+      error.className = 'notification-empty';
+      error.textContent = 'Notifications could not be loaded. Please try again.';
+      notifItems.append(error);
+    }
+  };
+
+  if (notifButton && notifPanel) {
+    notifButton.addEventListener('click', () => {
+      const isOpen = !notifPanel.hidden;
+      notifPanel.hidden = isOpen;
+      notifButton.setAttribute('aria-expanded', String(!isOpen));
+      if (!isOpen) loadNotifications();
+    });
+    document.addEventListener('click', event => {
+      if (!notifMenu?.contains(event.target)) {
+        notifPanel.hidden = true;
+        notifButton.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        notifPanel.hidden = true;
+        notifButton.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
   const current = window.location.pathname;
   const links = [...document.querySelectorAll('.nav-item[href]')];
 
@@ -296,17 +380,181 @@ function formatRupeeTick(value) {
   return '₹' + num;
 }
 
-/* ── Chart.js Defaults (applies globally if Chart.js loaded) */
+function drawFallbackLineChart(canvas, labels, values) {
+  const wrap = canvas.parentElement;
+  const w = Math.max(320, wrap ? wrap.clientWidth : 520);
+  const h = Math.max(200, wrap ? wrap.clientHeight : 250);
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const padL = 56, padR = 34, padT = 18, padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxVal = Math.max(1, ...values);
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = '11px "Plus Jakarta Sans", sans-serif';
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.fillStyle = '#64748B';
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (plotH * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+    const tickVal = maxVal * (1 - i / 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(formatRupeeTick(Math.round(tickVal)), padL - 8, y + 4);
+  }
+
+  const pts = values.map((v, idx) => ({
+    x: padL + (values.length > 1 ? (plotW * idx) / (values.length - 1) : plotW / 2),
+    y: padT + plotH - (v / maxVal) * plotH,
+  }));
+
+  if (pts.length) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, padT + plotH);
+    pts.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(pts[pts.length - 1].x, padT + plotH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.14)';
+    ctx.fill();
+
+    ctx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.strokeStyle = '#06B6D4';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    pts.forEach((p, idx) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0E7490';
+      ctx.fill();
+      if (idx % Math.max(1, Math.ceil(labels.length / 6)) === 0 || idx === labels.length - 1) {
+        ctx.fillStyle = '#64748B';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(labels[idx] || ''), p.x, h - 10);
+      }
+    });
+  }
+}
+
+function drawFallbackDonutChart(canvas, labels, values) {
+  const wrap = canvas.parentElement;
+  const w = Math.max(260, wrap ? wrap.clientWidth : 320);
+  const h = Math.max(220, wrap ? wrap.clientHeight : 250);
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const palette = ['#06B6D4', '#2563EB', '#0D9488', '#D97706', '#16A34A'];
+  const total = Math.max(1, values.reduce((a, b) => a + b, 0));
+  const cx = w / 2;
+  const cy = (h - 40) / 2;
+  const r = Math.max(40, Math.min(cx, cy) - 16);
+  let angle = -Math.PI / 2;
+
+  ctx.clearRect(0, 0, w, h);
+  values.forEach((val, idx) => {
+    const slice = (val / total) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, angle, angle + slice);
+    ctx.arc(cx, cy, r * 0.68, angle + slice, angle, true);
+    ctx.closePath();
+    ctx.fillStyle = palette[idx % palette.length];
+    ctx.fill();
+    angle += slice;
+  });
+
+  ctx.font = '600 12px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0F172A';
+  ctx.fillText(`${total} active`, cx, cy + 4);
+
+  let lx = Math.max(12, cx - (labels.length * 46));
+  labels.forEach((lbl, idx) => {
+    ctx.fillStyle = palette[idx % palette.length];
+    ctx.fillRect(lx, h - 22, 10, 10);
+    ctx.fillStyle = '#475569';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${lbl} (${values[idx]})`, lx + 14, h - 13);
+    lx += ctx.measureText(`${lbl} (${values[idx]})`).width + 28;
+  });
+}
+
+function drawFallbackBarChart(canvas, labels, values) {
+  const wrap = canvas.parentElement;
+  const w = Math.max(320, wrap ? wrap.clientWidth : 480);
+  const h = Math.max(200, wrap ? wrap.clientHeight : 250);
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const padL = 40, padR = 20, padT = 18, padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxVal = Math.max(1, ...values);
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = '11px "Plus Jakarta Sans", sans-serif';
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (plotH * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+    ctx.fillStyle = '#64748B';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(Math.round(maxVal * (1 - i / 4))), padL - 8, y + 4);
+  }
+
+  const slotW = plotW / Math.max(1, values.length);
+  const barW = Math.max(8, Math.min(28, slotW * 0.6));
+  values.forEach((v, idx) => {
+    const bh = (v / maxVal) * plotH;
+    const x = padL + slotW * idx + (slotW - barW) / 2;
+    const y = padT + plotH - bh;
+    ctx.fillStyle = '#06B6D4';
+    ctx.fillRect(x, y, barW, bh);
+    if (idx % Math.max(1, Math.ceil(labels.length / 6)) === 0 || idx === labels.length - 1) {
+      ctx.fillStyle = '#64748B';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(labels[idx] || ''), x + barW / 2, h - 10);
+    }
+  });
+}
+
+/* ── Chart.js Defaults (applies globally if Chart.js loaded, with Canvas fallback) */
 document.addEventListener('DOMContentLoaded', () => {
-  if (typeof Chart === 'undefined') return;
+  const revenueCtx = document.getElementById('revenueChart');
+  const revenueData = parseValidatedChartData(revenueCtx);
+  const subsCtx = document.getElementById('subsChart');
+  const subsData = parseValidatedChartData(subsCtx);
+  const growthCtx = document.getElementById('growthChart');
+  const growthData = parseValidatedChartData(growthCtx);
+
+  if (typeof Chart === 'undefined') {
+    if (revenueCtx && revenueData) drawFallbackLineChart(revenueCtx, revenueData.labels, revenueData.values);
+    if (subsCtx && subsData) drawFallbackDonutChart(subsCtx, subsData.labels, subsData.values);
+    if (growthCtx && growthData) drawFallbackBarChart(growthCtx, growthData.labels, growthData.values);
+    return;
+  }
 
   Chart.defaults.color = '#64748b';
   Chart.defaults.borderColor = '#e2e8f0';
   Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
 
-  // Revenue chart (requires validated backend labels & numeric values)
-  const revenueCtx = document.getElementById('revenueChart');
-  const revenueData = parseValidatedChartData(revenueCtx);
   if (revenueCtx && revenueData) {
     new Chart(revenueCtx, {
       type: 'line',
@@ -315,18 +563,19 @@ document.addEventListener('DOMContentLoaded', () => {
         datasets: [{
           label: 'Revenue',
           data: revenueData.values,
-          borderColor: '#0d9488',
-          backgroundColor: 'rgba(13,148,136,0.10)',
+          borderColor: '#06B6D4',
+          backgroundColor: 'rgba(6, 182, 212, 0.12)',
           borderWidth: 2.5,
           fill: true,
-          tension: 0.4,
-          pointBackgroundColor: '#0d9488',
+          tension: 0.38,
+          pointBackgroundColor: '#0E7490',
           pointRadius: 3,
           pointHoverRadius: 6,
         }]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
+        animation: { duration: 250 },
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { color: '#e2e8f0' } },
@@ -336,9 +585,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Subscriptions donut (requires validated backend labels & numeric values)
-  const subsCtx = document.getElementById('subsChart');
-  const subsData = parseValidatedChartData(subsCtx);
   if (subsCtx && subsData) {
     new Chart(subsCtx, {
       type: 'doughnut',
@@ -346,7 +592,7 @@ document.addEventListener('DOMContentLoaded', () => {
         labels: subsData.labels,
         datasets: [{
           data: subsData.values,
-          backgroundColor: ['#059669','#d97706','#e11d48','#0d9488'],
+          backgroundColor: ['#06B6D4','#2563EB','#0D9488','#D97706'],
           borderColor: '#ffffff',
           borderWidth: 3,
           hoverOffset: 6,
@@ -354,12 +600,39 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       options: {
         responsive: true, maintainAspectRatio: false,
+        animation: { duration: 250 },
         cutout: '72%',
         plugins: {
           legend: {
             position: 'bottom',
             labels: { padding: 16, usePointStyle: true, pointStyleWidth: 8, font: { size: 12 } }
           }
+        }
+      }
+    });
+  }
+
+  if (growthCtx && growthData) {
+    new Chart(growthCtx, {
+      type: 'bar',
+      data: {
+        labels: growthData.labels,
+        datasets: [{
+          label: 'New Institutions',
+          data: growthData.values,
+          backgroundColor: 'rgba(6, 182, 212, 0.72)',
+          borderColor: '#0E7490',
+          borderWidth: 1,
+          borderRadius: 6,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        animation: { duration: 250 },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, grid: { color: '#e2e8f0' }, ticks: { precision: 0 } }
         }
       }
     });
@@ -503,37 +776,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const searchInput = document.getElementById('global-search');
   if (!searchInput) return;
 
-  // Map of search terms to urls — extend as needed
-  // Routes are tagged with requiredRole: 'superuser' | 'manager' | 'all'
-  const routes = [
-    { label: 'Dashboard',         url: '/superuser/',                    role: 'all' },
-    { label: 'Libraries',         url: '/superuser/libraries/',          role: 'superuser' },
-    { label: 'Subscriptions',     url: '/superuser/subscriptions/',      role: 'superuser' },
-    { label: 'Plans',             url: '/superuser/plans/',              role: 'superuser' },
-    { label: 'Transactions',      url: '/superuser/transactions/',       role: 'superuser' },
-    { label: 'Invoices',          url: '/superuser/invoices/',           role: 'superuser' },
-    { label: 'Revenue Report',    url: '/superuser/reports/revenue/',    role: 'superuser' },
-    { label: 'Usage Overview',    url: '/superuser/reports/usage/',      role: 'superuser' },
-    { label: 'Staff',             url: '/superuser/staff/',              role: 'all' },
-    { label: 'Add Staff',         url: '/superuser/staff/add/',          role: 'manager' },
-    { label: 'Roles',             url: '/superuser/roles/',              role: 'superuser' },
-    { label: 'Tasks',             url: '/superuser/tasks/',              role: 'all' },
-    { label: 'Settings',          url: '/superuser/settings/',           role: 'superuser' },
-  ];
-
-  // Detect current user role from a data attribute on <body> set by the base template
-  const isSuperuser = document.body.dataset.superuser === 'true';
-  const isManager   = document.body.dataset.manager   === 'true';
-
-  const visibleRoutes = routes.filter(r => {
-    if (r.role === 'all')       return true;
-    if (r.role === 'superuser') return isSuperuser;
-    if (r.role === 'manager')   return isSuperuser || isManager;
-    return false;
-  });
+  // Build quick-search index directly from the permission-filtered sidebar nav links
+  const visibleRoutes = Array.from(document.querySelectorAll('.sidebar-nav a.nav-item[href]'))
+    .map(a => ({
+      label: (a.textContent || '').trim(),
+      url: a.getAttribute('href'),
+    }))
+    .filter(r => r.label && r.url);
 
   // Build dropdown
   const dropdown = document.createElement('div');
+  dropdown.setAttribute('role', 'listbox');
   dropdown.style.cssText = `
     position:absolute; top:calc(100% + 6px); left:0; right:0;
     background:var(--bg-surface); border:1px solid var(--border);
@@ -545,7 +798,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   searchInput.addEventListener('input', () => {
     const q = searchInput.value.toLowerCase().trim();
-    dropdown.innerHTML = '';
+    dropdown.replaceChildren();
     if (!q) { dropdown.style.display = 'none'; return; }
 
     const matches = visibleRoutes.filter(r => r.label.toLowerCase().includes(q));
@@ -610,3 +863,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 });
+// Do not leave cached staff pages visible after logging out.
+window.addEventListener('pageshow', function(event) {
+  if (!event.persisted) return;
+  try {
+    if (sessionStorage.getItem('dg-signed-out') === '1') {
+      window.location.replace('/');
+      return;
+    }
+  } catch (_) {}
+  window.location.reload();
+});
+

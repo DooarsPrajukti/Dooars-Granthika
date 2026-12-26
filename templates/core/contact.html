@@ -4,7 +4,7 @@
 {% block title %}Contact Us - {{ site_cfg.site_name }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/core/contact.css' %}" />
+<link rel="stylesheet" href="{% static 'css/core/contact.css' %}?v=20261225b" />
 {% endblock %}
 
 {% block content %}
@@ -19,8 +19,8 @@
 
 <!-- Page Header -->
 <section class="page-header">
-  <h1>{{ site_cfg.contact_header_title }}</h1>
-  <p>{{ site_cfg.contact_header_subtitle }}</p>
+  <h1>{{ site_cfg.contact_header_title|default:"Get in Touch" }}</h1>
+  <p>{{ site_cfg.contact_header_subtitle|default:"We’re here to help. Reach out with your questions, feedback or support needs." }}</p>
 </section>
 
 <!-- Contact Section -->
@@ -30,13 +30,14 @@
     <!-- Contact Form -->
     <div class="contact-form-wrapper">
       <h2>Send Us a Message</h2>
+      {% if errors.form %}<div class="form-alert form-alert-warning" role="alert">{{ errors.form }}</div>{% endif %}
 
       {% if form_submitted %}
       <!-- Success state -->
       <div class="form-success-state">
         <div class="success-icon-wrap">✓</div>
-        <h3>Message Sent!</h3>
-        <p>Thank you for reaching out. We'll get back to you within 1–2 business days.</p>
+        <h3>Enquiry Received!</h3>
+        <p>Thank you for reaching out. Your message is now with our team for review.</p>
         <a href="{% url 'contact' %}" class="btn btn-primary" style="margin-top:1.5rem;">Send Another Message</a>
       </div>
 
@@ -148,27 +149,6 @@
         </div>
       </div>
       
-      <div class="social-links">
-        <h3>Follow Us</h3>
-        <div class="social-icons">
-          <a href="#" target="_blank" rel="noopener" class="social-icon social-instagram">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
-            Instagram
-          </a>
-          <a href="#" target="_blank" rel="noopener" class="social-icon social-facebook">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>
-            Facebook
-          </a>
-          <a href="#" target="_blank" rel="noopener" class="social-icon social-linkedin">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
-            LinkedIn
-          </a>
-          <a href="#" target="_blank" rel="noopener" class="social-icon social-twitter">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 4s-.7 2.1-2 3.4c1.6 10-9.4 17.3-18 11.6 2.2.1 4.4-.6 6-2C3 15.5.5 9.6 3 5c2.2 2.6 5.6 4.1 9 4-.9-4.2 4-6.6 7-3.8 1.1 0 3-1.2 3-1.2z"/></svg>
-            Twitter / X
-          </a>
-        </div>
-      </div>
     </div>
     
   </div>
@@ -191,13 +171,13 @@
         <p>Learn more about our mission and team</p>
       </a>
       
-      <a href="#" class="quick-help-card" style="--help-index: 2">
+      <a href="{% url 'features' %}" class="quick-help-card" style="--help-index: 2">
         <div class="help-icon">📚</div>
-        <h3>Documentation</h3>
-        <p>Browse our comprehensive user guides</p>
+        <h3>Platform Features</h3>
+        <p>Explore the library tools available in Dooars Granthika</p>
       </a>
       
-      <a href="#" class="quick-help-card" style="--help-index: 3">
+      <a href="{% url 'faq' %}" class="quick-help-card" style="--help-index: 3">
         <div class="help-icon">❓</div>
         <h3>FAQ</h3>
         <p>Find answers to commonly asked questions</p>
@@ -208,5 +188,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/core/contact.js' %}"></script>
+<script src="{% static 'js/core/contact.js' %}?v=20261225b"></script>
 {% endblock %}

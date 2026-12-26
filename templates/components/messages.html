@@ -1,0 +1,12 @@
+{% if messages %}
+<div class="dg-messages-stack" aria-live="polite" aria-atomic="true">
+  {% for message in messages %}
+  <div class="alert alert-{{ message.tags|default:'info' }} dg-alert" role="alert">
+    <span class="dg-alert-text">{{ message }}</span>
+    <button type="button" class="dg-alert-close" aria-label="Dismiss notification" onclick="this.parentElement.remove()">
+      <i class="fas fa-times" aria-hidden="true"></i>
+    </button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

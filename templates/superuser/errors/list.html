@@ -1,0 +1,180 @@
+{% extends "superuser/superuser_dashboard_base.html" %}
+
+{% block title %}Error Monitoring{% endblock %}
+{% block breadcrumb %}Error Monitoring{% endblock %}
+{% block nav_errors %}active{% endblock %}
+
+{% block content %}
+<style>
+  .em-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:20px}
+  .em-stat{background:#FFFFFF;border:1px solid #E5E9EF;border-radius:14px;padding:16px 18px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  .em-stat__label{font-size:12px;font-weight:600;color:#64748B;margin-bottom:6px}
+  .em-stat__val{font-size:26px;font-weight:800;color:#263445;line-height:1.1;font-variant-numeric:tabular-nums}
+  .em-stat--crit .em-stat__val{color:#DC2626}
+  .em-stat--warn .em-stat__val{color:#D97706}
+  .em-stat--cyan .em-stat__val{color:#009EAE}
+  .em-filters{background:#F8FAFC;border:1px solid #E5E9EF;border-radius:14px;padding:16px;margin-bottom:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end}
+  .em-filters label{display:grid;gap:5px;font-size:12px;font-weight:600;color:#64748B}
+  .em-filters input,.em-filters select{width:100%;padding:8px 10px;border:1px solid #E5E9EF;border-radius:8px;background:#FFFFFF;color:#263445;font:inherit;min-height:38px}
+  .em-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700}
+  .em-sev-critical{background:#FEE2E2;color:#991B1B}
+  .em-sev-high{background:#FFEDD5;color:#9A3412}
+  .em-sev-medium{background:#FEF3C7;color:#92400E}
+  .em-sev-low{background:#E4F4FC;color:#008493}
+  .em-st-new{background:#FEE2E2;color:#991B1B}
+  .em-st-investigating{background:#FEF3C7;color:#92400E}
+  .em-st-resolved{background:#DCFCE7;color:#166534}
+  .em-st-ignored{background:#F1F5F9;color:#475569}
+</style>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Error Monitoring &amp; Diagnostics</h1>
+    <p class="page-subtitle">Centralized 4xx / 5xx error logs across all modules, institutions, and APIs (sensitive fields redacted).</p>
+  </div>
+</div>
+
+<div class="em-stats">
+  <div class="em-stat em-stat--cyan">
+    <div class="em-stat__label">Total Logged Errors</div>
+    <div class="em-stat__val">{{ stats.total }}</div>
+  </div>
+  <div class="em-stat em-stat--warn">
+    <div class="em-stat__label">4xx Client Errors</div>
+    <div class="em-stat__val">{{ stats.errors_4xx }}</div>
+  </div>
+  <div class="em-stat em-stat--crit">
+    <div class="em-stat__label">5xx Server Errors</div>
+    <div class="em-stat__val">{{ stats.errors_5xx }}</div>
+  </div>
+  <div class="em-stat">
+    <div class="em-stat__label">Today's Errors</div>
+    <div class="em-stat__val">{{ stats.today }}</div>
+  </div>
+  <div class="em-stat em-stat--warn">
+    <div class="em-stat__label">Unresolved</div>
+    <div class="em-stat__val">{{ stats.unresolved }}</div>
+  </div>
+  <div class="em-stat em-stat--crit">
+    <div class="em-stat__label">Open Critical</div>
+    <div class="em-stat__val">{{ stats.critical }}</div>
+  </div>
+</div>
+
+<form method="get" class="em-filters">
+  <label>Search
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Error ID, type, URL, Request ID">
+  </label>
+  <label>Error Code
+    <select name="code">
+      <option value="">All Codes</option>
+      <option value="4xx" {% if filters.code == '4xx' %}selected{% endif %}>All 4xx</option>
+      <option value="5xx" {% if filters.code == '5xx' %}selected{% endif %}>All 5xx</option>
+      <option value="400" {% if filters.code == '400' %}selected{% endif %}>400 Bad Request</option>
+      <option value="403" {% if filters.code == '403' %}selected{% endif %}>403 Forbidden</option>
+      <option value="404" {% if filters.code == '404' %}selected{% endif %}>404 Not Found</option>
+      <option value="500" {% if filters.code == '500' %}selected{% endif %}>500 Server Error</option>
+    </select>
+  </label>
+  <label>Module
+    <select name="module">
+      <option value="">All Modules</option>
+      {% for mod in modules %}
+      <option value="{{ mod }}" {% if filters.module == mod %}selected{% endif %}>{{ mod }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Institution
+    <select name="library">
+      <option value="">All Institutions</option>
+      {% for lib in libraries %}
+      <option value="{{ lib.pk }}" {% if filters.library == lib.pk|stringformat:'s' %}selected{% endif %}>{{ lib.library_name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Severity
+    <select name="severity">
+      <option value="">All Severities</option>
+      {% for val, label in severity_choices %}
+      <option value="{{ val }}" {% if filters.severity == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      <option value="">All Statuses</option>
+      {% for val, label in status_choices %}
+      <option value="{{ val }}" {% if filters.status == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>From Date
+    <input type="date" name="date_from" value="{{ filters.date_from }}">
+  </label>
+  <label>To Date
+    <input type="date" name="date_to" value="{{ filters.date_to }}">
+  </label>
+  <div style="display:flex;gap:8px;">
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="{% url 'superuser:error_monitoring_list' %}" class="btn btn-secondary">Reset</a>
+  </div>
+</form>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Logged Incidents</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Error ID</th>
+          <th>Code</th>
+          <th>Error Type</th>
+          <th>Module</th>
+          <th>Institution</th>
+          <th>User</th>
+          <th>Severity</th>
+          <th>Status</th>
+          <th>Timestamp</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for err in errors %}
+        <tr>
+          <td><code>{{ err.error_id }}</code></td>
+          <td><strong>{{ err.status_code }}</strong></td>
+          <td>{{ err.error_type }}<br><small style="color:#64748B;">{{ err.url|truncatechars:48 }}</small></td>
+          <td>{{ err.module|default:"core" }}</td>
+          <td>{{ err.library.library_name|default:"Platform" }}</td>
+          <td>{{ err.user.username|default:"Anonymous" }}</td>
+          <td><span class="em-badge em-sev-{{ err.severity }}">{{ err.get_severity_display }}</span></td>
+          <td><span class="em-badge em-st-{{ err.status }}">{{ err.get_status_display }}</span></td>
+          <td>{{ err.created_at|date:"d M Y, H:i" }}</td>
+          <td><a href="{% url 'superuser:error_monitoring_detail' err.pk %}" class="btn btn-secondary btn-sm">Inspect</a></td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="10" style="text-align:center;padding:36px;color:#64748B;">No matching errors logged.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.has_other_pages %}
+  <div class="dg-pagination">
+    <span class="dg-pagination__info">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <span class="dg-pagination__links">
+      {% if page_obj.has_previous %}
+        <a class="dg-page-link" href="?page={{ page_obj.previous_page_number }}&q={{ filters.q|urlencode }}&code={{ filters.code }}&module={{ filters.module }}&library={{ filters.library }}&severity={{ filters.severity }}&status={{ filters.status }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Previous</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+        <a class="dg-page-link" href="?page={{ page_obj.next_page_number }}&q={{ filters.q|urlencode }}&code={{ filters.code }}&module={{ filters.module }}&library={{ filters.library }}&severity={{ filters.severity }}&status={{ filters.status }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Next</a>
+      {% endif %}
+    </span>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

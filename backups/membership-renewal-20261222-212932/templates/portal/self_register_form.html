@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Self-Register — {{ library.library_name }}{% endblock %}
+
+{% block content %}
+<section class="content-section" style="padding:5rem 1.25rem 3.5rem;max-width:680px;margin:0 auto;">
+  <div style="background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:2rem;box-shadow:0 12px 32px rgba(15,23,42,.07);">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <span style="background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:12px;padding:4px 12px;border-radius:999px;">
+        {{ library.get_institute_type_display }} · {{ library.library_code }}
+      </span>
+      <span style="font-size:13px;font-weight:600;color:#0f172a;">
+        Fee: {% if fee_amount > 0 %}₹{{ fee_amount }}{% else %}Free{% endif %} · Validity: {{ validity_days }} days
+      </span>
+    </div>
+
+    <h1 style="margin:0 0 6px;font-size:1.6rem;color:#0f172a;">Member Self-Registration — {{ library.library_name }}</h1>
+    <p style="margin:0 0 1.5rem;color:#64748b;font-size:.92rem;">
+      Complete registration &amp; Email OTP verification{% if fee_amount > 0 %}, pay the membership fee,{% endif %} and await library approval. Once approved, your permanent Digital QR Membership Card will be sent by email.
+    </p>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div style="padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:13.5px;background:{% if 'error' in message.tags %}#fee2e2;color:#991b1b{% elif 'success' in message.tags %}#dcfce7;color:#166534{% else %}#eff6ff;color:#1e40af{% endif %};">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    {% if pending %}
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:12px 14px;border-radius:10px;font-size:13.5px;margin-bottom:16px;">
+        We sent a 6-digit verification OTP to <strong>{{ pending.masked_email }}</strong> for <strong>{{ pending.first_name }} {{ pending.last_name }}</strong>.
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        <div style="margin-bottom:1rem;">
+          <label for="otp_code" style="display:block;font-weight:600;font-size:13.5px;margin-bottom:6px;">Enter 6-Digit Email OTP</label>
+          <input type="text" id="otp_code" name="otp_code" required autofocus maxlength="6" inputmode="numeric" pattern="[0-9]{6}"
+                 placeholder="••••••"
+                 style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font-size:20px;font-weight:700;letter-spacing:8px;text-align:center;" />
+        </div>
+        <button type="submit" name="action" value="verify_otp" class="btn btn-primary" style="width:100%;padding:12px;">
+          Verify OTP &amp; Continue
+        </button>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;">
+          <button type="submit" name="action" value="reset" formnovalidate style="background:none;border:none;color:#64748b;font-size:13px;cursor:pointer;">← Edit Details</button>
+          <button type="submit" name="action" value="resend_otp" formnovalidate style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;cursor:pointer;">Resend OTP</button>
+        </div>
+      </form>
+    {% else %}
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="send_otp" />
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">First Name *</label>
+            <input type="text" name="first_name" required value="{{ post.first_name|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Last Name *</label>
+            <input type="text" name="last_name" required value="{{ post.last_name|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Email Address *</label>
+            <input type="email" name="email" required value="{{ post.email|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">10-Digit Phone *</label>
+            <input type="text" name="phone" required maxlength="10" value="{{ post.phone|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Date of Birth *</label>
+            <input type="date" name="date_of_birth" required value="{{ post.date_of_birth|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Gender *</label>
+            <select name="gender" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;">
+              <option value="M" {% if post.gender == 'M' %}selected{% endif %}>Male</option>
+              <option value="F" {% if post.gender == 'F' %}selected{% endif %}>Female</option>
+              <option value="O" {% if post.gender == 'O' %}selected{% endif %}>Other</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Occupation</label>
+            <input type="text" name="occupation" value="{{ post.occupation|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Area Type</label>
+            <select name="area_type" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;">
+              <option value="">Select</option>
+              <option value="urban" {% if post.area_type == 'urban' %}selected{% endif %}>Urban</option>
+              <option value="rural" {% if post.area_type == 'rural' %}selected{% endif %}>Rural</option>
+              <option value="semi_urban" {% if post.area_type == 'semi_urban' %}selected{% endif %}>Semi-Urban</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Govt. ID No. (Optional)</label>
+            <input type="text" name="govt_id" value="{{ post.govt_id|default:'' }}" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+          <div>
+            <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Photo (JPG/PNG, Optional)</label>
+            <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:9px;" />
+          </div>
+        </div>
+        <div style="margin-top:14px;">
+          <label style="display:block;font-weight:600;font-size:13px;margin-bottom:5px;">Full Address *</label>
+          <textarea name="address" rows="2" required style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;">{{ post.address|default:'' }}</textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;margin-top:18px;">
+          Send Verification OTP &amp; Proceed
+        </button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

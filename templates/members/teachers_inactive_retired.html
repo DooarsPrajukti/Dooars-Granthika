@@ -23,24 +23,24 @@
     </div>
   </div>
 
-  <!-- Stats Banner -->
-  <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); border-radius: 12px; padding: 2rem; margin-bottom: 2rem; color: white;">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.5rem;">
-      <div style="display: flex; gap: 2rem; flex-wrap: wrap;">
+  <!-- Stats Summary Card -->
+  <div style="background: #FFFFFF; border: 1px solid #E5E9EF; border-left: 4px solid #1677E8; border-radius: 14px; padding: 20px 24px; margin-bottom: 20px; color: #263445; box-shadow: 0 1px 3px rgba(15,23,42,.05);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+      <div style="display: flex; gap: 28px; flex-wrap: wrap;">
         <div>
-          <h2 style="margin: 0; font-size: 2.25rem;">{{ inactive_count }}</h2>
-          <p style="margin: 0.35rem 0 0; opacity: 0.9;">Inactive (On Leave: {{ on_leave_count }} · Transferred: {{ transferred_count }})</p>
+          <p style="margin: 0 0 4px; font-size: 0.875rem; font-weight: 600; color: #64748B;">Inactive (On Leave: {{ on_leave_count }} · Transferred: {{ transferred_count }})</p>
+          <h2 style="margin: 0; font-size: 2rem; font-weight: 800; color: #263445;">{{ inactive_count }}</h2>
         </div>
-        <div style="border-left: 1px solid rgba(255,255,255,0.25); padding-left: 2rem;">
-          <h2 style="margin: 0; font-size: 2.25rem;">{{ retired_count }}</h2>
-          <p style="margin: 0.35rem 0 0; opacity: 0.9;">Retired</p>
+        <div style="border-left: 1px solid #E5E9EF; padding-left: 24px;">
+          <p style="margin: 0 0 4px; font-size: 0.875rem; font-weight: 600; color: #64748B;">Retired</p>
+          <h2 style="margin: 0; font-size: 2rem; font-weight: 800; color: #263445;">{{ retired_count }}</h2>
         </div>
       </div>
-      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-        <a href="{% url 'members:teachers_active' %}" class="btn" style="background: white; color: #4f46e5;">
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="{% url 'members:teachers_active' %}" class="btn btn-primary">
           <i class="fas fa-chalkboard-teacher"></i> Active Teachers ({{ active_teachers_count }})
         </a>
-        <a href="{% url 'members:members_list' %}" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: 2px solid white;">
+        <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
           <i class="fas fa-list"></i> All Members
         </a>
       </div>

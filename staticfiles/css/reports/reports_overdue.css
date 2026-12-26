@@ -14,11 +14,11 @@
   --r-blue-700: #1d4ed8;
   --r-blue-800: #1e40af;
   --r-white:    #ffffff;
-  --r-bg:       #f0f5ff;
-  --r-border:   #dde8fb;
-  --r-text:     #0f1f3d;
-  --r-mid:      #3d5070;
-  --r-soft:     #6b7fa8;
+  --r-bg:       #FFFFFF;
+  --r-border:   #E2E8F0;
+  --r-text:     #1E293B;
+  --r-mid:      #334155;
+  --r-soft:     #64748B;
   --r-green:    #059669;
   --r-amber:    #d97706;
   --r-red:      #dc2626;
@@ -63,7 +63,7 @@
 /* ── Table ──────────────────────────────────────────────────── */
 .rpt-table-wrap { overflow-x: auto; }
 .rpt-table { width: 100%; border-collapse: collapse; font-size: .8125rem; font-family: var(--r-font); }
-.rpt-table thead th { background: linear-gradient(135deg, var(--r-blue-50), #eef3ff); color: var(--r-blue-800); font-size: .67rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; padding: 10px 16px; border-bottom: 2px solid var(--r-blue-200); white-space: nowrap; }
+.rpt-table thead th { background: #E4F4FC; color: #263445; font-size: .67rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; padding: 11px 16px; border-bottom: 2px solid #BCE2F4; white-space: nowrap; }
 .rpt-table tbody td { padding: 10px 16px; border-bottom: 1px solid var(--r-border); vertical-align: middle; }
 .rpt-table tbody tr:last-child td { border-bottom: none; }
 /* default hover */

@@ -1,12 +1,38 @@
 // LibNexa - Main JavaScript File
 // Base functionality for all pages
 
+(function handleLogoutHistory() {
+  const marker = 'dg-signed-out';
+  try {
+    const url = new URL(window.location.href);
+    if (url.pathname === '/' && url.searchParams.get('signed_out') === '1') {
+      sessionStorage.setItem(marker, '1');
+      url.searchParams.delete('signed_out');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } else if (url.pathname !== '/') {
+      sessionStorage.removeItem(marker);
+    }
+  } catch (_) {}
+
+  window.addEventListener('pageshow', function(event) {
+    if (!event.persisted) return;
+    try {
+      if (sessionStorage.getItem(marker) === '1') {
+        window.location.replace('/');
+        return;
+      }
+    } catch (_) {}
+    window.location.reload();
+  });
+})();
+
 document.addEventListener('DOMContentLoaded', function() {
   initializeNavigation();
   initializeButtonEffects();
   initializeHamburger();
   initializeScrollEffects();
 });
+
 
 /**
  * Initialize navigation functionality
@@ -168,11 +194,23 @@ function setButtonLoading(button, isLoading) {
 function showNotification(message, type = 'info') {
   const notification = document.createElement('div');
   notification.className = `notification notification-${type}`;
-  notification.innerHTML = `
-    <span class="notification-icon">${getNotificationIcon(type)}</span>
-    <span class="notification-message">${message}</span>
-    <button class="notification-close" onclick="this.parentElement.remove()">✕</button>
-  `;
+
+  const iconEl = document.createElement('span');
+  iconEl.className = 'notification-icon';
+  iconEl.textContent = getNotificationIcon(type);
+
+  const msgEl = document.createElement('span');
+  msgEl.className = 'notification-message';
+  msgEl.textContent = String(message ?? '');
+
+  const closeEl = document.createElement('button');
+  closeEl.type = 'button';
+  closeEl.className = 'notification-close';
+  closeEl.setAttribute('aria-label', 'Close notification');
+  closeEl.textContent = '✕';
+  closeEl.addEventListener('click', () => notification.remove());
+
+  notification.append(iconEl, msgEl, closeEl);
 
   document.body.appendChild(notification);
   setTimeout(() => notification.classList.add('show'), 10);

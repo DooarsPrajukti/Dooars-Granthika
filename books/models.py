@@ -23,6 +23,7 @@ Design notes
 """
 
 import re
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -192,6 +193,31 @@ class Book(models.Model):
 # BookCopy  (one row per physical book copy)
 # ─────────────────────────────────────────────────────────────
 
+class BookRegistrationBatch(models.Model):
+    """Identifies a single manual or bulk registration event for label reprints."""
+
+    SOURCE_CHOICES = [
+        ("registration", "Book registration"),
+        ("import", "Bulk import"),
+        ("api", "API registration"),
+    ]
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="book_registration_batches",
+    )
+    batch_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default="registration")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_source_display()} {self.batch_id}"
+
+
 class BookCopy(models.Model):
 
     class Status(models.TextChoices):
@@ -205,6 +231,13 @@ class BookCopy(models.Model):
         on_delete=models.CASCADE,
         related_name="copies",
         verbose_name="Book",
+    )
+    registration_batch = models.ForeignKey(
+        BookRegistrationBatch,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="book_copies",
     )
 
     # ── Physical copy ID — format: DG<LIB3>BK<MM><YY><SERIAL> ──────────
@@ -238,7 +271,10 @@ class BookCopy(models.Model):
 
     copy_number = models.PositiveIntegerField(
         null=True, blank=True,
-        help_text="Sequential copy number within the parent book (1, 2, 3 …).",
+        help_text=(
+            "Sequential physical copy number shared by books with the same "
+            "subject, author, and title; edition is ignored."
+        ),
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -346,6 +382,31 @@ class BookCopy(models.Model):
 # ─────────────────────────────────────────────────────────────
 # Annual Stock Verification / Shelf Audit
 # ─────────────────────────────────────────────────────────────
+
+class BookCopySequence(models.Model):
+    """Permanent copy-number counter per library and bibliographic identity."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="book_copy_sequences",
+    )
+    sequence_key = models.CharField(max_length=64)
+    next_number = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "sequence_key"],
+                name="uniq_book_copy_sequence_per_bibliographic_key",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.owner_id}:{self.sequence_key[:12]} -> {self.next_number}"
+
 
 class StockAudit(models.Model):
     """Owner-scoped inventory verification session."""

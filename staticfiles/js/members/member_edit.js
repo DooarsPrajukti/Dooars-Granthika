@@ -146,7 +146,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!statusSelect) return;
     const currentStatus = statusSelect.dataset.currentStatus || '';
     const thirdOpt = statusSelect.querySelector('option[value="passout"], option[value="retired"]');
-    if (role === 'teacher') {
+    if (role === 'general') {
+      statusSelect.querySelectorAll('option[value="passout"], option[value="retired"]').forEach(option => option.remove());
+    } else if (role === 'teacher') {
       if (thirdOpt && thirdOpt.value === 'passout') {
         thirdOpt.value = 'retired';
         thirdOpt.textContent = 'Retired';

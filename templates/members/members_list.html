@@ -6,12 +6,12 @@
 {% block nav_members %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/members/members_list.css' %}" />
+<link rel="stylesheet" href="{% static 'css/members/members_list.css' %}?v=20261226d" />
 <style>
 .role-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;font-size:.78rem;font-weight:600;color:#fff;white-space:nowrap}
-.role-badge.role-student{background:#3b82f6}
-.role-badge.role-teacher{background:#8b5cf6}
-.role-badge.role-general{background:#6b7280}
+.role-badge.role-student{background:#2563EB}
+.role-badge.role-teacher{background:#6D28D9}
+.role-badge.role-general{background:#009EAE}
 @keyframes sdot-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.6)}}
 </style>
 {% endblock %}
@@ -29,13 +29,13 @@
 
   <!-- Quick Actions -->
   <div class="quick-actions">
-    <a href="{% url 'members:member_add' %}" class="action-btn secondary">
+    {% if admin_feature_access.member_registration %}<a href="{% url 'members:member_add' %}" class="action-btn secondary">
       <i class="fas fa-user-plus"></i> Add New Member
     </a>
     <a href="{% url 'members:member_import_bulk' %}" class="action-btn secondary">
       <i class="fas fa-file-import"></i> Bulk Import
-    </a>
-    {% if institute_type == "Institution" %}
+    </a>{% endif %}
+    {% if institute_type == "Institution" and admin_feature_access.member_edit %}
     <a href="{% url 'members:member_batch_promote' %}" class="action-btn secondary">
       <i class="fas fa-level-up-alt"></i> Batch Promote / Pass Out
     </a>
@@ -43,9 +43,11 @@
     <a href="{% url 'members:members_active' %}" class="action-btn secondary">
       <i class="fas fa-user-check"></i> Active Members
     </a>
+    {% if institute_type == "Institution" %}
     <a href="{% url 'members:members_passout' %}" class="action-btn secondary">
       <i class="fas fa-user-graduate"></i> Pass Out
     </a>
+    {% endif %}
     <a href="{% url 'members:members_inactive' %}" class="action-btn secondary">
       <i class="fas fa-user-slash"></i> Inactive
     </a>
@@ -57,19 +59,59 @@
       <i class="fas fa-user-clock"></i> Inactive &amp; Retired Teachers
     </a>
     {% endif %}
-    <a href="{% url 'members:clearance_check' %}" class="action-btn secondary">
+    {% if admin_feature_access.clearance_certificates %}<a href="{% url 'members:clearance_check' %}" class="action-btn secondary">
       <i class="fas fa-clipboard-check"></i> Clearance Check
-    </a>
-    {% if not admin_is_academic %}
+    </a>{% endif %}
+    {% if not admin_is_academic and admin_feature_access.member_applications %}
     <a href="{% url 'members:member_registrations' %}" class="action-btn secondary">
       <i class="fas fa-user-check"></i> Self-Registrations{% if admin_pending_registrations_count %} ({{ admin_pending_registrations_count }}){% endif %}
     </a>
     {% endif %}
   </div>
 
-  <!-- Filters Section -->
-  <div class="filters-section">
+  <!-- Role Switcher Tabs (Institution Libraries) -->
+  {% if institute_type == "Institution" %}
+  <div class="role-switcher-tabs" role="tablist" aria-label="Filter members by role">
+    <a href="{% url 'members:members_list' %}"
+       class="role-tab {% if not requested_role %}active{% endif %}">
+      <i class="fas fa-layer-group"></i> All Overview
+      <span class="role-tab__count">{{ total_count }}</span>
+    </a>
+    <a href="?role=student"
+       class="role-tab {% if requested_role == 'student' %}active{% endif %}">
+      <i class="fas fa-user-graduate"></i> Students
+      <span class="role-tab__count">{{ student_total_count }}</span>
+    </a>
+    <a href="?role=teacher"
+       class="role-tab {% if requested_role == 'teacher' %}active{% endif %}">
+      <i class="fas fa-chalkboard-teacher"></i> Teachers / Faculty
+      <span class="role-tab__count">{{ teacher_total_count }}</span>
+    </a>
+  </div>
+  {% endif %}
+
+  <!-- Filter Toggle Button + Collapsible Filters Section -->
+  <div class="members-filter-toolbar">
+    <button type="button"
+            id="toggleFiltersBtn"
+            class="btn-filter-toggle"
+            aria-expanded="{% if request.GET.status or request.GET.role or request.GET.department or request.GET.course or request.GET.year or request.GET.semester or request.GET.area_type or request.GET.validity %}true{% else %}false{% endif %}"
+            aria-controls="membersFilterPanel">
+      <i class="fas fa-filter" aria-hidden="true"></i>
+      <span>Filters</span>
+      {% if request.GET.status or request.GET.role or request.GET.department or request.GET.course or request.GET.year or request.GET.semester or request.GET.area_type or request.GET.validity %}
+        <span class="filter-active-dot" aria-label="Filters active">Active</span>
+      {% endif %}
+    </button>
+  </div>
+
+  <div id="membersFilterPanel"
+       class="filters-section"
+       {% if not request.GET.status and not request.GET.role and not request.GET.department and not request.GET.course and not request.GET.year and not request.GET.semester and not request.GET.area_type and not request.GET.validity %}hidden{% endif %}>
     <form id="filterForm" method="get">
+      {% if is_general_mode and institute_type == "Institution" %}
+        <input type="hidden" name="role" value="general" />
+      {% endif %}
       <div class="filters-grid">
 
         <!-- Status -->
@@ -78,20 +120,46 @@
           <select id="status" name="status" class="filter-select">
             <option value="">All Status</option>
             <option value="active"   {% if request.GET.status == 'active'   %}selected{% endif %}>Active</option>
+            {% if institute_type == "Institution" and not is_general_mode %}
             <option value="passout"  {% if request.GET.status == 'passout'  %}selected{% endif %}>Pass Out</option>
             <option value="retired"  {% if request.GET.status == 'retired'  %}selected{% endif %}>Retired</option>
+            {% endif %}
             <option value="inactive" {% if request.GET.status == 'inactive' %}selected{% endif %}>Inactive</option>
+            <option value="membership_closed" {% if request.GET.status == 'membership_closed' %}selected{% endif %}>Membership Closed</option>
           </select>
         </div>
 
-        <!-- Role -->
+        {% if is_general_mode %}
+        <!-- Area Type (General Members) -->
+        <div class="filter-group">
+          <label for="areaTypeFilter">Area Type</label>
+          <select id="areaTypeFilter" name="area_type" class="filter-select">
+            <option value="">All Areas</option>
+            <option value="urban"      {% if request.GET.area_type == 'urban'      %}selected{% endif %}>Urban</option>
+            <option value="rural"      {% if request.GET.area_type == 'rural'      %}selected{% endif %}>Rural</option>
+            <option value="peri_urban" {% if request.GET.area_type == 'peri_urban' %}selected{% endif %}>Peri-Urban</option>
+            <option value="other"      {% if request.GET.area_type == 'other'      %}selected{% endif %}>Other</option>
+          </select>
+        </div>
+
+        <!-- Membership Validity (General Members) -->
+        <div class="filter-group">
+          <label for="validityFilter">Membership Validity</label>
+          <select id="validityFilter" name="validity" class="filter-select">
+            <option value="">All Validity States</option>
+            <option value="valid"         {% if request.GET.validity == 'valid'         %}selected{% endif %}>Valid / Active</option>
+            <option value="expiring_soon" {% if request.GET.validity == 'expiring_soon' %}selected{% endif %}>Expiring (30 Days)</option>
+            <option value="expired"       {% if request.GET.validity == 'expired'       %}selected{% endif %}>Expired</option>
+          </select>
+        </div>
+        {% else %}
+        <!-- Role (Institution Libraries) -->
         <div class="filter-group">
           <label for="role">Role</label>
           <select id="role" name="role" class="filter-select">
             <option value="">All Roles</option>
             <option value="student" {% if request.GET.role == 'student' %}selected{% endif %}>Student</option>
             <option value="teacher" {% if request.GET.role == 'teacher' %}selected{% endif %}>Teacher / Faculty</option>
-            <option value="general" {% if request.GET.role == 'general' %}selected{% endif %}>General Member</option>
           </select>
         </div>
 
@@ -109,7 +177,8 @@
           </select>
         </div>
 
-        <!-- Course -->
+        <!-- Course (Students) -->
+        {% if requested_role != 'teacher' %}
         <div class="filter-group">
           <label for="course">Course</label>
           <select id="course" name="course" class="filter-select">
@@ -123,7 +192,7 @@
           </select>
         </div>
 
-        <!-- Academic Year -->
+        <!-- Academic Year (Students) -->
         <div class="filter-group">
           <label for="year">Academic Year</label>
           <select id="year" name="year" class="filter-select">
@@ -137,7 +206,7 @@
           </select>
         </div>
 
-        <!-- Semester -->
+        <!-- Semester (Students) -->
         <div class="filter-group">
           <label for="semester">Semester</label>
           <select id="semester" name="semester" class="filter-select">
@@ -150,6 +219,8 @@
             {% endfor %}
           </select>
         </div>
+        {% endif %}
+        {% endif %}
 
         <!-- Actions -->
         <div class="filter-actions">
@@ -165,38 +236,257 @@
     </form>
   </div>
 
-  <!-- Members Table -->
+  {# SECTION A — GENERAL MEMBERS (Dedicated Community & ID Layout, non-Institution only) #}
+  {% if institute_type != "Institution" %}
+  {% if is_general_mode %}
+  <div class="gm-kpi-grid" aria-label="General members summary">
+    <div class="gm-kpi-card">
+      <div class="gm-kpi-card__icon gm-kpi-card__icon--cyan">
+        <i class="fas fa-users"></i>
+      </div>
+      <div class="gm-kpi-card__body">
+        <span class="gm-kpi-card__label">General Members</span>
+        <strong class="gm-kpi-card__value">{{ general_total_count }}</strong>
+      </div>
+    </div>
+    <div class="gm-kpi-card">
+      <div class="gm-kpi-card__icon gm-kpi-card__icon--green">
+        <i class="fas fa-user-check"></i>
+      </div>
+      <div class="gm-kpi-card__body">
+        <span class="gm-kpi-card__label">Active Memberships</span>
+        <strong class="gm-kpi-card__value">{{ general_active_count }}</strong>
+      </div>
+    </div>
+    <div class="gm-kpi-card">
+      <div class="gm-kpi-card__icon gm-kpi-card__icon--blue">
+        <i class="fas fa-id-card"></i>
+      </div>
+      <div class="gm-kpi-card__body">
+        <span class="gm-kpi-card__label">Govt. ID Uploaded</span>
+        <strong class="gm-kpi-card__value">{{ general_id_verified_count }}</strong>
+      </div>
+    </div>
+    <div class="gm-kpi-card">
+      <div class="gm-kpi-card__icon gm-kpi-card__icon--amber">
+        <i class="fas fa-clock"></i>
+      </div>
+      <div class="gm-kpi-card__body">
+        <span class="gm-kpi-card__label">Expired / Closed</span>
+        <strong class="gm-kpi-card__value">{{ general_attention_count }}</strong>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <div class="members-table-container">
     <div class="table-header">
-      <h2>All Members ({{ total_count }})</h2>
-      {% comment %} <h2>All Members </h2> {% endcomment %}
+      <div class="table-header__title-group">
+        <h2>
+          <i class="fas fa-id-card-alt" style="color:#009EAE;"></i>
+          General Members ({{ general_total_count }})
+        </h2>
+        <p class="table-header__sub">Community membership profiles, Government ID verification &amp; validity tracking</p>
+      </div>
       <div class="table-controls">
+        <button type="button"
+                class="btn-filter-toggle btn-filter-toggle--compact"
+                data-filter-proxy="#toggleFiltersBtn"
+                aria-controls="membersFilterPanel">
+          <i class="fas fa-sliders-h" aria-hidden="true"></i> Filter
+        </button>
         <div class="search-box">
           <i class="fas fa-search"></i>
-          <input type="text" id="memberSearch" placeholder="Search members..." />
+          <input type="text"
+                 {% if is_general_mode %}id="memberSearch"{% endif %}
+                 data-table-search="generalMembersTable"
+                 placeholder="Search name, ID, phone, occupation..." />
         </div>
       </div>
     </div>
 
-    {% if members %}
+    {% if general_members %}
     <div class="members-table-wrapper">
-    <table class="members-table" id="membersTable">
+      <table class="members-table members-table--general" id="generalMembersTable">
+        <thead>
+          <tr>
+            <th data-sortable>Member Info</th>
+            <th data-sortable>Member ID</th>
+            <th data-sortable>Occupation &amp; Area</th>
+            <th data-sortable>Govt. ID &amp; Verification</th>
+            <th data-sortable>Validity</th>
+            <th data-sortable>Contact</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for member in general_members %}
+          <tr>
+            <td>
+              <div class="member-info">
+                {% if member.photo %}
+                <img src="{% url 'members:member_photo' member.id %}" alt="{{ member.full_name }}"
+                     class="member-avatar" style="border-radius:50%; object-fit:cover;" />
+                {% else %}
+                <div class="member-avatar">
+                  {{ member.full_name|slice:":1"|upper }}
+                </div>
+                {% endif %}
+                <div class="member-details">
+                  <span class="member-name">{{ member.full_name }}</span>
+                  <span class="member-id">{{ member.email }}</span>
+                </div>
+              </div>
+            </td>
+            <td><code class="gm-id-code">{{ member.member_id }}</code></td>
+            <td>
+              <div class="gm-cell-stack">
+                <span class="gm-primary-text">{{ member.specialization|default:"Community Member" }}</span>
+                {% if member.general_area_label %}
+                  <span class="gm-area-tag">{{ member.general_area_label }}</span>
+                {% else %}
+                  <span class="gm-sub-text">Area not set</span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="gm-cell-stack">
+                <span class="gm-primary-text">
+                  {{ member.govt_id_summary.type_display|default:"Govt. ID" }}
+                  {% if member.roll_number %} · <code>{{ member.roll_number }}</code>{% endif %}
+                </span>
+                {% if member.govt_id_summary.available %}
+                  <a href="{% url 'members:member_govt_id_document' member.pk %}"
+                     target="_blank"
+                     rel="noopener"
+                     class="gm-id-pill gm-id-pill--verified"
+                     title="Open uploaded Government ID card">
+                    <i class="fas fa-check-circle"></i> ID Card Uploaded
+                  </a>
+                {% else %}
+                  <span class="gm-id-pill gm-id-pill--missing">
+                    <i class="fas fa-exclamation-circle"></i> Not Uploaded
+                  </span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="gm-cell-stack">
+                {% if member.membership_expires_at %}
+                  <span class="gm-primary-text">Until {{ member.membership_expires_at|date:"d M Y" }}</span>
+                  {% if member.is_membership_expired %}
+                    <span class="gm-validity-pill gm-validity-pill--expired">Expired</span>
+                  {% else %}
+                    <span class="gm-validity-pill gm-validity-pill--valid">{{ member.membership_days_remaining }} day{{ member.membership_days_remaining|pluralize }} left</span>
+                  {% endif %}
+                {% else %}
+                  <span class="gm-validity-pill gm-validity-pill--permanent">Permanent</span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="gm-cell-stack">
+                <span class="gm-primary-text">{{ member.phone|default:"N/A" }}</span>
+                {% if member.alternate_phone %}
+                  <span class="gm-sub-text">Alt: {{ member.alternate_phone }}</span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              {% if member.status == 'active' %}
+                <span class="gm-status-chip gm-status-chip--active"><i class="fas fa-circle"></i> Active</span>
+              {% elif member.status == 'inactive' %}
+                <span class="gm-status-chip gm-status-chip--inactive"><i class="fas fa-circle"></i> Inactive</span>
+              {% elif member.status == 'membership_closed' %}
+                <span class="gm-status-chip gm-status-chip--closed"><i class="fas fa-circle"></i> Closed</span>
+              {% else %}
+                <span class="gm-status-chip gm-status-chip--neutral"><i class="fas fa-circle"></i> {{ member.get_status_display }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="table-actions">
+                {% if admin_feature_access.member_profiles %}<a href="{% url 'members:member_detail' member.id %}" class="action-icon view" title="View Profile">
+                  <i class="fas fa-eye"></i>
+                </a>{% endif %}
+                {% if admin_feature_access.member_edit %}<a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit Profile">
+                  <i class="fas fa-edit"></i>
+                </a>{% endif %}
+                <a href="{% url 'members:member_id_card' member.id %}" class="action-icon idcard" title="Digital ID Card PDF">
+                  <i class="fas fa-id-card"></i>
+                </a>
+                {% if admin_feature_access.member_delete %}
+                <button type="button" class="action-icon delete delete-member-btn"
+                        data-member-name="{{ member.full_name }}"
+                        data-member-role="{{ member.role }}"
+                        data-delete-url="{% url 'members:member_delete' member.id %}"
+                        title="Close Membership">
+                  <i class="fas fa-door-closed"></i>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-state-icon"><i class="fas fa-id-card-alt"></i></div>
+      <h3>No General Members Found</h3>
+      <p>Add a general community member or adjust your filters.</p>
+      {% if admin_feature_access.member_registration %}<a href="{% url 'members:member_add' %}" class="btn btn-primary">
+        <i class="fas fa-user-plus"></i> Add General Member
+      </a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {# SECTION B — STUDENTS TABLE (Academic Libraries, Separated) #}
+  {% if institute_type == "Institution" and requested_role != 'teacher' and requested_role != 'general' %}
+  <div class="members-table-container">
+    <div class="table-header">
+      <div class="table-header__title-group">
+        <h2>
+          <i class="fas fa-user-graduate" style="color:#2563EB;"></i>
+          Students ({{ student_total_count }})
+        </h2>
+      </div>
+      <div class="table-controls">
+        <div class="search-box">
+          <i class="fas fa-search"></i>
+          <input type="text"
+                 {% if not is_general_mode %}id="memberSearch"{% endif %}
+                 data-table-search="studentMembersTable"
+                 placeholder="Search students..." />
+        </div>
+        {% if not requested_role and student_total_count > 50 %}
+          <a href="?role=student" class="action-btn secondary">View All Students →</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if student_members %}
+    <div class="members-table-wrapper">
+    <table class="members-table" id="studentMembersTable">
       <thead>
         <tr>
-          <th data-sortable>Member Info</th>
-          <th data-sortable>Member ID</th>
-          <th data-sortable>Role</th>
+          <th data-sortable>Student Info</th>
+          <th data-sortable>Student ID</th>
           <th data-sortable>Department</th>
           <th data-sortable>Course</th>
           <th data-sortable>Year</th>
           <th data-sortable>Semester</th>
+          <th data-sortable>Roll No.</th>
           <th data-sortable>Contact</th>
           <th>Status</th>
           <th>Actions</th>
         </tr>
       </thead>
       <tbody>
-        {% for member in members %}
+        {% for member in student_members %}
         <tr>
           <td>
             <div class="member-info">
@@ -215,123 +505,215 @@
             </div>
           </td>
           <td><strong>{{ member.member_id }}</strong></td>
-          <td>
-            <span class="role-badge role-{{ member.role }}">
-              {% if member.role == 'teacher' %}<i class="fas fa-chalkboard-teacher"></i>
-              {% elif member.role == 'general' %}<i class="fas fa-user"></i>
-              {% else %}<i class="fas fa-user-graduate"></i>{% endif %}
-              {{ member.get_role_display }}
-            </span>
-          </td>
           <td>{{ member.department.name|default:"N/A" }}</td>
           <td>{{ member.course.name|default:"N/A" }}</td>
           <td>{{ member.year.name|default:"N/A" }}</td>
           <td>{{ member.semester.name|default:"N/A" }}</td>
+          <td>{{ member.roll_number|default:"N/A" }}</td>
           <td>{{ member.phone|default:"N/A" }}</td>
           <td>
             {% if member.status == 'active' %}
               <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;animation:sdot-pulse 1.8s ease-in-out infinite;" title="Active"></i>
             {% elif member.status == 'passout' %}
               <i class="fas fa-circle" style="font-size:.65rem;color:#f59e0b;" title="Pass Out"></i>
-            {% elif member.status == 'retired' %}
-              <i class="fas fa-circle" style="font-size:.65rem;color:#6366f1;" title="Retired"></i>
             {% elif member.status == 'inactive' %}
-              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="{{ member.teacher_reason_display }}"></i>
-            {% elif member.status == 'pending' %}
-              <i class="fas fa-circle" style="font-size:.65rem;color:#3b82f6;" title="Pending"></i>
-            {% elif member.status == 'cleared' %}
-              <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;" title="Cleared"></i>
+              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="Inactive"></i>
             {% else %}
               <i class="fas fa-circle" style="font-size:.65rem;color:#9ca3af;" title="{{ member.get_status_display }}"></i>
             {% endif %}
           </td>
           <td>
             <div class="table-actions">
-              <a href="{% url 'members:member_detail' member.id %}" class="action-icon view" title="View Details">
+              {% if admin_feature_access.member_profiles %}<a href="{% url 'members:member_detail' member.id %}" class="action-icon view" title="View Details">
                 <i class="fas fa-eye"></i>
-              </a>
-              <a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit">
+              </a>{% endif %}
+              {% if admin_feature_access.member_edit %}<a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit">
                 <i class="fas fa-edit"></i>
-              </a>
-              <button class="action-icon delete delete-member-btn"
+              </a>{% endif %}
+              {% if admin_feature_access.member_delete %}
+              <button type="button" class="action-icon delete delete-member-btn"
                       data-member-name="{{ member.full_name }}"
+                      data-member-role="{{ member.role }}"
                       data-delete-url="{% url 'members:member_delete' member.id %}"
-                      title="Delete">
+                      title="Delete Student">
                 <i class="fas fa-trash"></i>
               </button>
+              {% endif %}
             </div>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
-    </div><!-- /.members-table-wrapper -->
-
-    <!-- Pagination — FIX: preserve existing GET params on every page link -->
-    {% if is_paginated %}
-    <div class="pagination-container">
-      <div class="pagination-info">
-        Showing {{ page_obj.start_index }} to {{ page_obj.end_index }}
-        of {{ page_obj.paginator.count }} members
-      </div>
-      <ul class="pagination">
-        {% if page_obj.has_previous %}
-        <li>
-          <a href="?page=1{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
-            <i class="fas fa-angle-double-left"></i>
-          </a>
-        </li>
-        <li>
-          <a href="?page={{ page_obj.previous_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
-            <i class="fas fa-angle-left"></i>
-          </a>
-        </li>
-        {% endif %}
-
-        {% for num in page_obj.paginator.page_range %}
-          {% if page_obj.number == num %}
-            <li class="active"><span>{{ num }}</span></li>
-          {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
-            <li>
-              <a href="?page={{ num }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">{{ num }}</a>
-            </li>
-          {% endif %}
-        {% endfor %}
-
-        {% if page_obj.has_next %}
-        <li>
-          <a href="?page={{ page_obj.next_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
-            <i class="fas fa-angle-right"></i>
-          </a>
-        </li>
-        <li>
-          <a href="?page={{ page_obj.paginator.num_pages }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
-            <i class="fas fa-angle-double-right"></i>
-          </a>
-        </li>
-        {% endif %}
-      </ul>
     </div>
-    {% endif %}
-
     {% else %}
     <div class="empty-state">
-      <div class="empty-state-icon">
-        <i class="fas fa-users"></i>
-      </div>
-      <h3>No Members Found</h3>
-      <p>Get started by adding your first member to the library system.</p>
-      <a href="{% url 'members:member_add' %}" class="btn btn-primary">
-        <i class="fas fa-user-plus"></i> Add First Member
-      </a>
+      <div class="empty-state-icon"><i class="fas fa-user-graduate"></i></div>
+      <h3>No Students Found</h3>
+      <p>No student records match the current selection.</p>
     </div>
     {% endif %}
   </div>
+  {% endif %}
+
+  {# SECTION C — TEACHERS / FACULTY TABLE (Separated from Students) #}
+  {% if institute_type == "Institution" and requested_role != 'student' and requested_role != 'general' %}
+  <div class="members-table-container">
+    <div class="table-header">
+      <div class="table-header__title-group">
+        <h2>
+          <i class="fas fa-chalkboard-teacher" style="color:#6D28D9;"></i>
+          Teachers / Faculty ({{ teacher_total_count }})
+        </h2>
+      </div>
+      <div class="table-controls">
+        <div class="search-box">
+          <i class="fas fa-search"></i>
+          <input type="text"
+                 data-table-search="teacherMembersTable"
+                 placeholder="Search teachers..." />
+        </div>
+        {% if not requested_role and teacher_total_count > 50 %}
+          <a href="?role=teacher" class="action-btn secondary">View All Teachers →</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if teacher_members %}
+    <div class="members-table-wrapper">
+    <table class="members-table" id="teacherMembersTable">
+      <thead>
+        <tr>
+          <th data-sortable>Faculty Info</th>
+          <th data-sortable>Faculty ID</th>
+          <th data-sortable>Department / Faculty</th>
+          <th data-sortable>Designation</th>
+          <th data-sortable>Employee ID</th>
+          <th data-sortable>Contact</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for member in teacher_members %}
+        <tr>
+          <td>
+            <div class="member-info">
+              {% if member.photo %}
+              <img src="{% url 'members:member_photo' member.id %}" alt="{{ member.full_name }}"
+                   class="member-avatar" style="border-radius:50%; object-fit:cover;" />
+              {% else %}
+              <div class="member-avatar">
+                {{ member.full_name|slice:":1"|upper }}
+              </div>
+              {% endif %}
+              <div class="member-details">
+                <span class="member-name">{{ member.full_name }}</span>
+                <span class="member-id">{{ member.email }}</span>
+              </div>
+            </div>
+          </td>
+          <td><strong>{{ member.member_id }}</strong></td>
+          <td>{{ member.department.name|default:"N/A" }}</td>
+          <td>{{ member.specialization|default:"Not specified" }}</td>
+          <td>{{ member.roll_number|default:"—" }}</td>
+          <td>{{ member.phone|default:"N/A" }}</td>
+          <td>
+            {% if member.status == 'active' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#10b981;animation:sdot-pulse 1.8s ease-in-out infinite;" title="Active"></i>
+            {% elif member.status == 'retired' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#6366f1;" title="Retired"></i>
+            {% elif member.status == 'inactive' %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#ef4444;" title="{{ member.teacher_reason_display }}"></i>
+            {% else %}
+              <i class="fas fa-circle" style="font-size:.65rem;color:#9ca3af;" title="{{ member.get_status_display }}"></i>
+            {% endif %}
+          </td>
+          <td>
+            <div class="table-actions">
+              {% if admin_feature_access.member_profiles %}<a href="{% url 'members:member_detail' member.id %}" class="action-icon view" title="View Details">
+                <i class="fas fa-eye"></i>
+              </a>{% endif %}
+              {% if admin_feature_access.member_edit %}<a href="{% url 'members:member_edit' member.id %}" class="action-icon edit" title="Edit">
+                <i class="fas fa-edit"></i>
+              </a>{% endif %}
+              {% if admin_feature_access.member_delete %}
+              <button type="button" class="action-icon delete delete-member-btn"
+                      data-member-name="{{ member.full_name }}"
+                      data-member-role="{{ member.role }}"
+                      data-delete-url="{% url 'members:member_delete' member.id %}"
+                      title="Delete Teacher">
+                <i class="fas fa-trash"></i>
+              </button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <div class="empty-state-icon"><i class="fas fa-chalkboard-teacher"></i></div>
+      <h3>No Teachers Found</h3>
+      <p>No faculty records match the current selection.</p>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Shared Pagination (single-role filter or General Member directory) -->
+  {% if is_paginated %}
+  <div class="pagination-container" style="margin-top:1rem;">
+    <div class="pagination-info">
+      Showing {{ page_obj.start_index }} to {{ page_obj.end_index }}
+      of {{ page_obj.paginator.count }} members
+    </div>
+    <ul class="pagination">
+      {% if page_obj.has_previous %}
+      <li>
+        <a href="?page=1{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
+          <i class="fas fa-angle-double-left"></i>
+        </a>
+      </li>
+      <li>
+        <a href="?page={{ page_obj.previous_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
+          <i class="fas fa-angle-left"></i>
+        </a>
+      </li>
+      {% endif %}
+
+      {% for num in page_obj.paginator.page_range %}
+        {% if page_obj.number == num %}
+          <li class="active"><span>{{ num }}</span></li>
+        {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+          <li>
+            <a href="?page={{ num }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">{{ num }}</a>
+          </li>
+        {% endif %}
+      {% endfor %}
+
+      {% if page_obj.has_next %}
+      <li>
+        <a href="?page={{ page_obj.next_page_number }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
+          <i class="fas fa-angle-right"></i>
+        </a>
+      </li>
+      <li>
+        <a href="?page={{ page_obj.paginator.num_pages }}{% for k, v in request.GET.items %}{% if k != 'page' %}&{{ k }}={{ v }}{% endif %}{% endfor %}">
+          <i class="fas fa-angle-double-right"></i>
+        </a>
+      </li>
+      {% endif %}
+    </ul>
+  </div>
+  {% endif %}
 
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/members/members.js' %}"></script>
-<script src="{% static 'js/members/members_list.js' %}"></script>
+<script src="{% static 'js/members/members.js' %}?v=20261226d"></script>
+<script src="{% static 'js/members/members_list.js' %}?v=20261226d"></script>
 {% endblock %}

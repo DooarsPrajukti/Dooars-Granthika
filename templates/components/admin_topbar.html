@@ -1,0 +1,141 @@
+<header class="dg-topbar" id="dgGlobalTopbar">
+  <div class="dg-topbar__left">
+    <button type="button"
+            class="dg-topbar__toggle"
+            id="sidebarCollapseBtn"
+            aria-label="Toggle sidebar navigation"
+            title="Toggle navigation">
+      <i class="fas fa-bars" aria-hidden="true"></i>
+    </button>
+
+    <form class="dg-topbar__search"
+          id="dgGlobalSearchForm"
+          action="{% url 'books:book_list' %}"
+          method="get"
+          role="search">
+      <i class="fas fa-search dg-topbar__search-icon" aria-hidden="true"></i>
+      <input type="text"
+             name="q"
+             id="globalSearch"
+             class="dg-topbar__search-input"
+             placeholder="Search books, members, transactions..."
+             value="{{ request.GET.q|default:'' }}"
+             autocomplete="off"
+             aria-label="Search books, members, transactions" />
+      <select id="dgGlobalSearchTarget" class="dg-topbar__search-scope" aria-label="Search scope">
+        <option value="{% url 'books:book_list' %}">Books</option>
+        <option value="{% url 'members:members_list' %}">Members</option>
+        <option value="{% url 'transactions:transaction_list' %}">Transactions</option>
+      </select>
+      <button type="button" class="dg-topbar__search-clear" id="searchClear" aria-label="Clear search" hidden>
+        <i class="fas fa-times" aria-hidden="true"></i>
+      </button>
+    </form>
+  </div>
+
+  <div class="dg-topbar__right">
+    {% if admin_feature_access.in_app_notifications %}
+    <div class="notif-bell-wrap"
+         id="adminNotifWrapper"
+         data-refresh-url="{% url 'dashboard:topbar_notifications_fragment' %}"
+         data-seen-url="{% url 'dashboard:notifications_mark_seen' %}">
+      <button type="button"
+              class="notif-bell-btn"
+              id="adminNotifBell"
+              aria-label="Notifications"
+              aria-expanded="false">
+        <i class="far fa-bell" aria-hidden="true"></i>
+        <span id="dg-topbar-bell-badge">
+          {% if admin_unread_notifications_count %}
+            <span class="notif-bell-badge">{{ admin_unread_notifications_count }}</span>
+          {% endif %}
+        </span>
+      </button>
+      <div class="notif-dropdown" id="adminNotifDropdown" role="region" aria-label="Recent Notifications">
+        <div id="dg-topbar-dropdown-content">
+          <div class="notif-dropdown__head">
+            <span class="notif-dropdown__title">
+              Notifications {% if admin_unread_notifications_count %}({{ admin_unread_notifications_count }} unread){% endif %}
+            </span>
+            {% if admin_unread_notifications_count %}
+            <form method="post" action="{% url 'dashboard:notifications_read_all' %}" style="margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+              <button type="submit" class="notif-dropdown__mark-all">Mark all read</button>
+            </form>
+            {% endif %}
+          </div>
+          <div class="notif-dropdown__list">
+            {% for n in admin_recent_notifications %}
+            <a href="{% url 'dashboard:notification_open' n.pk %}"
+               class="notif-dropdown__item {% if not n.is_read %}notif-dropdown__item--unread{% endif %}"
+               data-notification-id="{{ n.pk }}"
+               {% if not n.is_read %}data-unread="true"{% endif %}>
+              <span class="notif-dropdown__dot {% if n.is_read %}notif-dropdown__dot--read{% endif %}"></span>
+              <div class="notif-dropdown__body">
+                <strong>{{ n.title }}</strong>
+                <p>{{ n.message }}</p>
+                <small>{{ n.created_at|timesince }} ago</small>
+                {% if n.has_direct_action %}
+                  <span class="notif-dropdown__action">{{ n.action_label }} <i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+                {% endif %}
+              </div>
+            </a>
+            {% empty %}
+            <div class="notif-dropdown__empty">
+              <i class="fas fa-bell-slash"></i>
+              No notifications yet. Student, Teacher &amp; Member alerts appear here.
+            </div>
+            {% endfor %}
+          </div>
+          <div class="notif-dropdown__foot">
+            <a href="{% url 'dashboard:notifications' %}">Open Notifications Page →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="dg-profile-menu" id="dgProfileMenu">
+      <button type="button"
+              class="dg-profile-menu__trigger"
+              id="dgProfileMenuBtn"
+              aria-expanded="false"
+              aria-haspopup="menu">
+        {% if library_logo_b64 %}
+          <img src="{{ library_logo_b64 }}" alt="Library logo" class="dg-profile-menu__avatar-img" />
+        {% else %}
+          <span class="dg-profile-menu__avatar">{{ admin_user_initials|default:"AD" }}</span>
+        {% endif %}
+        <span class="dg-profile-menu__meta">
+          <span class="dg-profile-menu__name">{{ user.get_full_name|default:user.username }}</span>
+          <span class="dg-profile-menu__role">Library Admin</span>
+        </span>
+        <i class="fas fa-chevron-down dg-profile-menu__chevron" aria-hidden="true"></i>
+      </button>
+
+      <div class="dg-profile-menu__dropdown" id="dgProfileDropdown" role="menu" hidden>
+        <div class="dg-profile-menu__summary">
+          <strong>{{ admin_library_name|default:"Dooars Granthika Library" }}</strong>
+          <span>{{ user.email|default:user.username }}</span>
+        </div>
+        <a href="{% url 'accounts:settings' %}" class="dg-profile-menu__item" role="menuitem">
+          <i class="fas fa-sliders-h" aria-hidden="true"></i> Library Settings
+        </a>
+        <a href="{% url 'accounts:library_setup' %}" class="dg-profile-menu__item" role="menuitem">
+          <i class="fas fa-building" aria-hidden="true"></i> Library Setup
+        </a>
+        <a href="{% url 'subscriptions:my_subscription' %}" class="dg-profile-menu__item" role="menuitem">
+          <i class="fas fa-crown" aria-hidden="true"></i> Subscription &amp; Plan
+        </a>
+        <div class="dg-profile-menu__divider"></div>
+        <form method="post" action="{% url 'accounts:signout' %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="dg-profile-menu__item dg-profile-menu__item--danger" role="menuitem">
+            <i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sign Out
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</header>
