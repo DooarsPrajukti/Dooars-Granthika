@@ -562,6 +562,17 @@ class CompanyPlanGatingTests(TestCase):
         self.assertNotIn(reverse("members:members_active"), free_html)
         self.assertNotIn("Profit &amp; Loss", free_html)
 
+        plans_resp = self.client.get(reverse("subscriptions:plans"))
+        self.assertEqual(plans_resp.status_code, 200)
+
+        # Gated feature still returns 403 with clean ASCII apostrophe & upgrade CTA
+        gated_resp = self.client.get(reverse("reports:export_books"))
+        self.assertEqual(gated_resp.status_code, 403)
+        html = gated_resp.content.decode("utf-8")
+        self.assertIn("This capability is not included in the library&#x27;s active subscription plan.", html)
+        self.assertNotIn("â€™", html)
+        self.assertIn(reverse("subscriptions:plans"), html)
+
 
 class CentralizedFeatureControlSecurityTests(TestCase):
     def setUp(self):
@@ -719,14 +730,3 @@ class CentralizedFeatureControlSecurityTests(TestCase):
         ov_page = self.client.get(reverse("superuser:library_feature_controls", args=[self.lib_a.pk]))
         self.assertEqual(ov_page.status_code, 200)
         self.assertIn(self.lib_a.library_name, ov_page.content.decode("utf-8"))
-
-        plans_resp = self.client.get(reverse("subscriptions:plans"))
-        self.assertEqual(plans_resp.status_code, 200)
-
-        # Gated feature still returns 403 with clean ASCII apostrophe & upgrade CTA
-        gated_resp = self.client.get(reverse("reports:export_books"))
-        self.assertEqual(gated_resp.status_code, 403)
-        html = gated_resp.content.decode("utf-8")
-        self.assertIn("This capability is not included in the library&#x27;s active subscription plan.", html)
-        self.assertNotIn("â€™", html)
-        self.assertIn(reverse("subscriptions:plans"), html)

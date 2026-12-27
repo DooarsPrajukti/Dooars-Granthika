@@ -83,7 +83,7 @@ class FullProjectDRFAPITests(APITestCase):
         self.other_admin = User.objects.create_user(
             username="other_api", email="other@example.com", password="Password123!"
         )
-        Library.objects.create(
+        self.other_library = Library.objects.create(
             user=self.other_admin,
             library_name="Other Lib",
             institute_name="Other Inst",
@@ -93,6 +93,13 @@ class FullProjectDRFAPITests(APITestCase):
             district="Jalpaiguri",
             state="WB",
             country="India",
+        )
+        Subscription.objects.create(
+            library=self.other_library,
+            plan=self.pro_plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
         )
 
     def _auth_jwt(self, username: str, password: str) -> str:
@@ -271,8 +278,20 @@ class FullProjectDRFAPITests(APITestCase):
         other_tok = self._auth_jwt("other_api", "Password123!")
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {other_tok}")
         other_books = self.client.get(reverse("api:book-list"))
+        self.assertEqual(other_books.status_code, 200)
         self.assertEqual(other_books.data["count"], 0)
         self.assertEqual(self.client.get(reverse("api:book-detail", args=[book_id])).status_code, 404)
+
+        # Locked feature via company override blocks even JWT-authenticated requests
+        from subscriptions.models import Feature, LibraryFeatureOverride
+        book_list_feat = Feature.objects.get(key="book_list")
+        LibraryFeatureOverride.objects.create(
+            library=self.other_library,
+            feature=book_list_feat,
+            mode=LibraryFeatureOverride.MODE_LOCK,
+            reason="API feature locked by company",
+        )
+        self.assertEqual(self.client.get(reverse("api:book-list")).status_code, 403)
 
     def test_portal_drf_endpoints_and_role_isolation(self):
         # Create book for portal interaction

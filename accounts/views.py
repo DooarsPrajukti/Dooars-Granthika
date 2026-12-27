@@ -1379,8 +1379,10 @@ def settings_view(request):
                 ev = evaluate_library_feature(library, fkey)
                 if ev["allowed"]:
                     setattr(notifications, field_name, wants)
-                elif wants and not getattr(notifications, field_name):
-                    blocked_msgs.append(f"{label} ({ev['status_label']})")
+                else:
+                    if wants:
+                        blocked_msgs.append(f"{label} ({ev['status_label']})")
+                    setattr(notifications, field_name, False)
             notifications.save()
             if blocked_msgs:
                 messages.warning(request, "Restricted notification features were not enabled: " + ", ".join(blocked_msgs) + ".")
@@ -1421,8 +1423,10 @@ def settings_view(request):
                 ev = evaluate_library_feature(library, fkey)
                 if ev["allowed"]:
                     setattr(rules, field_name, wants)
-                elif wants and not getattr(rules, field_name):
-                    blocked_rules.append(f"{label} ({ev['status_label']})")
+                else:
+                    if wants:
+                        blocked_rules.append(f"{label} ({ev['status_label']})")
+                    setattr(rules, field_name, False)
             rules.save()
             if blocked_rules:
                 messages.warning(request, "Restricted loan/fine features were not enabled: " + ", ".join(blocked_rules) + ".")
@@ -1467,8 +1471,10 @@ def settings_view(request):
                 app_eval = evaluate_library_feature(library, "member_applications")
                 if app_eval["allowed"]:
                     member_cfg.allow_self_registration = wants_self_reg
-                elif wants_self_reg and not member_cfg.allow_self_registration:
-                    blocked_mem.append(f"Allow Self Registration ({app_eval['status_label']})")
+                else:
+                    if wants_self_reg:
+                        blocked_mem.append(f"Allow Self Registration ({app_eval['status_label']})")
+                    member_cfg.allow_self_registration = False
             else:
                 member_cfg.allow_self_registration = False
 
@@ -1482,8 +1488,10 @@ def settings_view(request):
                 ev = evaluate_library_feature(library, fkey)
                 if ev["allowed"]:
                     setattr(member_cfg, field_name, wants)
-                elif wants and not getattr(member_cfg, field_name):
-                    blocked_mem.append(f"{label} ({ev['status_label']})")
+                else:
+                    if wants:
+                        blocked_mem.append(f"{label} ({ev['status_label']})")
+                    setattr(member_cfg, field_name, False)
 
             member_cfg.save()
             # Keep LibraryRuleSettings in sync
