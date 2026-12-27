@@ -730,6 +730,8 @@ class MembershipCardFormatTests(TestCase):
         self.assertContains(preview_resp, "Digital Card (PNG)")
         self.assertContains(preview_resp, "PVC Card (CR80 PDF &amp; PNG)")
         self.assertContains(preview_resp, "Normal Paper Card (A5 PDF)")
+        self.assertContains(preview_resp, ".dg-pvc-photo img { width: 100%; height: 100%; object-fit: contain;")
+        self.assertContains(preview_resp, ".dg-digital-photo img { width: 100%; height: 100%; object-fit: contain;")
 
     def test_settings_toggles_and_subscription_plan_control_card_formats(self):
         from decimal import Decimal
@@ -825,3 +827,163 @@ class MembershipCardFormatTests(TestCase):
         self.client.force_login(portal_user)
         self.assertEqual(self.client.get(reverse("portal:id_card_download") + "?card_type=digital").status_code, 200)
         self.assertEqual(self.client.get(reverse("portal:id_card_download") + "?card_type=pvc").status_code, 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class SchoolVsCollegeStudentFormTests(TestCase):
+    def setUp(self):
+        from accounts.models import Library
+
+        User = get_user_model()
+        self.school_owner = User.objects.create_user("school_adm", password="test-pass")
+        self.school_lib = Library.objects.create(
+            user=self.school_owner,
+            library_name="APD High School Library",
+            institute_name="APD High School",
+            institute_type="school_library",
+            institute_email="school@example.test",
+            phone_number="9876500001",
+            address="School Road",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.school_lib.rules.is_setup_complete = True
+        self.school_lib.rules.save()
+
+        self.college_owner = User.objects.create_user("college_adm", password="test-pass")
+        self.college_lib = Library.objects.create(
+            user=self.college_owner,
+            library_name="APD College Library",
+            institute_name="APD College",
+            institute_type="college_library",
+            institute_email="college@example.test",
+            phone_number="9876500002",
+            address="College Road",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.college_lib.rules.is_setup_complete = True
+        self.college_lib.rules.save()
+
+    def test_school_student_form_uses_class_without_department_or_semester_and_shows_stars(self):
+        self.client.force_login(self.school_owner)
+        get_resp = self.client.get(reverse("members:member_add"))
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode("utf-8")
+        self.assertIn('data-is-school="true"', html)
+        self.assertIn('Class <span class="star">*</span>', html)
+        self.assertIn('<label for="rollNumber" id="roll-label" class="required">Roll Number</label>', html)
+        self.assertIn('<label for="admissionYear" id="admission-label" class="required">Admission Year</label>', html)
+        self.assertNotIn('id="soc-semester-wrapper"', html)
+
+        # Missing Class fails with school-specific message (and does not require Department)
+        err_resp = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "student",
+                "first_name": "Arjun",
+                "last_name": "Roy",
+                "email": "arjun.school@example.test",
+                "phone": "9876511100",
+                "date_of_birth": "2012-03-15",
+                "gender": "M",
+                "roll_number": "12",
+                "admission_year": "2025",
+                "status": "active",
+            },
+        )
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertContains(err_resp, "Please select or enter a class.")
+
+        # Submitting Class without Department/Semester succeeds cleanly
+        ok_resp = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "student",
+                "first_name": "Arjun",
+                "last_name": "Roy",
+                "email": "arjun.school@example.test",
+                "phone": "9876511100",
+                "date_of_birth": "2012-03-15",
+                "gender": "M",
+                "new_course": "Class X",
+                "roll_number": "12",
+                "admission_year": "2025",
+                "specialization": "Section A",
+                "status": "active",
+            },
+        )
+        self.assertEqual(ok_resp.status_code, 302)
+        stu = Member.objects.get(owner=self.school_owner, email="arjun.school@example.test")
+        self.assertIsNone(stu.department)
+        self.assertIsNone(stu.semester)
+        self.assertEqual(stu.course.name, "Class X")
+
+        edit_resp = self.client.get(reverse("members:member_edit", args=[stu.pk]))
+        self.assertEqual(edit_resp.status_code, 200)
+        edit_html = edit_resp.content.decode("utf-8")
+        self.assertIn('Class <span class="star">*</span>', edit_html)
+        self.assertIn('<label for="rollNumber" id="roll-label" class="required">Roll Number</label>', edit_html)
+        self.assertIn('<label for="admissionYear" id="admission-label" class="required">Admission Year</label>', edit_html)
+        self.assertNotIn('id="soc-semester-wrapper"', edit_html)
+
+    def test_college_student_form_requires_department_and_course_with_required_stars(self):
+        self.client.force_login(self.college_owner)
+        get_resp = self.client.get(reverse("members:member_add"))
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode("utf-8")
+        self.assertIn('data-is-school="false"', html)
+        self.assertIn('Department <span class="star" id="dept-star">*</span>', html)
+        self.assertIn('Course <span class="star">*</span>', html)
+        self.assertIn('id="soc-semester-wrapper"', html)
+        self.assertIn('<label for="rollNumber" id="roll-label" class="required">Roll Number</label>', html)
+        self.assertIn('<label for="admissionYear" id="admission-label" class="required">Admission Year</label>', html)
+
+        # College student missing Department -> rejected cleanly
+        err_resp = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "student",
+                "first_name": "Priya",
+                "last_name": "Das",
+                "email": "priya.college@example.test",
+                "phone": "9876511101",
+                "date_of_birth": "2005-07-10",
+                "gender": "F",
+                "new_course": "B.Sc. Honours",
+                "roll_number": "CS01",
+                "admission_year": "2024",
+                "status": "active",
+            },
+        )
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertContains(err_resp, "Please select or enter a department.")
+
+        ok_resp = self.client.post(
+            reverse("members:member_add"),
+            {
+                "role": "student",
+                "first_name": "Priya",
+                "last_name": "Das",
+                "email": "priya.college@example.test",
+                "phone": "9876511101",
+                "date_of_birth": "2005-07-10",
+                "gender": "F",
+                "new_department": "Physics",
+                "new_course": "B.Sc. Honours",
+                "new_semester": "Semester 1",
+                "roll_number": "PHY01",
+                "admission_year": "2024",
+                "status": "active",
+            },
+        )
+        self.assertEqual(ok_resp.status_code, 302)
+        stu = Member.objects.get(owner=self.college_owner, email="priya.college@example.test")
+        edit_resp = self.client.get(reverse("members:member_edit", args=[stu.pk]))
+        self.assertEqual(edit_resp.status_code, 200)
+        edit_html = edit_resp.content.decode("utf-8")
+        self.assertIn('Department <span class="star" id="dept-star">*</span>', edit_html)
+        self.assertIn('Course <span class="star">*</span>', edit_html)
+        self.assertIn('id="soc-semester-wrapper"', edit_html)

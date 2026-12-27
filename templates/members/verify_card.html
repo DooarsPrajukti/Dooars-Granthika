@@ -12,7 +12,7 @@
     .vcard{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:18px;max-width:600px;width:100%;padding:2rem;box-shadow:0 4px 16px rgba(0,0,0,.06);border-top:6px solid {% if is_active_valid %}#16A34A{% elif is_valid_sig %}#D97706{% else %}#DC2626{% endif %};}
     .vstatus{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-weight:700;font-size:.82rem;margin-bottom:1rem;background:{% if is_active_valid %}#d1fae5;color:#065f46{% elif is_valid_sig %}#fef3c7;color:#92400e{% else %}#fee2e2;color:#991b1b{% endif %};}
     .vhead{display:flex;align-items:center;gap:16px;padding-bottom:1rem;border-bottom:1px solid #e2e8f0;margin-bottom:1rem;flex-wrap:wrap;}
-    .vphoto{width:76px;height:76px;border-radius:14px;object-fit:cover;border:2px solid #cbd5e1;background:#eff6ff;}
+    .vphoto{width:76px;height:76px;border-radius:14px;object-fit:contain;border:2px solid #cbd5e1;background:#FFFFFF;padding:2px;}
     .vavatar{width:76px;height:76px;border-radius:14px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-size:1.85rem;font-weight:800;display:flex;align-items:center;justify-content:center;}
     .vgrid{display:grid;grid-template-columns:155px 1fr;gap:.6rem 1rem;font-size:.92rem;}
     .vlabel{color:#64748b;font-weight:600;}

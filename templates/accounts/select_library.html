@@ -1,0 +1,432 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Select Your Library — {{ site_cfg.site_name|default:"Dooars Granthika" }}</title>
+  <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
+  <style>
+    .dg-libsel-page {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(circle at top right, rgba(6, 182, 212, 0.08), transparent 42%),
+        var(--auth-bg);
+    }
+
+    .dg-libsel-topbar {
+      background: var(--auth-surface);
+      border-bottom: 1px solid var(--auth-border);
+      padding: 14px 24px;
+    }
+
+    .dg-libsel-topbar__inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .dg-libsel-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--auth-text);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .dg-libsel-email-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--auth-cyan-tint);
+      border: 1px solid var(--auth-cyan-border);
+      color: var(--auth-cyan-active);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .dg-libsel-main {
+      flex: 1;
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 40px 24px 56px;
+    }
+
+    .dg-libsel-header {
+      text-align: center;
+      max-width: 640px;
+      margin: 0 auto 32px;
+    }
+
+    .dg-libsel-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--auth-cyan-tint);
+      border: 1px solid var(--auth-cyan-border);
+      color: var(--auth-cyan-active);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    .dg-libsel-title {
+      margin: 0 0 8px;
+      font-size: 30px;
+      line-height: 1.2;
+      font-weight: 800;
+      color: var(--auth-text);
+      letter-spacing: -0.02em;
+    }
+
+    .dg-libsel-subtitle {
+      margin: 0;
+      font-size: 16px;
+      color: var(--auth-text-secondary);
+    }
+
+    .dg-libsel-alerts {
+      max-width: 720px;
+      margin: 0 auto 24px;
+    }
+
+    .dg-libsel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(295px, 1fr));
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .dg-libsel-form {
+      margin: 0;
+      display: flex;
+    }
+
+    .dg-libsel-card {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      background: var(--auth-surface);
+      border: 1.5px solid var(--auth-border);
+      border-radius: var(--auth-radius-lg);
+      padding: 22px;
+      box-shadow: var(--auth-shadow-sm);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+    }
+
+    .dg-libsel-card:hover {
+      border-color: var(--auth-cyan);
+      box-shadow: var(--auth-shadow-md);
+      transform: translateY(-2px);
+    }
+
+    .dg-libsel-card.is-current {
+      border-color: var(--auth-cyan);
+      background: linear-gradient(180deg, rgba(236, 254, 255, 0.55) 0%, #FFFFFF 48%);
+    }
+
+    .dg-libsel-card__head {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .dg-libsel-logo-box {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      border-radius: 14px;
+      background: var(--auth-subtle);
+      border: 1px solid var(--auth-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .dg-libsel-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .dg-libsel-logo-fallback {
+      font-weight: 800;
+      font-size: 18px;
+      color: var(--auth-cyan-active);
+      letter-spacing: -0.02em;
+    }
+
+    .dg-libsel-card__titles {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .dg-libsel-card__name {
+      margin: 0 0 6px;
+      font-size: 18px;
+      line-height: 1.3;
+      font-weight: 700;
+      color: var(--auth-text);
+      word-break: break-word;
+    }
+
+    .dg-libsel-card__code-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dg-libsel-code {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: var(--auth-input-bg);
+      color: var(--auth-text-secondary);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .dg-libsel-current-tag {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: var(--auth-cyan-tint);
+      border: 1px solid var(--auth-cyan-border);
+      color: var(--auth-cyan-active);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .dg-libsel-meta {
+      background: var(--auth-subtle);
+      border: 1px solid var(--auth-border);
+      border-radius: var(--auth-radius-md);
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 14px;
+    }
+
+    .dg-libsel-meta__item {
+      min-width: 0;
+    }
+
+    .dg-libsel-meta__label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--auth-text-muted);
+      margin-bottom: 2px;
+    }
+
+    .dg-libsel-meta__value {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--auth-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dg-libsel-location {
+      font-size: 13px;
+      color: var(--auth-text-secondary);
+      margin-top: 8px;
+    }
+
+    .dg-libsel-enter-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 16px;
+      border-radius: var(--auth-radius-sm);
+      border: 1px solid var(--auth-cyan);
+      background: var(--auth-cyan);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .dg-libsel-enter-btn:hover {
+      background: var(--auth-cyan-hover);
+      border-color: var(--auth-cyan-hover);
+    }
+
+    .dg-libsel-enter-btn:focus-visible {
+      outline: none;
+      box-shadow: var(--auth-focus-ring);
+    }
+
+    .dg-libsel-footer {
+      margin-top: 28px;
+      text-align: center;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .dg-libsel-cancel-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: var(--auth-radius-sm);
+      border: 1px solid var(--auth-border);
+      background: var(--auth-surface);
+      color: var(--auth-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .dg-libsel-cancel-btn:hover {
+      border-color: var(--auth-cyan);
+      color: var(--auth-cyan-active);
+    }
+
+    @media (max-width: 640px) {
+      .dg-libsel-main {
+        padding: 28px 16px 40px;
+      }
+
+      .dg-libsel-title {
+        font-size: 24px;
+      }
+
+      .dg-libsel-meta {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="dg-libsel-page">
+    <header class="dg-libsel-topbar">
+      <div class="dg-libsel-topbar__inner">
+        <a href="{% url 'home' %}" class="dg-libsel-brand">
+          {% include "components/auth/_brand_logo.html" with size="sm" %}
+          <span>{{ site_cfg.site_name|default:"Dooars Granthika" }}</span>
+        </a>
+        {% if masked_email %}
+        <span class="dg-libsel-email-pill" title="Verified Email">
+          <span>Verified: {{ masked_email }}</span>
+        </span>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="dg-libsel-main">
+      <div class="dg-libsel-header">
+        <div class="dg-libsel-badge">
+          {{ library_count }} Linked Libraries Found
+        </div>
+        <h1 class="dg-libsel-title">Select Your Library</h1>
+        <p class="dg-libsel-subtitle">Choose the library you want to access.</p>
+      </div>
+
+      <div class="dg-libsel-alerts">
+        {% include "components/auth/_alerts.html" %}
+      </div>
+
+      <div class="dg-libsel-grid" role="list" aria-label="Authorized Libraries">
+        {% for item in libraries %}
+        <form method="post" action="{% url 'accounts:select_library' %}" class="dg-libsel-form" role="listitem">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="select" />
+          <input type="hidden" name="library_id" value="{{ item.library_id }}" />
+
+          <article class="dg-libsel-card {% if item.is_current %}is-current{% endif %}">
+            <div>
+              <div class="dg-libsel-card__head">
+                <div class="dg-libsel-logo-box">
+                  <img
+                    src="{{ item.logo_url }}"
+                    alt="{{ item.library_name }} logo"
+                    onerror="this.hidden=true;this.nextElementSibling.hidden=false;"
+                  />
+                  <span class="dg-libsel-logo-fallback" hidden>{{ item.library_name|slice:":2"|upper }}</span>
+                </div>
+                <div class="dg-libsel-card__titles">
+                  <h2 class="dg-libsel-card__name">{{ item.library_name }}</h2>
+                  <div class="dg-libsel-card__code-row">
+                    <span class="dg-libsel-code">{{ item.library_code }}</span>
+                    {% if item.is_current %}
+                    <span class="dg-libsel-current-tag">Active</span>
+                    {% endif %}
+                  </div>
+                  {% if item.city_state %}
+                  <div class="dg-libsel-location">{{ item.city_state }}</div>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+
+            <div class="dg-libsel-meta">
+              <div class="dg-libsel-meta__item">
+                <span class="dg-libsel-meta__label">Member Role</span>
+                <span class="dg-libsel-meta__value">{{ item.role_label }}</span>
+              </div>
+              <div class="dg-libsel-meta__item">
+                <span class="dg-libsel-meta__label">Member ID</span>
+                <span class="dg-libsel-meta__value">{{ item.member_id }}</span>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              class="dg-libsel-enter-btn"
+              data-loading-text="Entering library..."
+            >
+              <span>{% if item.is_current %}Continue to Library{% else %}Enter Library{% endif %}</span>
+              <span aria-hidden="true">-&gt;</span>
+            </button>
+          </article>
+        </form>
+        {% endfor %}
+      </div>
+
+      <div class="dg-libsel-footer">
+        <form method="post" action="{% url 'accounts:select_library' %}" style="margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="cancel" />
+          <button type="submit" class="dg-libsel-cancel-btn">
+            {% if is_switching %}Return to Current Portal{% else %}Use Another Account{% endif %}
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+</body>
+</html>

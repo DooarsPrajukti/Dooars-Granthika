@@ -139,6 +139,10 @@ class Library(models.Model):
         return self.institute_type in self.ACADEMIC_INSTITUTE_TYPES
 
     @property
+    def is_school_library(self) -> bool:
+        return self.institute_type == "school_library"
+
+    @property
     def allowed_member_roles(self) -> list[tuple[str, str]]:
         """Return (code, label) role/category choices permitted for this library type."""
         if self.is_academic_institution:

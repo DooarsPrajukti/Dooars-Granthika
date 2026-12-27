@@ -199,6 +199,11 @@
             <a href="{% url 'portal:drive_backup' %}" class="dg-profile-menu__item" role="menuitem">
               <i class="fab fa-google-drive" aria-hidden="true"></i> Google Drive Backup
             </a>
+            {% if request.session.auth_verified_email %}
+            <a href="{% url 'accounts:select_library' %}" class="dg-profile-menu__item" role="menuitem">
+              <i class="fas fa-exchange-alt" aria-hidden="true"></i> Switch Library
+            </a>
+            {% endif %}
             {% if user.has_usable_password %}
             <a href="{% url 'portal:change_password' %}" class="dg-profile-menu__item" role="menuitem">
               <i class="fas fa-key" aria-hidden="true"></i> Change Password

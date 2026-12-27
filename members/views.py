@@ -61,6 +61,13 @@ def _get_institute_type(user):
         return ""
 
 
+def _is_school_library(user) -> bool:
+    try:
+        return bool(user.library.is_school_library)
+    except Exception:
+        return False
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
@@ -90,8 +97,9 @@ def _owner_ctx(request):
         "departments":    Department.objects.filter(owner=request.user),
         "courses":        Course.objects.filter(owner=request.user),
         "academic_years": AcademicYear.objects.filter(owner=request.user),
-        "semesters":      Semester.objects.filter(owner=request.user),
-        "institute_type": _get_institute_type(request.user),
+        "semesters":         Semester.objects.filter(owner=request.user),
+        "institute_type":    _get_institute_type(request.user),
+        "is_school_library": _is_school_library(request.user),
     }
 
 

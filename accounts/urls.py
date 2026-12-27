@@ -8,6 +8,8 @@ urlpatterns = [
     # ── Authentication ──────────────────────────────────────────
     path("sign_in/",          views.view_signin,              name="signin"),
     path("sign_in/",          views.view_signin,              name="sign_in"),   # alias used by superuser views
+    path("select-library/",   views.view_select_library,      name="select_library"),
+    path("select-library/logo/<int:library_id>/", views.view_select_library_logo, name="select_library_logo"),
     path("admin_login/",      views.view_admin_signin,        name="admin_signin"),
     path("sign_up/",          views.register_library,         name="signup"),
     path("forget_password/",  views.view_forget_password,     name="forgetpassword"),

@@ -962,9 +962,12 @@ class StudentMemberForm(_BaseMemberForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.is_school_library = bool(
+            getattr(getattr(self.user, "library", None), "is_school_library", False)
+        )
 
         # ── Required academic fields for a student ────────────────────────────
-        self.fields["department"].required     = False   # can use new_department
+        self.fields["department"].required     = False   # required for college; hidden for school
         self.fields["course"].required         = False   # can use new_course
         self.fields["year"].required           = False   # can use new_year
         self.fields["roll_number"].required    = True
@@ -974,28 +977,36 @@ class StudentMemberForm(_BaseMemberForm):
         self.fields["guardian_phone"].label    = "Guardian / Parent Phone"
         self.fields["roll_number"].label       = "Roll Number"
         self.fields["admission_year"].label    = "Admission Year"
-        self.fields["specialization"].label    = "Specialization / Elective"
+        if self.is_school_library:
+            self.fields["course"].label            = "Class"
+            self.fields["new_course"].label        = "Create new class"
+            self.fields["specialization"].label    = "Section / Stream"
+            self.fields["course"].help_text        = "Select an existing class or type a new one below."
+            self.fields["year"].help_text          = "Select an existing session/year or type a new one below."
+        else:
+            self.fields["specialization"].label    = "Specialization / Elective"
+            self.fields["department"].help_text    = "Select an existing department or type a new one below."
+            self.fields["course"].help_text        = "Select an existing course or type a new one below."
+            self.fields["year"].help_text          = "Select an existing year label or type a new one below."
         self.fields["academic_notes"].label    = "Academic Notes"
-        self.fields["department"].help_text    = (
-            "Select an existing department or type a new one below."
-        )
-        self.fields["course"].help_text = (
-            "Select an existing course or type a new one below."
-        )
-        self.fields["year"].help_text = (
-            "Select an existing year label or type a new one below."
-        )
 
     def clean(self):
         cleaned = super().clean()
 
-        # At least one of department / new_department must be supplied
-        if not cleaned.get("department") and not (cleaned.get("new_department") or "").strip():
-            self.add_error("department", "Please select or enter a department.")
-
-        # At least one of course / new_course must be supplied
-        if not cleaned.get("course") and not (cleaned.get("new_course") or "").strip():
-            self.add_error("course", "Please select or enter a course.")
+        if self.is_school_library:
+            # School students do not require department or semester; they require Class (stored in course)
+            cleaned["department"] = None
+            cleaned["new_department"] = ""
+            cleaned["semester"] = None
+            cleaned["new_semester"] = ""
+            if not cleaned.get("course") and not (cleaned.get("new_course") or "").strip():
+                self.add_error("course", "Please select or enter a class.")
+        else:
+            # College / University students require Department and Course
+            if not cleaned.get("department") and not (cleaned.get("new_department") or "").strip():
+                self.add_error("department", "Please select or enter a department.")
+            if not cleaned.get("course") and not (cleaned.get("new_course") or "").strip():
+                self.add_error("course", "Please select or enter a course.")
 
         return cleaned
 

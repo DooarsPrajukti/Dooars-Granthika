@@ -84,21 +84,27 @@ document.addEventListener('DOMContentLoaded', () => {
     general: 'Additional Information',
   };
 
+  const isSchool = document.getElementById('memberForm')?.dataset.isSchool === 'true';
+
   const ROLE_LABELS = {
-    'roll-label':  { student: 'Roll Number',              teacher: 'Employee ID',              general: 'Government ID'  },
-    'spec-label':  { student: 'Specialization / Subject', teacher: 'Designation / Post',       general: 'Occupation'     },
-    'notes-label': { student: 'Notes / Remarks',          teacher: 'Notes / Remarks',          general: 'Notes / Remarks'},
-    'dept-star':   { student: '*',                        teacher: '*',                        general: ''               },
+    'roll-label':  { student: 'Roll Number',                                                     teacher: 'Employee ID',              general: 'Government ID'  },
+    'spec-label':  { student: isSchool ? 'Section / Stream' : 'Specialization / Subject',        teacher: 'Designation / Post',       general: 'Occupation'     },
+    'notes-label': { student: 'Notes / Remarks',                                                 teacher: 'Notes / Remarks',          general: 'Notes / Remarks'},
+    'dept-star':   { student: isSchool ? '' : '*',                                               teacher: '*',                        general: ''               },
   };
 
   const ROLE_PLACEHOLDERS = {
-    'rollNumber':     { student: 'e.g. CS2024001',                  teacher: 'e.g. EMP-2024-001',              general: 'Aadhaar / Voter ID / PAN…'   },
-    'specialization': { student: 'e.g. Machine Learning, Finance…', teacher: 'e.g. Assistant Professor, HOD…', general: 'e.g. Farmer, Govt. Teacher…' },
+    'rollNumber':     { student: isSchool ? 'e.g. Roll 12' : 'e.g. CS2024001',                   teacher: 'e.g. EMP-2024-001',              general: 'Aadhaar / Voter ID / PAN…'   },
+    'specialization': { student: isSchool ? 'e.g. Section A, Science Stream…' : 'e.g. Machine Learning, Finance…', teacher: 'e.g. Assistant Professor, HOD…', general: 'e.g. Farmer, Govt. Teacher…' },
   };
 
   function applyRoleLabels(role) {
     const titleEl = $('academicSectionTitle');
-    if (titleEl) titleEl.textContent = SECTION_TITLES[role] || 'Academic Information';
+    if (titleEl) {
+      titleEl.textContent = (role === 'student' && isSchool)
+        ? 'School Class & Academic Details'
+        : (SECTION_TITLES[role] || 'Academic Information');
+    }
 
     document.querySelectorAll('.student-field').forEach(el => {
       el.style.display = role === 'student' ? '' : 'none';
@@ -106,6 +112,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.general-field').forEach(el => {
       el.style.display = role === 'general' ? '' : 'none';
     });
+
+    const deptWrapper = $('soc-department-wrapper');
+    if (deptWrapper) {
+      deptWrapper.style.display = (isSchool && role === 'student') ? 'none' : '';
+    }
+
+    const rollLabel = $('roll-label');
+    if (rollLabel) {
+      rollLabel.classList.toggle('required', role === 'student' || role === 'general');
+    }
 
     const guardianWrapper = $('guardian-phone-wrapper');
     if (guardianWrapper) guardianWrapper.style.display = role === 'student' ? '' : 'none';

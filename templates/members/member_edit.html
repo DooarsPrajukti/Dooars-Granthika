@@ -34,7 +34,7 @@
     <p>Update member information below</p>
   </div>
 
-  <form id="memberForm" method="post" enctype="multipart/form-data" novalidate>
+  <form id="memberForm" method="post" enctype="multipart/form-data" data-is-school="{% if is_school_library %}true{% else %}false{% endif %}" novalidate>
     {% csrf_token %}
 
     {% if form.non_field_errors %}
@@ -202,13 +202,13 @@
         <i class="fas fa-list-ul"></i> Select or Create
       </div>
 
-      <!-- Department — Institution type only (Student / Teacher roles) -->
+      <!-- Department — Institution type only (Teacher / College Student) -->
       {% if institute_type == "Institution" %}
-      <div class="form-group--soc">
+      <div class="form-group--soc" id="soc-department-wrapper">
         <div class="select-or-create" id="soc-department">
           <div class="select-or-create__left">
             <div class="select-or-create__heading">
-              Department <span id="dept-star">*</span>
+              Department <span class="star" id="dept-star">*</span>
             </div>
             <select name="department" id="department" class="form-control">
               <option value="">— Select existing department —</option>
@@ -235,14 +235,16 @@
       </div>
       {% endif %}{# end institute_type == "Institution" — department #}
 
-      {# Course, Academic Year, Semester — Institution type only #}
+      {# Course / Class, Academic Year, Semester — Institution type only #}
       {% if institute_type == "Institution" %}
       <div class="form-group--soc role-field student-field" id="soc-course-wrapper" style="margin-bottom:1rem;">
         <div class="select-or-create" id="soc-course">
           <div class="select-or-create__left">
-            <div class="select-or-create__heading">Course</div>
+            <div class="select-or-create__heading">
+              {% if is_school_library %}Class{% else %}Course{% endif %} <span class="star">*</span>
+            </div>
             <select name="course" id="course" class="form-control">
-              <option value="">— Select existing course —</option>
+              <option value="">{% if is_school_library %}— Select existing class —{% else %}— Select existing course —{% endif %}</option>
               {% for course in courses %}
               <option value="{{ course.id }}"
                       {% if form.course.value|default:member.course_id|default:''|stringformat:"s" == course.id|stringformat:"s" %}selected{% endif %}>
@@ -252,13 +254,15 @@
             </select>
           </div>
           <div class="select-or-create__right">
-            <div class="select-or-create__heading">Or create a new course</div>
+            <div class="select-or-create__heading">
+              {% if is_school_library %}Or create a new class{% else %}Or create a new course{% endif %}
+            </div>
             <input type="text" name="new_course" id="new_course" class="form-control"
-                   placeholder="e.g. B.Sc. Honours"
+                   placeholder="{% if is_school_library %}e.g. Class X, Class VIII{% else %}e.g. B.Sc. Honours{% endif %}"
                    value="{{ request.POST.new_course|default:'' }}" />
             <div class="select-or-create__hint">
               <i class="fas fa-info-circle"></i>
-              If a matching course already exists it will be reused automatically.
+              {% if is_school_library %}If a matching class already exists it will be reused automatically.{% else %}If a matching course already exists it will be reused automatically.{% endif %}
             </div>
           </div>
         </div>
@@ -269,7 +273,9 @@
       <div class="form-group--soc role-field student-field" id="soc-year-wrapper" style="margin-bottom:1rem;">
         <div class="select-or-create" id="soc-year">
           <div class="select-or-create__left">
-            <div class="select-or-create__heading">Academic Year</div>
+            <div class="select-or-create__heading">
+              {% if is_school_library %}Academic Year / Session{% else %}Academic Year{% endif %}
+            </div>
             <select name="year" id="year" class="form-control">
               <option value="">— Select existing year —</option>
               {% for yr in academic_years %}
@@ -283,7 +289,7 @@
           <div class="select-or-create__right">
             <div class="select-or-create__heading">Or create a new year</div>
             <input type="text" name="new_year" id="new_year" class="form-control"
-                   placeholder="e.g. 3rd Year"
+                   placeholder="{% if is_school_library %}e.g. Session 2026{% else %}e.g. 3rd Year{% endif %}"
                    value="{{ request.POST.new_year|default:'' }}" />
             <div class="select-or-create__hint">
               <i class="fas fa-info-circle"></i>
@@ -294,7 +300,8 @@
         {% if form.year.errors %}<span class="error-message">{{ form.year.errors.0 }}</span>{% endif %}
       </div>
 
-      <!-- Semester — student only -->
+      {% if not is_school_library %}
+      <!-- Semester — college / university student only -->
       <div class="form-group--soc role-field student-field" id="soc-semester-wrapper" style="margin-bottom:1rem;">
         <div class="select-or-create" id="soc-semester">
           <div class="select-or-create__left">
@@ -322,6 +329,7 @@
         </div>
         {% if form.semester.errors %}<span class="error-message">{{ form.semester.errors.0 }}</span>{% endif %}
       </div>
+      {% endif %}
       {% endif %}{# end institute_type == "Institution" — course/year/semester #}
 
       <!-- Area Type — non-Institution types only -->
@@ -361,9 +369,9 @@
                    value="{{ form.govt_id.value|default:member.roll_number|default_if_none:'' }}" />
             {% if form.govt_id.errors %}<span class="error-message">{{ form.govt_id.errors.0 }}</span>{% endif %}
           {% else %}
-            <label for="rollNumber" id="roll-label">Roll Number</label>
-            <input type="text" id="rollNumber" name="roll_number" class="form-control"
-                   placeholder="e.g. CS2024001"
+            <label for="rollNumber" id="roll-label" class="required">Roll Number</label>
+            <input type="text" id="rollNumber" name="roll_number" class="form-control" required
+                   placeholder="{% if is_school_library %}e.g. Roll 12{% else %}e.g. CS2024001{% endif %}"
                    value="{{ form.roll_number.value|default:member.roll_number|default_if_none:'' }}" />
             {% if form.roll_number.errors %}<span class="error-message">{{ form.roll_number.errors.0 }}</span>{% endif %}
           {% endif %}
@@ -414,8 +422,8 @@
         <!-- Admission Year — Institution type only -->
         {% if institute_type == "Institution" %}
         <div class="form-group role-field student-field" id="admission-wrapper">
-          <label for="admissionYear">Admission Year</label>
-          <input type="number" id="admissionYear" name="admission_year" class="form-control"
+          <label for="admissionYear" id="admission-label" class="required">Admission Year</label>
+          <input type="number" id="admissionYear" name="admission_year" class="form-control" required
                  min="2000" max="2100"
                  value="{{ form.admission_year.value|default:member.admission_year|default_if_none:'' }}" />
           {% if form.admission_year.errors %}<span class="error-message">{{ form.admission_year.errors.0 }}</span>{% endif %}
@@ -663,6 +671,6 @@
 
 {% block extra_js %}
 <script src="{% static 'js/members/members.js' %}"></script>
-<script src="{% static 'js/members/member_edit.js' %}"></script>
+<script src="{% static 'js/members/member_edit.js' %}?v=20261227a"></script>
 
 {% endblock %}

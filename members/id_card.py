@@ -1754,9 +1754,9 @@ def _draw_pvc_front(c: rl_canvas.Canvas, ctx: dict):
     c.setFont("Helvetica-Bold", 7.8)
     c.drawString(14.5 * mm, h - 8.1 * mm, _truncate_canvas_text(c, ctx["lib_name"], "Helvetica-Bold", 7.8, w - 18 * mm))
 
-    # Member Photo box (left) — proportioned to leave tall space for scannable barcode
+    # Member Photo box (left) — fit cleanly inside box with preserveAspectRatio=True (no crop)
     px, py, pw, ph = 3.4 * mm, 22.8 * mm, 16.5 * mm, 19.6 * mm
-    c.setFillColor(colors.HexColor("#3E92CC"))
+    c.setFillColor(colors.white if ctx["photo_png"] else colors.HexColor("#3E92CC"))
     c.setStrokeColor(emerald)
     c.setLineWidth(0.75)
     c.roundRect(px, py, pw, ph, 1.6 * mm, stroke=1, fill=1)
@@ -2043,7 +2043,8 @@ def _render_pvc_front_pil(ctx: dict):
 
     # Left Photo + Right Info Grid (proportioned to give large scanner-ready barcode below)
     px, py, pw, ph = 38, 142, 194, 226
-    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=14, fill=(62, 146, 204, 255), outline=emerald, width=3)
+    photo_bg = (255, 255, 255, 255) if ctx["photo_png"] else (62, 146, 204, 255)
+    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=14, fill=photo_bg, outline=emerald, width=3)
     if ctx["photo_png"]:
         try:
             with PILImage.open(io.BytesIO(ctx["photo_png"])) as p_im:
@@ -2296,9 +2297,10 @@ def build_member_digital_png(
     draw.line((header_cx - 320, 158, header_cx - 210, 158), fill=gold_bright, width=3)
     draw.line((header_cx + 210, 158, header_cx + 320, 158), fill=gold_bright, width=3)
 
-    # Middle Left: Photo box + vertical gold divider
+    # Middle Left: Photo box + vertical gold divider (fit full image cleanly inside box, no crop)
     px, py, pw, ph = 64, 232, 240, 266
-    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=18, fill=(62, 146, 204, 255), outline=emerald, width=4)
+    photo_bg = (255, 255, 255, 255) if ctx["photo_png"] else (62, 146, 204, 255)
+    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=18, fill=photo_bg, outline=emerald, width=4)
     if ctx["photo_png"]:
         try:
             with PILImage.open(io.BytesIO(ctx["photo_png"])) as p_im:

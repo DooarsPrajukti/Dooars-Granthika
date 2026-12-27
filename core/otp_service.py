@@ -310,6 +310,58 @@ def resolve_staff_account(identifier: str):
     )
 
 
+def is_member_portal_login_eligible(member) -> bool:
+    """Return True if a Member + Library + User can enter the Member/Teacher Portal."""
+    if member is None:
+        return False
+    user = getattr(member, "user", None)
+    if user is None or not getattr(user, "is_active", False):
+        return False
+    if getattr(member, "role", None) == "student":
+        return False
+    if getattr(member, "status", "") != "active":
+        return False
+    try:
+        lib = member.owner.library
+    except Exception:
+        lib = None
+    return lib is not None
+
+
+def resolve_email_library_memberships(identifier_email: str) -> list:
+    """Return deduplicated (per library) portal-eligible Members sharing ``identifier_email``.
+
+    Excludes students and inactive accounts; ordered deterministically by library name and PK.
+    """
+    from members.models import Member
+
+    clean_email = (identifier_email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return []
+
+    qs = (
+        Member.objects.select_related("user", "owner", "owner__library")
+        .filter(
+            Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+            user__isnull=False,
+        )
+        .exclude(role="student")
+        .order_by("owner__library__library_name", "owner__library__id", "id")
+    )
+
+    eligible = []
+    seen_library_ids = set()
+    for m in qs:
+        if not is_member_portal_login_eligible(m):
+            continue
+        lib = m.owner.library
+        if lib.pk in seen_library_ids:
+            continue
+        seen_library_ids.add(lib.pk)
+        eligible.append(m)
+    return eligible
+
+
 def resolve_library_account(identifier: str, *, admin_only: bool = False):
     """
     Resolve an account for the separated Portal Sign In / Library Admin login flows:
@@ -337,23 +389,33 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
             return None, None, ""
         clean_email = clean.lower()
 
-        # Check unique linked Teacher / General Member (exclude Students & Library Admins)
-        member_matches = list(
-            Member.objects.select_related("user", "owner", "owner__library")
-            .filter(
-                Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
-                user__isnull=False,
-            )
-            .exclude(role="student")
-            .distinct()[:2]
-        )
-        if len(member_matches) == 1:
-            m = member_matches[0]
+        eligible_matches = resolve_email_library_memberships(clean_email)
+        if len(eligible_matches) == 1:
+            m = eligible_matches[0]
             try:
                 lib = m.owner.library
             except Exception:
                 lib = None
             return m.user, lib, (m.email or m.user.email or clean_email)
+
+        # Preserve single-account inactive/status error path when no active match exists
+        if len(eligible_matches) == 0:
+            raw_matches = list(
+                Member.objects.select_related("user", "owner", "owner__library")
+                .filter(
+                    Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+                    user__isnull=False,
+                )
+                .exclude(role="student")
+                .distinct()[:2]
+            )
+            if len(raw_matches) == 1:
+                m = raw_matches[0]
+                try:
+                    lib = m.owner.library
+                except Exception:
+                    lib = None
+                return m.user, lib, (m.email or m.user.email or clean_email)
 
         # Fallback: superuser / staff lookup so view can route them to their dedicated portal
         other_user = User.objects.filter(

@@ -509,7 +509,8 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
   .dg-media-box img.photo-img {
     width: 82px;
     height: 98px;
-    object-fit: cover;
+    object-fit: contain;
+    background: #FFFFFF;
     border: 1px solid var(--card-border);
   }
   .dg-media-box .photo-fallback {
@@ -807,16 +808,17 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
     height: 92px;
     border-radius: 8px;
     border: 1.5px solid #064E40;
-    background: #3E92CC;
+    background: #FFFFFF;
+    padding: 3px;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #FFFFFF;
+    color: #064E40;
     font-size: 24px;
     font-weight: 800;
   }
-  .dg-pvc-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .dg-pvc-photo img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 5px; }
   .dg-pvc-info-card {
     background: #FCFBF7;
     border: 1px solid #9AB5AD;
@@ -1117,16 +1119,17 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
     height: 128px;
     border-radius: 10px;
     border: 2px solid #064E40;
-    background: #3E92CC;
+    background: #FFFFFF;
+    padding: 4px;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #FFFFFF;
+    color: #064E40;
     font-size: 34px;
     font-weight: 800;
   }
-  .dg-digital-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .dg-digital-photo img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px; }
   .dg-digital-gold-v {
     width: 1.5px;
     background: #EAB308;

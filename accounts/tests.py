@@ -1087,3 +1087,289 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         sub.refresh_from_db()
         self.assertEqual(sub.status, Subscription.STATUS_ACTIVE)
         self.assertIn("view-only here", post_resp.content.decode("utf-8"))
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class MultiLibraryEmailLoginTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.client = Client()
+        self.plan, _ = Plan.objects.get_or_create(
+            slug="ml-pro-all",
+            defaults={
+                "name": "ML Pro All",
+                "tier": Plan.TIER_PRO,
+                "price": 999,
+                "is_active": True,
+                "is_draft": False,
+                "duration_days": 30,
+                "allow_teacher_portal": True,
+                "allow_member_portal": True,
+            },
+        )
+
+    def tearDown(self):
+        from django.core.cache import cache
+
+        cache.clear()
+
+    def _create_library(self, suffix, name, *, with_logo=False, institute_type="public_library"):
+        admin_user = User.objects.create_user(username=f"ml_adm_{suffix}", password=None)
+        logo_bytes = b"FAKEPNG" + suffix.encode("ascii") if with_logo else None
+        lib = Library.objects.create(
+            user=admin_user,
+            library_name=name,
+            institute_name=f"{name} Inst",
+            institute_type=institute_type,
+            institute_email=f"lib_{suffix}@example.com",
+            phone_number="9876500001",
+            address=f"Road {suffix}",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+            library_code=f"LIB-{suffix.upper()}",
+            library_logo=logo_bytes,
+            library_logo_mime="image/png" if with_logo else None,
+        )
+        lib.rules.is_setup_complete = True
+        lib.rules.save()
+        Subscription.objects.create(
+            library=lib,
+            plan=self.plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
+        )
+        return admin_user, lib
+
+    def _create_member(self, lib, *, member_id, email, role="general", status="active", user_active=True, suffix="1"):
+        u = User.objects.create_user(
+            username=member_id,
+            email=email,
+            password=None,
+            first_name="Aarav",
+            last_name=f"M{suffix}",
+            is_active=user_active,
+        )
+        m = Member.objects.create(
+            owner=lib.user,
+            user=u,
+            role=role,
+            member_id=member_id,
+            first_name="Aarav",
+            last_name=f"M{suffix}",
+            email=email,
+            phone="9876511111",
+            date_of_birth=date(1995, 5, 10),
+            gender="M",
+            status=status,
+        )
+        return u, m
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_single_library_email_login_skips_selection_screen(self, _mock_mail):
+        _, lib1 = self._create_library("single1", "Single Access Library")
+        u1, _ = self._create_member(lib1, member_id="SGL-MEM-01", email="single.user@example.com", role="general")
+
+        mail.outbox.clear()
+        r_send = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "send_otp", "username": "single.user@example.com"},
+        )
+        self.assertEqual(r_send.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        otp = _extract_otp(mail.outbox[0])
+        self.assertTrue(otp)
+
+        r_ver = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": otp},
+        )
+        self.assertRedirects(r_ver, reverse("portal:member_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u1.pk)
+        self.assertNotIn("lib_select_verified", self.client.session)
+        self.assertNotIn("auth_verified_email", self.client.session)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_one_active_and_one_inactive_uses_direct_login(self, _mock_mail):
+        _, lib_a = self._create_library("mixA", "Active Mix Library")
+        _, lib_b = self._create_library("mixB", "Inactive Mix Library")
+        u_a, _ = self._create_member(lib_a, member_id="MIX-A-01", email="mix.user@example.com", status="active", suffix="A")
+        self._create_member(lib_b, member_id="MIX-B-01", email="mix.user@example.com", status="inactive", user_active=False, suffix="B")
+
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "mix.user@example.com"})
+        otp = _extract_otp(mail.outbox[0])
+        r_ver = self.client.post(reverse("accounts:signin"), {"action": "verify_otp", "otp_code": otp})
+        self.assertRedirects(r_ver, reverse("portal:member_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_a.pk)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_multi_library_email_login_two_and_four_libraries_switch_and_isolation(self, _mock_mail):
+        _, lib_a = self._create_library("alpha", "Alpha Central Library", with_logo=True)
+        _, lib_b = self._create_library("beta", "Beta District Library", with_logo=True, institute_type="college_library")
+        _, lib_c = self._create_library("gamma", "Gamma Town Library", with_logo=True)
+        _, lib_d = self._create_library("delta", "Delta Heritage Library", with_logo=True)
+        _, lib_unauth = self._create_library("unauth", "Unauthorized Vault Library", with_logo=True)
+
+        shared_email = "shared.reader@example.com"
+        u_a, _ = self._create_member(lib_a, member_id="ALP-MEM-01", email=shared_email, role="general", suffix="A")
+        u_b, _ = self._create_member(lib_b, member_id="BET-TCH-01", email=shared_email, role="teacher", suffix="B")
+        self._create_member(lib_c, member_id="GAM-MEM-01", email=shared_email, role="general", suffix="C")
+        self._create_member(lib_d, member_id="DEL-MEM-01", email=shared_email, role="general", suffix="D")
+
+        # Initiate Email OTP login — sends 1 OTP without authenticating yet
+        mail.outbox.clear()
+        r_send = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "send_otp", "username": shared_email},
+        )
+        self.assertEqual(r_send.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        otp = _extract_otp(mail.outbox[0])
+        r_ver = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": otp},
+        )
+        self.assertRedirects(r_ver, reverse("accounts:select_library"), fetch_redirect_response=False)
+        # User is still NOT logged into any tenant until a library is selected
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        # Render selection page -> displays all 4 authorized libraries, NEVER the unauthorized one
+        r_sel = self.client.get(reverse("accounts:select_library"))
+        self.assertEqual(r_sel.status_code, 200)
+        html = r_sel.content.decode("utf-8")
+        self.assertIn("Select Your Library", html)
+        self.assertIn("Choose the library you want to access.", html)
+        for lib_obj, mid in (
+            (lib_a, "ALP-MEM-01"),
+            (lib_b, "BET-TCH-01"),
+            (lib_c, "GAM-MEM-01"),
+            (lib_d, "DEL-MEM-01"),
+        ):
+            self.assertIn(lib_obj.library_name, html)
+            self.assertIn(lib_obj.library_code, html)
+            self.assertIn(mid, html)
+            self.assertIn(reverse("accounts:select_library_logo", args=[lib_obj.pk]), html)
+        self.assertNotIn("Unauthorized Vault Library", html)
+
+        # Authorized library logo serves its own bytes; unauthorized library logo returns 403
+        r_logo_a = self.client.get(reverse("accounts:select_library_logo", args=[lib_a.pk]))
+        self.assertEqual(r_logo_a.status_code, 200)
+        self.assertEqual(r_logo_a.content, b"FAKEPNGalpha")
+        r_logo_bad = self.client.get(reverse("accounts:select_library_logo", args=[lib_unauth.pk]))
+        self.assertEqual(r_logo_bad.status_code, 403)
+
+        # Forged POST to unauthorized library returns 403 and does NOT authenticate
+        r_forged = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(lib_unauth.pk)},
+        )
+        self.assertEqual(r_forged.status_code, 403)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        # Invalid library_id also returns 403
+        r_bad_id = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": "invalid-id"},
+        )
+        self.assertEqual(r_bad_id.status_code, 403)
+
+        # Select Library A -> routes to general member portal & shows Switch Library option
+        r_enter_a = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(lib_a.pk)},
+        )
+        self.assertRedirects(r_enter_a, reverse("portal:member_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_a.pk)
+
+        r_dash_a = self.client.get(reverse("portal:member_dashboard"))
+        self.assertEqual(r_dash_a.status_code, 200)
+        dash_a_html = r_dash_a.content.decode("utf-8")
+        self.assertIn("Alpha Central Library", dash_a_html)
+        self.assertIn(reverse("accounts:select_library"), dash_a_html)
+        self.assertEqual(self.client.get(reverse("portal:library_logo")).content, b"FAKEPNGalpha")
+
+        # Attempt forged switch to unauthorized library while authenticated -> 403 & session remains u_a
+        r_forged_auth = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(lib_unauth.pk)},
+        )
+        self.assertEqual(r_forged_auth.status_code, 403)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_a.pk)
+
+        # Switch to Library B (Teacher) -> swaps request.user and tenant isolation completely
+        r_switch_b = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(lib_b.pk)},
+        )
+        self.assertRedirects(r_switch_b, reverse("portal:teacher_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_b.pk)
+        r_dash_b = self.client.get(reverse("portal:teacher_dashboard"))
+        self.assertEqual(r_dash_b.status_code, 200)
+        self.assertIn("Beta District Library", r_dash_b.content.decode("utf-8"))
+        self.assertNotIn("Alpha Central Library", r_dash_b.content.decode("utf-8"))
+        self.assertEqual(self.client.get(reverse("portal:library_logo")).content, b"FAKEPNGbeta")
+
+        # Logout clears auth_verified_email so select_library redirects back to signin
+        self.client.post(reverse("portal:portal_logout"))
+        r_after_logout = self.client.get(reverse("accounts:select_library"))
+        self.assertRedirects(r_after_logout, reverse("accounts:signin"), fetch_redirect_response=False)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_expired_selection_and_card_login_and_admin_student_rules_preserved(self, _mock_mail):
+        # Unauthenticated direct GET redirects to signin
+        self.assertRedirects(
+            self.client.get(reverse("accounts:select_library")),
+            reverse("accounts:signin"),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(
+            self.client.get(reverse("accounts:select_library_logo", args=[1])).status_code,
+            403,
+        )
+
+        # Expired verified session redirects safely to signin with error message
+        session = self.client.session
+        session["lib_select_verified"] = {
+            "email": "exp@example.com",
+            "allowed_member_ids": [1, 2],
+            "allowed_library_ids": [1, 2],
+            "remember_me": False,
+            "verified_at": "2020-01-01T00:00:00+00:00",
+        }
+        session.save()
+        r_exp = self.client.get(reverse("accounts:select_library"), follow=True)
+        self.assertEqual(r_exp.status_code, 200)
+        self.assertIn("expired", r_exp.content.decode("utf-8").lower())
+
+        # Card Number / User ID login still logs directly in with no Switch Library session state
+        _, lib1 = self._create_library("card1", "Card Direct Library")
+        u_card, _ = self._create_member(lib1, member_id="CARD-MEM-77", email="card.shared@example.com", suffix="C1")
+        _, lib2 = self._create_library("card2", "Second Library")
+        self._create_member(lib2, member_id="CARD-MEM-88", email="card.shared@example.com", suffix="C2")
+        self._create_member(lib1, member_id="STU-CARD-99", email="stu.only@example.com", role="student", suffix="S1")
+
+        # Card Number login skips selection screen even though email belongs to 2 libraries
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "CARD-MEM-77"})
+        self.assertEqual(len(mail.outbox), 1)
+        r_card_ver = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": _extract_otp(mail.outbox[0])},
+        )
+        self.assertRedirects(r_card_ver, reverse("portal:member_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_card.pk)
+        self.client.post(reverse("portal:portal_logout"))
+
+        # Student email & Admin email remain blocked cleanly (zero OTPs sent)
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "stu.only@example.com"})
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "lib_card1@example.com"})
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": "card.shared@example.com"})
+        self.assertEqual(len(mail.outbox), 0)
+

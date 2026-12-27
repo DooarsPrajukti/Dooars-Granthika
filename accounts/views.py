@@ -19,7 +19,7 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -49,6 +49,7 @@ from core.otp_service import (
     verify_otp,
     mask_email,
     resolve_library_account,
+    resolve_email_library_memberships,
     check_otp_send_rate_limit,
     check_otp_verify_rate_limit,
     seconds_until_resend,
@@ -147,6 +148,31 @@ def _post_login_redirect(user):
     except Exception:
         pass
     return redirect("/authentication/admin_dashboard/")
+
+
+def _maybe_send_portal_login_email(user, recipient_email, context_label, ip_address):
+    """Send login confirmation email when permitted by the target library's security settings."""
+    if not recipient_email:
+        return
+    send_login_notif = True
+    lib_obj = Library.objects.filter(user=user).first()
+    if lib_obj is None:
+        member_prof = getattr(user, "member_profile", None)
+        if member_prof is not None and getattr(member_prof, "owner_id", None):
+            lib_obj = Library.objects.filter(user_id=member_prof.owner_id).first()
+    if lib_obj:
+        sec = SecuritySettings.objects.filter(library=lib_obj).first()
+        if sec is not None:
+            send_login_notif = sec.login_email_notification
+    if send_login_notif:
+        _send_email(
+            "send_login_confirmation_email",
+            recipient_email,
+            username=user.username,
+            display_name=user.get_full_name() or context_label or user.username,
+            account_label=context_label or "Library Portal",
+            ip_address=ip_address,
+        )
 
 
 def _handle_otp_signin(request, *, admin_only: bool):
@@ -268,25 +294,52 @@ def _handle_otp_signin(request, *, admin_only: bool):
                 messages.error(request, err)
                 return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
 
+            if not admin_only and pending.get("multi_library"):
+                verified_email = (pending.get("recipient_email") or "").strip().lower()
+                eligible_members = resolve_email_library_memberships(verified_email)
+                request.session.pop(session_key, None)
+
+                if not eligible_members:
+                    messages.error(
+                        request,
+                        "No active library memberships remain for this Email ID. Contact your library administrator.",
+                    )
+                    return redirect(route_name)
+
+                if len(eligible_members) == 1:
+                    chosen_member = eligible_members[0]
+                    chosen_user = chosen_member.user
+                    login(request, chosen_user, backend="django.contrib.auth.backends.ModelBackend")
+                    request.session.set_expiry(timedelta(days=7) if remember_me else 0)
+                    _maybe_send_portal_login_email(
+                        chosen_user,
+                        verified_email,
+                        chosen_member.owner.library.library_name,
+                        client_ip,
+                    )
+                    messages.success(request, "Login successful.")
+                    return _post_login_redirect(chosen_user)
+
+                request.session["lib_select_verified"] = {
+                    "email": verified_email,
+                    "allowed_member_ids": [m.pk for m in eligible_members],
+                    "allowed_library_ids": [m.owner.library.pk for m in eligible_members],
+                    "remember_me": bool(remember_me),
+                    "verified_at": timezone.now().isoformat(),
+                }
+                request.session.set_expiry(timedelta(days=7) if remember_me else 0)
+                return redirect("accounts:select_library")
+
             request.session.pop(session_key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             request.session.set_expiry(timedelta(days=7) if remember_me else 0)
 
-            send_login_notif = True
-            lib_obj = Library.objects.filter(user=user).first()
-            if lib_obj:
-                sec = SecuritySettings.objects.filter(library=lib_obj).first()
-                if sec is not None:
-                    send_login_notif = sec.login_email_notification
-            if send_login_notif:
-                _send_email(
-                    "send_login_confirmation_email",
-                    pending["recipient_email"],
-                    username=user.username,
-                    display_name=user.get_full_name() or pending.get("context_label", user.username),
-                    account_label=pending.get("context_label", "Library Portal"),
-                    ip_address=client_ip,
-                )
+            _maybe_send_portal_login_email(
+                user,
+                pending["recipient_email"],
+                pending.get("context_label", "Library Portal"),
+                client_ip,
+            )
             messages.success(request, "Login successful.")
             return _post_login_redirect(user)
 
@@ -313,23 +366,66 @@ def _handle_otp_signin(request, *, admin_only: bool):
         user, lib, email = resolve_library_account(identifier, admin_only=admin_only)
         if user is None:
             if "@" in identifier:
-                from members.models import Member as _SignInMember
-                multi_portal = (
-                    not admin_only
-                    and _SignInMember.objects.filter(
-                        Q(email__iexact=identifier) | Q(user__email__iexact=identifier),
-                        user__isnull=False,
+                if not admin_only:
+                    clean_email = identifier.strip().lower()
+                    eligible_multi = resolve_email_library_memberships(clean_email)
+                    if len(eligible_multi) > 1:
+                        primary_member = eligible_multi[0]
+                        primary_user = primary_member.user
+                        otp_identifier = f"multi:{clean_email}"
+                        context_label = f"{len(eligible_multi)} Linked Libraries"
+                        otp_rec, _ = issue_otp(
+                            scope=OTPVerification.SCOPE_LIBRARY,
+                            purpose=OTPVerification.PURPOSE_LOGIN,
+                            identifier=otp_identifier,
+                            recipient_email=clean_email,
+                            user=primary_user,
+                            context_label=context_label,
+                        )
+                        if otp_rec is None:
+                            messages.error(
+                                request,
+                                "Unable to send OTP email right now. Please verify email/SMTP settings or try again shortly.",
+                            )
+                            return render(request, "accounts/sign_in.html", base_ctx)
+
+                        pending = {
+                            "user_id": primary_user.pk,
+                            "otp_identifier": otp_identifier,
+                            "recipient_email": clean_email,
+                            "identifier": clean_email,
+                            "display_identifier": identifier,
+                            "masked_email": mask_email(clean_email),
+                            "context_label": context_label,
+                            "otp_id": otp_rec.pk,
+                            "multi_library": True,
+                            "library_count": len(eligible_multi),
+                        }
+                        request.session[session_key] = pending
+                        messages.success(
+                            request,
+                            f"A 6-digit login OTP has been sent to {pending['masked_email']}.",
+                        )
+                        return render(request, "accounts/sign_in.html", {**base_ctx, "pending": pending})
+
+                    from members.models import Member as _SignInMember
+                    inactive_multi = (
+                        _SignInMember.objects.filter(
+                            Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+                            user__isnull=False,
+                        )
+                        .exclude(role="student")
+                        .count()
+                        > 1
                     )
-                    .exclude(role="student")
-                    .count()
-                    > 1
-                )
-                if multi_portal:
-                    messages.error(
-                        request,
-                        "Multiple accounts share this Email ID across libraries. Please sign in with your User ID.",
-                    )
-                elif not admin_only and (
+                    if inactive_multi:
+                        messages.error(
+                            request,
+                            "Your portal accounts for this Email ID are currently inactive. Contact your library administrator.",
+                        )
+                        return render(request, "accounts/sign_in.html", base_ctx)
+
+                if not admin_only and (
                     Library.objects.filter(institute_email__iexact=identifier).exists()
                     or User.objects.filter(library__isnull=False, email__iexact=identifier).exists()
                 ):
@@ -425,6 +521,204 @@ def view_signin(request):
 @never_cache
 def view_admin_signin(request):
     return _handle_otp_signin(request, admin_only=True)
+
+
+def _get_authorized_multi_library_context(request):
+    """Resolve verified Email-login multi-library memberships from server-side session & DB.
+
+    Returns ``(memberships, verified_email, remember_me, error_code)`` where ``error_code``
+    is None, ``"expired"``, or ``"unauthenticated"``.
+    """
+    select_data = request.session.get("lib_select_verified")
+    if isinstance(select_data, dict):
+        verified_email = (select_data.get("email") or "").strip().lower()
+        verified_at_raw = select_data.get("verified_at")
+        remember_me = bool(select_data.get("remember_me"))
+        try:
+            verified_at = datetime.fromisoformat(verified_at_raw) if verified_at_raw else None
+        except Exception:
+            verified_at = None
+
+        if verified_at is None or (timezone.now() - verified_at) > timedelta(minutes=15):
+            request.session.pop("lib_select_verified", None)
+            return [], "", False, "expired"
+
+        if not verified_email:
+            request.session.pop("lib_select_verified", None)
+            return [], "", False, "unauthenticated"
+
+        allowed_member_ids = set(select_data.get("allowed_member_ids") or [])
+        allowed_library_ids = set(select_data.get("allowed_library_ids") or [])
+        memberships = [
+            m
+            for m in resolve_email_library_memberships(verified_email)
+            if (not allowed_member_ids or m.pk in allowed_member_ids)
+            and (not allowed_library_ids or m.owner.library.pk in allowed_library_ids)
+        ]
+        if not memberships:
+            request.session.pop("lib_select_verified", None)
+            return [], "", False, "unauthenticated"
+        return memberships, verified_email, remember_me, None
+
+    if request.user.is_authenticated:
+        verified_email = (request.session.get("auth_verified_email") or "").strip().lower()
+        if not verified_email:
+            return [], "", False, "unauthenticated"
+        if Library.objects.filter(user=request.user).exists():
+            return [], "", False, "unauthenticated"
+        current_member = getattr(request.user, "member_profile", None)
+        if current_member is None or current_member.role == "student":
+            return [], "", False, "unauthenticated"
+        member_emails = {
+            (current_member.email or "").strip().lower(),
+            (request.user.email or "").strip().lower(),
+        }
+        if verified_email not in member_emails:
+            return [], "", False, "unauthenticated"
+
+        memberships = resolve_email_library_memberships(verified_email)
+        if not memberships:
+            return [], "", False, "unauthenticated"
+        remember_me = bool(request.session.get("auth_remember_me", False))
+        return memberships, verified_email, remember_me, None
+
+    return [], "", False, "unauthenticated"
+
+
+@never_cache
+def view_select_library(request):
+    """Display and process the post-OTP library selector when an Email links to 2+ libraries."""
+    memberships, verified_email, remember_me, err_code = _get_authorized_multi_library_context(request)
+    if err_code == "expired":
+        messages.error(request, "Your library selection session expired. Please sign in again.")
+        return redirect("accounts:signin")
+    if err_code or not memberships:
+        if request.user.is_authenticated:
+            return _post_login_redirect(request.user)
+        return redirect("accounts:signin")
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "select").strip()
+        if action == "cancel":
+            request.session.pop("lib_select_verified", None)
+            if request.user.is_authenticated:
+                return _post_login_redirect(request.user)
+            return redirect("accounts:signin")
+
+        raw_library_id = (request.POST.get("library_id") or "").strip()
+        try:
+            target_library_id = int(raw_library_id)
+        except (TypeError, ValueError):
+            return HttpResponseForbidden("You are not authorized to access this library.")
+
+        authorized_map = {m.owner.library.pk: m for m in memberships}
+        chosen_member = authorized_map.get(target_library_id)
+        if chosen_member is None:
+            return HttpResponseForbidden("You are not authorized to access this library.")
+
+        # Re-verify current active DB status immediately before creating tenant session
+        chosen_member = resolve_email_library_memberships(verified_email)
+        chosen_member = next(
+            (m for m in chosen_member if m.owner.library.pk == target_library_id),
+            None,
+        )
+        if chosen_member is None:
+            return HttpResponseForbidden("This library membership is no longer active or authorized.")
+
+        was_pre_login = "lib_select_verified" in request.session
+        chosen_user = chosen_member.user
+        chosen_library = chosen_member.owner.library
+
+        login(request, chosen_user, backend="django.contrib.auth.backends.ModelBackend")
+        request.session.pop("lib_select_verified", None)
+        request.session["auth_verified_email"] = verified_email
+        request.session["auth_remember_me"] = remember_me
+        request.session.set_expiry(timedelta(days=7) if remember_me else 0)
+
+        if was_pre_login:
+            _maybe_send_portal_login_email(
+                chosen_user,
+                verified_email,
+                chosen_library.library_name,
+                get_client_ip(request),
+            )
+            messages.success(request, f"Signed in to {chosen_library.library_name}.")
+        else:
+            messages.success(request, f"Switched active library to {chosen_library.library_name}.")
+
+        return _post_login_redirect(chosen_user)
+
+    # Single remaining eligible library -> skip selector UI
+    if len(memberships) == 1:
+        only_member = memberships[0]
+        if request.user.is_authenticated and request.user.pk == only_member.user_id:
+            return _post_login_redirect(request.user)
+        login(request, only_member.user, backend="django.contrib.auth.backends.ModelBackend")
+        request.session.pop("lib_select_verified", None)
+        request.session.pop("auth_verified_email", None)
+        request.session.set_expiry(timedelta(days=7) if remember_me else 0)
+        return _post_login_redirect(only_member.user)
+
+    current_user_id = request.user.pk if request.user.is_authenticated else None
+    library_cards = []
+    for m in memberships:
+        lib = m.owner.library
+        library_cards.append(
+            {
+                "library_id": lib.pk,
+                "library_name": lib.library_name,
+                "library_code": lib.library_code or f"LIB-{lib.pk}",
+                "institute_type": lib.get_institute_type_display() if hasattr(lib, "get_institute_type_display") else lib.institute_type,
+                "city_state": ", ".join(p for p in (lib.district, lib.state) if p),
+                "has_logo": bool(lib.library_logo),
+                "logo_url": reverse("accounts:select_library_logo", args=[lib.pk]),
+                "member_id": m.member_id,
+                "member_name": m.full_name,
+                "role_label": m.get_role_display(),
+                "is_current": current_user_id == m.user_id,
+            }
+        )
+
+    return render(
+        request,
+        "accounts/select_library.html",
+        {
+            "libraries": library_cards,
+            "verified_email": verified_email,
+            "masked_email": mask_email(verified_email),
+            "is_switching": request.user.is_authenticated,
+            "library_count": len(library_cards),
+        },
+    )
+
+
+@never_cache
+def view_select_library_logo(request, library_id):
+    """Serve a library logo exclusively when ``library_id`` belongs to the verified multi-library session."""
+    memberships, _, _, err_code = _get_authorized_multi_library_context(request)
+    if err_code or not memberships:
+        return HttpResponseForbidden("Forbidden")
+
+    authorized_lib = next(
+        (m.owner.library for m in memberships if m.owner.library.pk == library_id),
+        None,
+    )
+    if authorized_lib is None:
+        return HttpResponseForbidden("Forbidden")
+
+    if authorized_lib.library_logo:
+        logo_bytes = bytes(authorized_lib.library_logo)
+        if logo_bytes:
+            mime = (authorized_lib.library_logo_mime or "image/png").strip() or "image/png"
+            if mime not in ("image/jpeg", "image/png", "image/webp"):
+                mime = "application/octet-stream"
+            resp = HttpResponse(logo_bytes, content_type=mime)
+            resp["Cache-Control"] = "private, no-store"
+            resp["X-Content-Type-Options"] = "nosniff"
+            return resp
+
+    from core.views import site_logo_view
+    return site_logo_view(request)
 
 
 # ==========================================================
