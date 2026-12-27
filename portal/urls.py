@@ -14,6 +14,7 @@ urlpatterns = [
     # Entry selector + Logout + Notifications
     path("", views.portal_home, name="portal_home"),
     path("library-logo/", views.portal_library_logo, name="library_logo"),
+    path("member-photo/", views.portal_member_photo, name="member_photo"),
     path("logout/", views.portal_logout, name="portal_logout"),
     path("change-password/", views.portal_change_password, name="change_password"),
     path("notifications/read-all/", views.mark_all_notifications_read, name="notifications_read_all"),

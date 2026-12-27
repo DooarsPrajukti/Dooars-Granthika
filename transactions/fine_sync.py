@@ -29,8 +29,8 @@ import logging
 import os
 import threading
 import time
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import date, datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 
@@ -136,14 +136,22 @@ def _sync_fine_amounts(library, Transaction, Fine) -> int:
                         transaction = txn,
                         fine_type   = Fine.TYPE_OVERDUE,
                         defaults={
-                            "amount": overdue_fine,
-                            "status": Fine.STATUS_UNPAID,
+                            "principal_amount": overdue_fine,
+                            "amount":           overdue_fine,
+                            "status":           Fine.STATUS_UNPAID,
                         },
                     )
                     if not created and fine_obj.status == Fine.STATUS_UNPAID:
-                        if fine_obj.amount != overdue_fine:
-                            fine_obj.amount = overdue_fine
-                            fine_obj.save(update_fields=["amount", "updated_at"])
+                        current_principal = (
+                            fine_obj.principal_amount
+                            if fine_obj.principal_amount is not None
+                            else fine_obj.amount
+                        )
+                        if current_principal != overdue_fine or fine_obj.principal_amount is None:
+                            interest_part = fine_obj.interest_amount or Decimal("0.00")
+                            fine_obj.principal_amount = overdue_fine
+                            fine_obj.amount = overdue_fine + interest_part
+                            fine_obj.save(update_fields=["principal_amount", "amount", "updated_at"])
                     touched += 1
             except Exception as exc:
                 logger.warning(
@@ -160,14 +168,22 @@ def _sync_fine_amounts(library, Transaction, Fine) -> int:
                         transaction = txn,
                         fine_type   = Fine.TYPE_DAMAGE,
                         defaults={
-                            "amount": damage_charge,
-                            "status": Fine.STATUS_UNPAID,
+                            "principal_amount": damage_charge,
+                            "amount":           damage_charge,
+                            "status":           Fine.STATUS_UNPAID,
                         },
                     )
                     if not created and fine_obj.status == Fine.STATUS_UNPAID:
-                        if fine_obj.amount != damage_charge:
-                            fine_obj.amount = damage_charge
-                            fine_obj.save(update_fields=["amount", "updated_at"])
+                        current_principal = (
+                            fine_obj.principal_amount
+                            if fine_obj.principal_amount is not None
+                            else fine_obj.amount
+                        )
+                        if current_principal != damage_charge or fine_obj.principal_amount is None:
+                            interest_part = fine_obj.interest_amount or Decimal("0.00")
+                            fine_obj.principal_amount = damage_charge
+                            fine_obj.amount = damage_charge + interest_part
+                            fine_obj.save(update_fields=["principal_amount", "amount", "updated_at"])
                     touched += 1
             except Exception as exc:
                 logger.warning(
@@ -182,6 +198,103 @@ def _sync_fine_amounts(library, Transaction, Fine) -> int:
     _auto_mark_lost_sync(library, Transaction, Fine)
 
     return touched
+
+
+def sync_fine_interest_for_library(library, *, Fine=None, reference_date=None) -> int:
+    """
+    Calculate and persist interest on unpaid fines whose `payment_due_date`
+    has passed, when the `fine_interest` subscription feature and the library's
+    `enable_fine_interest` toggle are both enabled.
+
+    Keeps `Fine.amount = principal_amount + interest_amount` in sync so
+    Razorpay Checkout, Cash Payment, Receipts, and Dashboards always charge
+    the live payable total. Paid/waived fines are never modified.
+    """
+    from django.db import transaction as db_tx
+    from subscriptions.features import library_has_feature
+
+    if library is None:
+        return 0
+    if Fine is None:
+        from finance.models import Fine as _Fine
+        Fine = _Fine
+
+    today = reference_date or date.today()
+    try:
+        rules = library.rules
+    except Exception:
+        rules = None
+
+    feature_allowed = library_has_feature(library, "fine_interest")
+    enabled = bool(feature_allowed and rules and getattr(rules, "enable_fine_interest", False))
+    due_days = max(0, int(getattr(rules, "fine_due_days", 0) or 0))
+    rate = Decimal(getattr(rules, "fine_interest_rate", Decimal("0.00")) or Decimal("0.00"))
+    basis = getattr(rules, "fine_interest_basis", "monthly") or "monthly"
+
+    updated_count = 0
+    unpaid_fines = list(
+        Fine.objects.for_library(library).filter(status=Fine.STATUS_UNPAID)
+    )
+    for fine_obj in unpaid_fines:
+        principal = (
+            fine_obj.principal_amount
+            if fine_obj.principal_amount is not None
+            else (fine_obj.amount or Decimal("0.00"))
+        )
+        due_date = fine_obj.payment_due_date
+        if due_date is None:
+            base_date = fine_obj.created_at.date() if fine_obj.created_at else today
+            due_date = base_date + timedelta(days=due_days)
+
+        if enabled and rate > Decimal("0.00") and principal > Decimal("0.00") and today > due_date:
+            overdue_days = (today - due_date).days
+            if basis == "daily":
+                raw_interest = principal * (rate / Decimal("100")) * Decimal(overdue_days)
+            else:
+                raw_interest = (
+                    principal
+                    * (rate / Decimal("100"))
+                    * (Decimal(overdue_days) / Decimal("30"))
+                )
+            new_interest = raw_interest.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            new_interest = Decimal("0.00")
+
+        new_total = (principal + new_interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        update_fields = []
+        if fine_obj.principal_amount != principal:
+            fine_obj.principal_amount = principal
+            update_fields.append("principal_amount")
+        if fine_obj.payment_due_date != due_date:
+            fine_obj.payment_due_date = due_date
+            update_fields.append("payment_due_date")
+        if (fine_obj.interest_amount or Decimal("0.00")) != new_interest:
+            fine_obj.interest_amount = new_interest
+            update_fields.append("interest_amount")
+        if (fine_obj.amount or Decimal("0.00")) != new_total:
+            fine_obj.amount = new_total
+            update_fields.append("amount")
+        if new_interest > Decimal("0.00") and fine_obj.interest_last_calculated_at != today:
+            fine_obj.interest_last_calculated_at = today
+            update_fields.append("interest_last_calculated_at")
+        elif new_interest == Decimal("0.00") and fine_obj.interest_last_calculated_at is not None:
+            fine_obj.interest_last_calculated_at = None
+            update_fields.append("interest_last_calculated_at")
+
+        if update_fields:
+            try:
+                with db_tx.atomic():
+                    update_fields.append("updated_at")
+                    fine_obj.save(update_fields=update_fields)
+                updated_count += 1
+            except Exception as exc:
+                logger.warning(
+                    "fine_sync: could not update interest for fine %s: %s",
+                    fine_obj.fine_id,
+                    exc,
+                )
+
+    return updated_count
 
 
 def _auto_mark_lost_sync(library, Transaction, Fine) -> None:
@@ -501,12 +614,14 @@ def _run_sync_once(*, bypass_window: bool = False) -> int:
         try:
             _sync_overdue_status(library, Transaction)
             touched = _sync_fine_amounts(library, Transaction, Fine)
+            interest_touched = sync_fine_interest_for_library(library, Fine=Fine)
             reminded = _send_daily_fine_reminders(library, Fine)
             due_soon = _send_due_soon_reminders(library, Transaction, bypass_window=bypass_window)
             logger.debug(
-                "fine_sync: library %s — %d fine row(s), %d fine reminder(s), %d due-soon reminder(s).",
+                "fine_sync: library %s — %d fine row(s), %d interest row(s), %d fine reminder(s), %d due-soon reminder(s).",
                 getattr(library, "library_name", library.pk),
                 touched,
+                interest_touched,
                 reminded,
                 due_soon,
             )

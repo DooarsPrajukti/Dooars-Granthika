@@ -1427,7 +1427,32 @@ def settings_view(request):
                     if wants:
                         blocked_rules.append(f"{label} ({ev['status_label']})")
                     setattr(rules, field_name, False)
+
+            interest_eval = evaluate_library_feature(library, "fine_interest")
+            wants_interest = request.POST.get("enable_fine_interest") == "on"
+            if interest_eval["allowed"]:
+                rules.enable_fine_interest = wants_interest
+                rules.fine_due_days = max(0, min(365, _int(request.POST.get("fine_due_days"), rules.fine_due_days)))
+                raw_rate = (request.POST.get("fine_interest_rate") or "").strip()
+                try:
+                    rate_dec = Decimal(raw_rate)
+                    rules.fine_interest_rate = max(
+                        Decimal("0.00"),
+                        min(Decimal("100.00"), rate_dec.quantize(Decimal("0.01"))),
+                    )
+                except (InvalidOperation, ValueError):
+                    pass
+                basis_val = (request.POST.get("fine_interest_basis") or rules.fine_interest_basis).strip()
+                if basis_val in ("monthly", "daily"):
+                    rules.fine_interest_basis = basis_val
+            else:
+                if wants_interest:
+                    blocked_rules.append(f"Overdue Fine Interest ({interest_eval['status_label']})")
+                rules.enable_fine_interest = False
+
             rules.save()
+            from transactions.fine_sync import sync_fine_interest_for_library
+            sync_fine_interest_for_library(library)
             if blocked_rules:
                 messages.warning(request, "Restricted loan/fine features were not enabled: " + ", ".join(blocked_rules) + ".")
             else:
@@ -1482,6 +1507,9 @@ def settings_view(request):
 
             for field_name, fkey, label in (
                 ("enable_member_id_download", "barcode_generation", "Member ID Card Download"),
+                ("enable_paper_card", "card_paper", "Normal Paper Card (A5 Foldable)"),
+                ("enable_pvc_card", "card_pvc", "PVC Membership Card (CR80)"),
+                ("enable_digital_card", "card_digital", "Digital Membership Card"),
                 ("allow_profile_edit", "member_profiles", "Allow Profile Edit"),
             ):
                 wants = request.POST.get(field_name) == "on"
@@ -1584,11 +1612,15 @@ def settings_view(request):
             "scheduled_reports",
             "backup_download",
             "fine_management",
+            "fine_interest",
             "loan_renewal",
             "payment_management",
             "advance_booking",
             "member_applications",
             "barcode_generation",
+            "card_paper",
+            "card_pvc",
+            "card_digital",
             "member_profiles",
         )
     }
@@ -1626,6 +1658,10 @@ def settings_view(request):
         "allow_partial_payment": rules.allow_partial_payment,
         "auto_mark_lost":        rules.auto_mark_lost,
         "allow_advance_booking": rules.allow_advance_booking,
+        "enable_fine_interest":  rules.enable_fine_interest,
+        "fine_due_days":         rules.fine_due_days,
+        "fine_interest_rate":    rules.fine_interest_rate,
+        "fine_interest_basis":   rules.fine_interest_basis,
     })
 
     library_logo_b64 = None

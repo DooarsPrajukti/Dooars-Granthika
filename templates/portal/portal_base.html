@@ -35,22 +35,25 @@
     body { font-family: 'Inter', sans-serif; background: #FFFFFF; color: var(--text); min-height: 100vh; }
     a { text-decoration: none; color: inherit; }
     .portal-shell { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; background: #FFFFFF; }
-    .portal-sidebar { background: var(--sidebar-bg, #06B6D4); color: #FFFFFF; padding: 20px 14px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid #0891B2; }
-    .portal-brand { display: flex; align-items: center; gap: 10px; padding: 8px 10px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.22); margin-bottom: 14px; }
-    .portal-brand img { width: 48px; height: 48px; background: #FFFFFF; border-radius: 10px; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.65); }
-    .portal-brand-name { font-weight: 700; font-size: 15px; color: #FFFFFF; line-height: 1.2; }
-    .portal-brand-sub { font-size: 11px; color: rgba(255, 255, 255, 0.88); }
+    .portal-sidebar { background: var(--sidebar-bg, #F8F5EF); color: var(--sidebar-text, #263445); padding: 20px 14px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--sidebar-border, #E5E9EF); }
+    .portal-brand { display: flex; align-items: center; gap: 10px; padding: 8px 10px 18px; border-bottom: 1px solid #E5DFD2; margin-bottom: 14px; }
+    .portal-brand img { width: 48px; height: 48px; background: #FFFFFF; border-radius: 10px; padding: 3px; border: 1px solid #E5E9EF; }
+    .portal-brand-name { font-weight: 700; font-size: 15px; color: #263445; line-height: 1.2; }
+    .portal-brand-sub { font-size: 11px; color: #64748B; }
     .portal-nav { display: flex; flex-direction: column; gap: 4px; }
-    .portal-nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: rgba(255, 255, 255, 0.95); transition: 0.15s; border-left: 3px solid transparent; }
-    .portal-nav a:hover { background: var(--sidebar-hover, #0891B2); color: #FFFFFF; }
-    .portal-nav a.active { background: var(--sidebar-active, #0E7490); color: #FFFFFF; font-weight: 700; border-left-color: #FFFFFF; }
-    .portal-user-box { border-top: 1px solid rgba(255, 255, 255, 0.22); padding-top: 14px; font-size: 12.5px; color: #FFFFFF; }
+    .portal-nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: #263445; transition: 0.15s; border-left: 3px solid transparent; }
+    .portal-nav a i { width: 18px; text-align: center; color: #64748B; }
+    .portal-nav a:hover { background: var(--sidebar-hover, #EFE8D8); color: #0F172A; }
+    .portal-nav a:hover i { color: #009EAE; }
+    .portal-nav a.active { background: var(--sidebar-active, #009EAE); color: #FFFFFF; font-weight: 700; border-left-color: #0E7490; box-shadow: 0 3px 10px rgba(0, 158, 174, 0.22); }
+    .portal-nav a.active i { color: #FFFFFF; }
+    .portal-user-box { border-top: 1px solid #E5DFD2; padding-top: 14px; font-size: 12.5px; color: #263445; }
     .portal-main { display: flex; flex-direction: column; min-width: 0; background: #FFFFFF; }
     .portal-topbar { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 14px 26px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .portal-topbar h1 { font-size: 19px; font-weight: 700; color: var(--text); }
     .portal-topbar small { color: var(--muted); font-size: 12.5px; }
     .portal-content { padding: 24px 26px; max-width: 1280px; width: 100%; background: #FFFFFF; }
-    .notif-strip { background: #FFFFFF; border: 1px solid var(--border); border-left: 4px solid var(--sidebar-bg, #06B6D4); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05)); }
+    .notif-strip { background: #FFFFFF; border: 1px solid var(--border); border-left: 4px solid var(--sidebar-active, #009EAE); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.05)); }
     .notif-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13px; flex-wrap: wrap; }
     .notif-item:first-child { border-top: none; padding-top: 4px; }
     .notif-item:last-child { padding-bottom: 2px; }
@@ -84,7 +87,7 @@
     .alert-warning { background: var(--amber-soft); color: #92400E; border-color: #FDE68A; }
     @media (max-width: 900px) {
       .portal-shell { grid-template-columns: 1fr; }
-      .portal-sidebar { flex-direction: row; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.25); }
+      .portal-sidebar { flex-direction: row; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-right: none; border-bottom: 1px solid #E5DFD2; }
       .portal-nav { flex-direction: row; flex-wrap: wrap; }
       .portal-user-box { border-top: none; padding-top: 0; }
     }
@@ -92,7 +95,7 @@
   {% block extra_css %}{% endblock %}
   <link rel="stylesheet" href="{% static 'css/components/tables.css' %}?v=20261226c" />
   <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261226e" />
-  <link rel="stylesheet" href="{% static 'css/portal/portal_buttons.css' %}?v=20261224f" />
+  <link rel="stylesheet" href="{% static 'css/portal/portal_buttons.css' %}?v=20261227b" />
 </head>
 <body class="portal-route">
 <div class="portal-shell">
@@ -127,23 +130,6 @@
         <a href="{% url 'portal:my_fines' %}" class="{% if request.resolver_match.url_name == 'my_fines' or request.resolver_match.url_name == 'fine_receipt' %}active{% endif %}">
           <i class="fas fa-rupee-sign"></i> My Fines &amp; Payments
         </a>
-        <a href="{% url 'portal:drive_backup' %}" class="{% if request.resolver_match.url_name == 'drive_backup' %}active{% endif %}">
-          <i class="fab fa-google-drive"></i> Google Drive Backup
-        </a>
-        {% if user.has_usable_password %}
-        <a href="{% url 'portal:change_password' %}" class="{% if request.resolver_match.url_name == 'change_password' %}active{% endif %}">
-          <i class="fas fa-key"></i> Change Password
-        </a>
-        {% endif %}
-        <a href="{% url 'home' %}">
-          <i class="fas fa-home"></i> Website Home
-        </a>
-        <form method="post" action="{% url 'portal:portal_logout' %}" style="margin:0;">
-          {% csrf_token %}
-          <button type="submit" class="portal-nav-logout">
-            <i class="fas fa-sign-out-alt"></i> Sign Out
-          </button>
-        </form>
       </nav>
     </div>
     <div class="portal-user-box">
@@ -182,6 +168,54 @@
             </div>
           </div>
         </div>
+
+        <div class="dg-profile-menu" id="dgProfileMenu">
+          <button type="button"
+                  class="dg-profile-menu__trigger"
+                  id="dgProfileMenuBtn"
+                  aria-expanded="false"
+                  aria-haspopup="menu">
+            {% if member.photo %}
+              <img src="{% url 'portal:member_photo' %}?v={{ member.updated_at.timestamp|floatformat:0 }}"
+                   alt="{{ member.full_name }}"
+                   class="dg-profile-menu__avatar-img"
+                   onerror="this.style.display='none'; if (this.nextElementSibling) { this.nextElementSibling.style.display='inline-flex'; }" />
+              <span class="dg-profile-menu__avatar" style="display:none;">{{ member.first_name|first|upper }}{{ member.last_name|first|upper }}</span>
+            {% else %}
+              <span class="dg-profile-menu__avatar">{{ member.first_name|first|upper }}{{ member.last_name|first|upper }}</span>
+            {% endif %}
+            <span class="dg-profile-menu__meta">
+              <span class="dg-profile-menu__name">{{ member.full_name }}</span>
+              <span class="dg-profile-menu__role">{{ member.get_role_display }}</span>
+            </span>
+            <i class="fas fa-chevron-down dg-profile-menu__chevron" aria-hidden="true"></i>
+          </button>
+
+          <div class="dg-profile-menu__dropdown" id="dgProfileDropdown" role="menu" hidden>
+            <div class="dg-profile-menu__summary">
+              <strong>{{ member.full_name }}</strong>
+              <span>{{ member.email|default:member.member_id }}</span>
+            </div>
+            <a href="{% url 'portal:drive_backup' %}" class="dg-profile-menu__item" role="menuitem">
+              <i class="fab fa-google-drive" aria-hidden="true"></i> Google Drive Backup
+            </a>
+            {% if user.has_usable_password %}
+            <a href="{% url 'portal:change_password' %}" class="dg-profile-menu__item" role="menuitem">
+              <i class="fas fa-key" aria-hidden="true"></i> Change Password
+            </a>
+            {% endif %}
+            <a href="{% url 'home' %}" class="dg-profile-menu__item" role="menuitem">
+              <i class="fas fa-home" aria-hidden="true"></i> Website Home
+            </a>
+            <div class="dg-profile-menu__divider"></div>
+            <form method="post" action="{% url 'portal:portal_logout' %}" style="margin:0;">
+              {% csrf_token %}
+              <button type="submit" class="dg-profile-menu__item dg-profile-menu__item--danger" role="menuitem">
+                <i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sign Out
+              </button>
+            </form>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -196,7 +230,7 @@
     </main>
   </div>
 </div>
-<script src="{% static 'js/portal_ui.js' %}?v=20261224f"></script>
+<script src="{% static 'js/portal_ui.js' %}?v=20261227a"></script>
 <script src="{% static 'js/live_sync.js' %}?v=20261226h"></script>
 <script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
 </body>

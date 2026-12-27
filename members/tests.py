@@ -249,7 +249,13 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             date_of_birth=date(2004, 3, 10),
             gender="M",
         )
-        resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]))
+        # Default endpoint returns Digital Card PNG; Paper Card is requested explicitly via ?card_type=paper
+        default_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]))
+        self.assertEqual(default_resp.status_code, 200)
+        self.assertEqual(default_resp["Content-Type"], "image/png")
+        self.assertTrue(default_resp.content.startswith(b"\x89PNG"))
+
+        resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=paper")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/pdf")
         self.assertTrue(resp.content.startswith(b"%PDF"))
@@ -281,7 +287,7 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             self.assertIn(expected, pdf_text)
 
         # Verify Side A (Outside Front & Back Cover) PDF + Duplex + 3mm Bleed PDF
-        out_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=outside")
+        out_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=paper&side=outside")
         self.assertEqual(out_resp.status_code, 200)
         out_reader = PdfReader(BytesIO(out_resp.content))
         self.assertEqual(len(out_reader.pages), 1)
@@ -291,12 +297,12 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertIn("Powered by Dooars Granthika", out_text)
         self.assertIn("Developed by Dooars Prajukti", out_text)
 
-        duplex_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=duplex")
+        duplex_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=paper&side=duplex")
         self.assertEqual(duplex_resp.status_code, 200)
         duplex_reader = PdfReader(BytesIO(duplex_resp.content))
         self.assertEqual(len(duplex_reader.pages), 2)
 
-        bleed_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?side=outside&bleed=1")
+        bleed_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=paper&side=outside&bleed=1")
         self.assertEqual(bleed_resp.status_code, 200)
         bleed_reader = PdfReader(BytesIO(bleed_resp.content))
         self.assertAlmostEqual(float(bleed_reader.pages[0].mediabox.width), 612.28, delta=1)
@@ -314,12 +320,21 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         p_page = self.client.get(reverse("portal:id_card"))
         self.assertEqual(p_page.status_code, 200)
         self.assertContains(p_page, "Folded Final Card Mockup")
-        p_resp = self.client.get(reverse("portal:id_card_download"))
+        self.assertContains(p_page, "View Digital Card (PNG)")
+        self.assertContains(p_page, "Download Digital Card (PNG)")
+
+        # Portal default download returns Digital Card PNG; Paper PDF requires ?card_type=paper
+        p_default = self.client.get(reverse("portal:id_card_download"))
+        self.assertEqual(p_default.status_code, 200)
+        self.assertEqual(p_default["Content-Type"], "image/png")
+        self.assertIn("membership_card_Digital_", p_default.get("Content-Disposition", ""))
+
+        p_resp = self.client.get(reverse("portal:id_card_download") + "?card_type=paper")
         self.assertEqual(p_resp.status_code, 200)
         self.assertTrue(p_resp.content.startswith(b"%PDF"))
         self.assertIn("membership_card_A5_", p_resp.get("Content-Disposition", ""))
         self.assertRegex(p_resp.content.decode("latin1", errors="ignore"), r"/MediaBox\s*\[\s*0\s+0\s+595\.\d+\s+419\.\d+\s*\]")
-        p_duplex = self.client.get(reverse("portal:id_card_download") + "?side=duplex")
+        p_duplex = self.client.get(reverse("portal:id_card_download") + "?card_type=paper&side=duplex")
         self.assertEqual(p_duplex.status_code, 200)
         self.assertEqual(len(PdfReader(BytesIO(p_duplex.content)).pages), 2)
 
@@ -399,6 +414,7 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertEqual(resp_gen.status_code, 302)
         gen = Member.objects.get(owner=self.owner, email="kunal.gen@example.com")
 
+        from PIL import Image as PILImage
         self.assertEqual(len(mail.outbox), 3)
         for member_obj, email_msg in zip((stu, tea, gen), mail.outbox):
             self.assertEqual(email_msg.to, [member_obj.email])
@@ -406,12 +422,11 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             self.assertIn("OTP", email_msg.body)
             self.assertEqual(len(email_msg.attachments), 1)
             att_name, att_bytes, att_mime = email_msg.attachments[0]
-            self.assertEqual(att_mime, "application/pdf")
-            self.assertTrue(att_name.startswith(f"membership_card_A5_{member_obj.member_id}"))
-            card_reader = PdfReader(BytesIO(att_bytes))
-            self.assertEqual(len(card_reader.pages), 1)
-            self.assertAlmostEqual(float(card_reader.pages[0].mediabox.width), 595.28, delta=1)
-            self.assertAlmostEqual(float(card_reader.pages[0].mediabox.height), 419.53, delta=1)
+            self.assertEqual(att_mime, "image/png")
+            self.assertEqual(att_name, f"membership_card_Digital_{member_obj.member_id}.png")
+            self.assertTrue(att_bytes.startswith(b"\x89PNG"))
+            with PILImage.open(BytesIO(att_bytes)) as card_im:
+                self.assertEqual(card_im.size, (1400, 920))
 
     def test_general_member_add_requires_government_id_fields(self):
         self.library.institute_type = "public_library"
@@ -480,7 +495,8 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertEqual(len(matching), 1)
         self.assertIn(imported.member_id, matching[0].body)
         self.assertEqual(len(matching[0].attachments), 1)
-        self.assertTrue(matching[0].attachments[0][0].startswith("membership_card_A5_"))
+        self.assertTrue(matching[0].attachments[0][0].startswith("membership_card_Digital_"))
+        self.assertEqual(matching[0].attachments[0][2], "image/png")
 
     def test_batch_promote_and_passout_skips_dues(self):
         from members.models import AcademicYear, Semester
@@ -547,10 +563,16 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
             phone="9876543288", date_of_birth=date(2005, 1, 1), gender="M",
             photo=b"NOT_A_VALID_IMAGE_BYTES",
         )
-        # Corrupt photo falls back cleanly on ID Card PDF generation
+        # Corrupt photo falls back cleanly on Digital PNG, Paper A5 PDF, and PVC PDF
         id_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]))
         self.assertEqual(id_resp.status_code, 200)
-        self.assertTrue(id_resp.content.startswith(b"%PDF"))
+        self.assertTrue(id_resp.content.startswith(b"\x89PNG"))
+        paper_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=paper")
+        self.assertEqual(paper_resp.status_code, 200)
+        self.assertTrue(paper_resp.content.startswith(b"%PDF"))
+        pvc_resp = self.client.get(reverse("members:member_id_card", args=[stu.pk]) + "?card_type=pvc")
+        self.assertEqual(pvc_resp.status_code, 200)
+        self.assertTrue(pvc_resp.content.startswith(b"%PDF"))
 
         # Future DOB in bulk import is rejected as row error
         future_csv = (
@@ -609,3 +631,197 @@ class Module1MemberIdCardImportPromoteTests(TestCase):
         self.assertContains(inst_active, "All Departments")
         inst_clr = self.client.get(reverse("members:clearance_check"))
         self.assertContains(inst_clr, "Pass Out Members")
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class MembershipCardFormatTests(TestCase):
+    def setUp(self):
+        from accounts.models import Library
+
+        User = get_user_model()
+        self.owner = User.objects.create_user("card_owner", password="test-pass")
+        self.library = Library.objects.create(
+            user=self.owner,
+            library_name="APD Dist. Library",
+            institute_name="APD Dist. Library",
+            institute_type="government_urban",
+            institute_email="apd.cards@example.com",
+            phone_number="9876543210",
+            address="Station Road",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.library.rules.is_setup_complete = True
+        self.library.rules.save()
+        self.member = Member.objects.create(
+            owner=self.owner,
+            role="general",
+            member_id="DGAPDMEM12266638",
+            first_name="Ashim",
+            last_name="Bakshi",
+            email="ashim.card@example.com",
+            phone="9876543210",
+            date_of_birth=date(1995, 4, 12),
+            gender="M",
+            status="active",
+        )
+        self.client.force_login(self.owner)
+
+    def test_three_card_features_exist_and_generate_all_pdf_formats(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from subscriptions.models import Feature
+
+        for key in ("card_paper", "card_pvc", "card_digital"):
+            self.assertTrue(Feature.objects.filter(key=key).exists(), f"Missing feature {key}")
+
+        # Paper (A5 Landscape Foldable)
+        r_paper = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=paper&side=duplex")
+        self.assertEqual(r_paper.status_code, 200)
+        paper_pdf = PdfReader(BytesIO(r_paper.content))
+        self.assertEqual(len(paper_pdf.pages), 2)
+        self.assertAlmostEqual(float(paper_pdf.pages[0].mediabox.width), 595.28, delta=1)
+        self.assertAlmostEqual(float(paper_pdf.pages[0].mediabox.height), 419.53, delta=1)
+
+        # PVC (CR80 85.6 x 53.98 mm, BOTH PDF & PNG, no extra pages)
+        from PIL import Image as PILImage
+        r_pvc_front = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=pvc&side=front")
+        self.assertEqual(r_pvc_front.status_code, 200)
+        front_pdf = PdfReader(BytesIO(r_pvc_front.content))
+        self.assertEqual(len(front_pdf.pages), 1)
+        self.assertAlmostEqual(float(front_pdf.pages[0].mediabox.width), 242.65, delta=1)
+        self.assertAlmostEqual(float(front_pdf.pages[0].mediabox.height), 153.01, delta=1)
+
+        r_pvc_back = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=pvc&side=back")
+        self.assertEqual(r_pvc_back.status_code, 200)
+        self.assertEqual(len(PdfReader(BytesIO(r_pvc_back.content)).pages), 1)
+
+        r_pvc_duplex = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=pvc&side=duplex")
+        self.assertEqual(r_pvc_duplex.status_code, 200)
+        self.assertEqual(len(PdfReader(BytesIO(r_pvc_duplex.content)).pages), 2)
+
+        r_pvc_png = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=pvc&side=front&format=png")
+        self.assertEqual(r_pvc_png.status_code, 200)
+        self.assertEqual(r_pvc_png["Content-Type"], "image/png")
+        with PILImage.open(BytesIO(r_pvc_png.content)) as pvc_im:
+            self.assertEqual(pvc_im.size, (1012, 638))
+
+        # Digital (Single-sided PNG ONLY — PDF rejected, inline view supported)
+        r_dig = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=digital")
+        self.assertEqual(r_dig.status_code, 200)
+        self.assertEqual(r_dig["Content-Type"], "image/png")
+        self.assertIn("attachment;", r_dig.get("Content-Disposition", ""))
+        self.assertTrue(r_dig.content.startswith(b"\x89PNG"))
+        with PILImage.open(BytesIO(r_dig.content)) as dig_im:
+            self.assertEqual(dig_im.size, (1400, 920))
+
+        r_dig_view = self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=digital&disposition=inline")
+        self.assertEqual(r_dig_view.status_code, 200)
+        self.assertIn("inline;", r_dig_view.get("Content-Disposition", ""))
+
+        # Strict format enforcement: Digital PDF = 403, Paper PNG = 403
+        self.assertEqual(self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=digital&format=pdf").status_code, 403)
+        self.assertEqual(self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=paper&format=png").status_code, 403)
+
+        # Studio preview contains all 3 tabs with Digital default first
+        preview_resp = self.client.get(reverse("members:member_id_card_preview", args=[self.member.pk]))
+        self.assertEqual(preview_resp.status_code, 200)
+        self.assertContains(preview_resp, "Digital Card (PNG)")
+        self.assertContains(preview_resp, "PVC Card (CR80 PDF &amp; PNG)")
+        self.assertContains(preview_resp, "Normal Paper Card (A5 PDF)")
+
+    def test_settings_toggles_and_subscription_plan_control_card_formats(self):
+        from decimal import Decimal
+        from portal.services import provision_portal_account
+        from subscriptions.models import Feature, Plan, PlanEntitlement, Subscription
+
+        # 1. Subscription Plan allows ONLY Paper and Digital (not PVC)
+        plan = Plan.objects.create(
+            name="Standard Card Plan",
+            slug="std-card-plan",
+            tier=Plan.TIER_BASIC,
+            price=Decimal("199.00"),
+            is_active=True,
+            is_draft=False,
+            duration_days=30,
+            allow_member_portal=True,
+            feature_catalog_managed=True,
+        )
+        for key in (
+            "member_portal",
+            "member_dashboard",
+            "book_list",
+            "book_add",
+            "barcode_generation",
+            "card_paper",
+            "card_digital",
+        ):
+            feat = Feature.objects.filter(key=key).first()
+            if feat:
+                PlanEntitlement.objects.create(plan=plan, feature=feat, is_enabled=True)
+        PlanEntitlement.objects.create(
+            plan=plan,
+            feature=Feature.objects.get(key="card_pvc"),
+            is_enabled=False,
+        )
+        Subscription.objects.create(
+            library=self.library,
+            plan=plan,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(),
+            expiry_date=date.today() + timedelta(days=30),
+        )
+
+        # Admin tries to enable PVC via Settings POST -> blocked by subscription plan
+        self.client.post(
+            reverse("accounts:settings"),
+            {
+                "form_type": "members",
+                "member_borrow_limit": "3",
+                "membership_validity_days": "365",
+                "enable_member_id_download": "on",
+                "enable_paper_card": "on",
+                "enable_pvc_card": "on",
+                "enable_digital_card": "",
+            },
+        )
+        cfg = self.library.member_settings
+        cfg.refresh_from_db()
+        self.assertTrue(cfg.enable_paper_card)
+        self.assertFalse(cfg.enable_pvc_card)
+        self.assertFalse(cfg.enable_digital_card)
+
+        # Admin PVC download rejected (403); Digital rejected (403); Paper allowed (200)
+        self.assertEqual(
+            self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=pvc").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=digital").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(reverse("members:member_id_card", args=[self.member.pk]) + "?card_type=paper").status_code,
+            200,
+        )
+
+        # Enable Digital Card toggle in Settings -> now allowed in both Admin & Portal
+        self.client.post(
+            reverse("accounts:settings"),
+            {
+                "form_type": "members",
+                "member_borrow_limit": "3",
+                "membership_validity_days": "365",
+                "enable_member_id_download": "on",
+                "enable_paper_card": "on",
+                "enable_digital_card": "on",
+            },
+        )
+        cfg.refresh_from_db()
+        self.assertTrue(cfg.enable_digital_card)
+
+        portal_user, _, _ = provision_portal_account(self.member, library=self.library, send_email=False)
+        self.client.force_login(portal_user)
+        self.assertEqual(self.client.get(reverse("portal:id_card_download") + "?card_type=digital").status_code, 200)
+        self.assertEqual(self.client.get(reverse("portal:id_card_download") + "?card_type=pvc").status_code, 403)

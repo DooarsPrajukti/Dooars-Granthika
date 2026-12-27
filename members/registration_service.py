@@ -17,7 +17,7 @@ from core.email_service import (
 )
 from members.id_card import (
     build_member_card_verify_url,
-    build_member_membership_a5_pdf,
+    build_member_digital_png,
 )
 from members.models import Member, MemberRegistrationRequest
 from portal.services import create_portal_notification, provision_portal_account
@@ -139,7 +139,7 @@ def _deliver_membership_card_email(reg_req, member, library, request=None):
             request=request,
         )
 
-        pdf_bytes, filename = build_member_membership_a5_pdf(
+        card_bytes, filename = build_member_digital_png(
             member,
             library=library,
             verify_url=verify_url,
@@ -154,7 +154,7 @@ def _deliver_membership_card_email(reg_req, member, library, request=None):
         sent = send_membership_card_email(
             member,
             library,
-            pdf_bytes,
+            card_bytes,
             filename,
             verify_url,
             portal_url=portal_url,

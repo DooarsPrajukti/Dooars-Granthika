@@ -72,7 +72,7 @@ def _send_application_update(
         card_note = (
             '<div style="margin:18px 0;padding:14px 16px;border:1px solid #a7f3d0;border-left:4px solid #059669;'
             'border-radius:9px;background:#ecfdf5;color:#065f46;font-size:14px;line-height:22px;">'
-            'Your printable <strong>Foldable A5 Digital Library Card PDF</strong> (fold along the center line like a book) is attached to this email.'
+            'Your <strong>Digital Library Membership Card (PNG)</strong> with its scannable QR verification code and circulation barcode is attached to this email.'
             '</div>'
             if attachments else ""
         )

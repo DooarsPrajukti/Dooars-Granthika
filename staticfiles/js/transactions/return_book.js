@@ -8,11 +8,15 @@
   const CIRCUMFERENCE = 213.63;
 
   /* ── DOM refs ── */
-  const conditionOptions  = document.getElementById('conditionOptions');
-  const damageChargeGroup = document.getElementById('damageChargeGroup');
-  const lostChargeGroup   = document.getElementById('lostChargeGroup');
-  const returnForm        = document.getElementById('returnForm');
-  const confirmBtn        = document.getElementById('confirmReturnBtn');
+  const conditionOptions    = document.getElementById('conditionOptions');
+  const settlementModeGroup = document.getElementById('settlementModeGroup');
+  const settlementOptions   = document.getElementById('settlementOptions');
+  const settlementPayNow    = document.getElementById('settlementPayNow');
+  const settlementPayLater  = document.getElementById('settlementPayLater');
+  const damageChargeGroup   = document.getElementById('damageChargeGroup');
+  const lostChargeGroup     = document.getElementById('lostChargeGroup');
+  const returnForm          = document.getElementById('returnForm');
+  const confirmBtn          = document.getElementById('confirmReturnBtn');
 
   /* Hidden fields that actually submit */
   const damageHidden = document.getElementById('damageCharge');
@@ -107,36 +111,59 @@
   }
 
   /* ── renderButton ── */
+  function getSettlementMode() {
+    return document.querySelector('input[name="settlement_mode"]:checked')?.value || 'pay_later';
+  }
+
   function renderButton(condition) {
     if (!confirmBtn) return;
-    const charge = calcTotal(condition) - baseFine;
-    const badge  = charge > 0
-      ? `<span class="btn-amount-badge">₹${charge.toFixed(2)}</span>`
+    const total  = calcTotal(condition);
+    const charge = total - baseFine;
+    const payNow = getSettlementMode() === 'pay_now';
+    const badge  = (charge > 0 ? charge : total) > 0
+      ? `<span class="btn-amount-badge">₹${(charge > 0 ? charge : total).toFixed(2)}</span>`
       : '';
 
     if (condition === 'damaged') {
+      confirmBtn.className = payNow ? 'btn btn--pay btn--lg' : 'btn btn--success btn--lg';
+      confirmBtn.innerHTML = payNow
+        ? `<svg viewBox="0 0 20 20" fill="none" width="16" height="16">
+            <path d="M10 3a7 7 0 1 1 0 14A7 7 0 0 1 10 3z" stroke="currentColor" stroke-width="1.75"/>
+            <path d="M7 10l2 2 4-4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Pay &amp; Mark Damaged ${badge}
+          <svg viewBox="0 0 16 16" fill="none" width="13" height="13" style="margin-left:4px;opacity:.75">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`
+        : `<svg viewBox="0 0 20 20" fill="none" width="16" height="16">
+            <path d="M3 10l5 5 9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Mark Damaged (Pay Later) ${badge}`;
+
+    } else if (condition === 'lost') {
+      confirmBtn.className = payNow ? 'btn btn--pay btn--pay--lost btn--lg' : 'btn btn--success btn--lg';
+      confirmBtn.innerHTML = payNow
+        ? `<svg viewBox="0 0 20 20" fill="none" width="16" height="16">
+            <path d="M10 3L3 17h14L10 3z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+            <path d="M10 9v4M10 15v.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+          </svg>
+          Pay &amp; Mark Lost ${badge}
+          <svg viewBox="0 0 16 16" fill="none" width="13" height="13" style="margin-left:4px;opacity:.75">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`
+        : `<svg viewBox="0 0 20 20" fill="none" width="16" height="16">
+            <path d="M3 10l5 5 9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Mark Lost (Pay Later) ${badge}`;
+
+    } else if (payNow && total > 0) {
       confirmBtn.className = 'btn btn--pay btn--lg';
       confirmBtn.innerHTML = `
         <svg viewBox="0 0 20 20" fill="none" width="16" height="16">
           <path d="M10 3a7 7 0 1 1 0 14A7 7 0 0 1 10 3z" stroke="currentColor" stroke-width="1.75"/>
           <path d="M7 10l2 2 4-4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        Pay &amp; Mark Damaged ${badge}
-        <svg viewBox="0 0 16 16" fill="none" width="13" height="13" style="margin-left:4px;opacity:.75">
-          <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>`;
-
-    } else if (condition === 'lost') {
-      confirmBtn.className = 'btn btn--pay btn--pay--lost btn--lg';
-      confirmBtn.innerHTML = `
-        <svg viewBox="0 0 20 20" fill="none" width="16" height="16">
-          <path d="M10 3L3 17h14L10 3z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
-          <path d="M10 9v4M10 15v.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
-        </svg>
-        Pay &amp; Mark Lost ${badge}
-        <svg viewBox="0 0 16 16" fill="none" width="13" height="13" style="margin-left:4px;opacity:.75">
-          <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>`;
+        Return &amp; Pay Now ${badge}`;
 
     } else {
       confirmBtn.className = 'btn btn--success btn--lg';
@@ -149,19 +176,34 @@
   }
 
   /* ── updateUI ── */
-  function updateUI() {
+  function updateUI(conditionChanged) {
     const condition = document.querySelector('input[name="condition"]:checked')?.value || 'good';
+    const isPenaltyCondition = condition === 'damaged' || condition === 'lost';
+    if (conditionChanged && isPenaltyCondition && settlementPayNow) {
+      settlementPayNow.checked = true;
+    } else if (conditionChanged && !isPenaltyCondition && settlementPayLater) {
+      settlementPayLater.checked = true;
+    }
+    const total = calcTotal(condition);
+    if (settlementModeGroup) {
+      settlementModeGroup.hidden = !(isPenaltyCondition || total > 0);
+    }
     if (damageChargeGroup) damageChargeGroup.hidden = condition !== 'damaged';
     if (lostChargeGroup)   lostChargeGroup.hidden   = condition !== 'lost';
     if (damageHidden)      damageHidden.disabled    = condition !== 'damaged';
     if (lostHidden)        lostHidden.disabled      = condition !== 'lost';
     renderButton(condition);
-    animateMeter(calcTotal(condition));
+    animateMeter(total);
   }
 
   if (conditionOptions) {
     conditionOptions.addEventListener('change', function (e) {
-      if (e.target.type === 'radio') updateUI();
+      if (e.target.type === 'radio') updateUI(true);
+    });
+  }
+  if (settlementOptions) {
+    settlementOptions.addEventListener('change', function (e) {
+      if (e.target.type === 'radio') updateUI(false);
     });
   }
 

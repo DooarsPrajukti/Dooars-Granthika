@@ -75,8 +75,10 @@ ROUTE_ENTITLEMENTS = {
     "portal:clearance_certificate": "clearance_certificates", "portal:notification_read": "in_app_notifications",
     "portal:notifications_read_all": "in_app_notifications", "portal:notifications_mark_seen": "in_app_notifications",
     "portal:notifications_live_fragment": "in_app_notifications",
-    "portal:pickup_approval_pending": "student_book_requests",
-    "portal:pickup_decide": "student_book_requests", "portal:student_scan_issue_qr": "book_issue",
+    "portal:pickup_approval_pending": "book_issue",
+    "portal:pickup_dismiss": "book_issue",
+    "portal:pickup_decide": "book_issue",
+    "portal:student_scan_issue_qr": "advance_booking",
     "portal:drive_backup": "backup_download",
     "portal:student_login": "student_portal", "portal:teacher_login": "teacher_portal",
     "portal:member_login": "member_portal",
@@ -204,9 +206,20 @@ def get_required_features_for_route(route_name: str, request=None) -> list[str]:
     """Resolve all required catalog features for any tenant web or API route."""
     if not route_name:
         return []
+    if route_name == "portal:student_scan_issue_qr" and request is not None:
+        member = getattr(getattr(request, "user", None), "member_profile", None)
+        if member and member.role == "student":
+            return ["student_prebooking"]
+        if member and member.role == "general":
+            return ["member_prebooking"]
+        return ["advance_booking"]
     if route_name in ("portal:book_requests", "portal:book_request_cancel") and request is not None:
         member = getattr(getattr(request, "user", None), "member_profile", None)
-        return ["student_book_requests" if member and member.role == "student" else "member_book_requests"]
+        if member and member.role == "student":
+            return ["student_book_requests"]
+        if member and member.role == "teacher":
+            return ["teacher_portal"]
+        return ["member_book_requests"]
 
     feature = route_entitlement(route_name, request)
     required_features = list(feature) if isinstance(feature, (tuple, list)) else ([feature] if feature else [])
@@ -232,7 +245,7 @@ def get_required_features_for_route(route_name: str, request=None) -> list[str]:
                 },
                 "teacher": {
                     "portal-book": "teacher_book_catalog", "portal-loan": "teacher_borrowing",
-                    "portal-prebooking": "advance_booking", "portal-book-request": "student_book_requests",
+                    "portal-prebooking": "advance_booking", "portal-book-request": "teacher_portal",
                     "portal-classroom": "teacher_classrooms",
                 },
                 "general": {

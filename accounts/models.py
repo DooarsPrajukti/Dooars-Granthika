@@ -288,6 +288,36 @@ class LibraryRuleSettings(models.Model):
     auto_mark_lost        = models.BooleanField(default=False)
     allow_advance_booking = models.BooleanField(default=False)
 
+    # ── Overdue fine payment due date & interest ──────────────────
+    FINE_INTEREST_DAILY   = "daily"
+    FINE_INTEREST_MONTHLY = "monthly"
+    FINE_INTEREST_BASIS_CHOICES = [
+        (FINE_INTEREST_MONTHLY, "Per Month (%)"),
+        (FINE_INTEREST_DAILY,   "Per Day (%)"),
+    ]
+
+    enable_fine_interest = models.BooleanField(
+        default=False,
+        help_text="Charge interest on unpaid fines after the fine payment due date passes.",
+    )
+    fine_due_days = models.PositiveIntegerField(
+        default=7,
+        validators=[MinValueValidator(0), MaxValueValidator(365)],
+        help_text="Number of days after a fine is generated before interest begins accruing.",
+    )
+    fine_interest_rate = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00")), MaxValueValidator(Decimal("100.00"))],
+        help_text="Percentage interest rate charged on overdue unpaid fines.",
+    )
+    fine_interest_basis = models.CharField(
+        max_length=12,
+        choices=FINE_INTEREST_BASIS_CHOICES,
+        default=FINE_INTEREST_MONTHLY,
+    )
+
     # ── First-time setup fields ───────────────────────────────────
     timezone = models.CharField(
         max_length=60,
@@ -358,6 +388,18 @@ class MemberSettings(models.Model):
     allow_self_registration   = models.BooleanField(default=False)
     require_admin_approval    = models.BooleanField(default=True)
     enable_member_id_download = models.BooleanField(default=True)
+    enable_paper_card         = models.BooleanField(
+        default=True,
+        help_text="Enable Normal Paper Membership Card (A5 Landscape Foldable).",
+    )
+    enable_pvc_card           = models.BooleanField(
+        default=True,
+        help_text="Enable PVC Membership Card (CR80 Double-Sided Front & Back).",
+    )
+    enable_digital_card       = models.BooleanField(
+        default=True,
+        help_text="Enable Digital Membership Card (Single-Sided Screen & PDF).",
+    )
     allow_profile_edit        = models.BooleanField(default=True)
 
     def __str__(self):

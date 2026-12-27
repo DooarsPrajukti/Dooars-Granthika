@@ -22,9 +22,12 @@
             <strong>{{ pb.book.title }}</strong><br>
             <small style="color:#64748b;">{{ pb.book.author }}</small>
             {% if pb.book_copy %}
-              <div style="margin-top:4px;">
+              <div style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="badge badge-blue">Book ID: {{ pb.book_copy.copy_id }}</span>
                 {% if pb.book_copy.copy_number %}<span class="badge badge-blue">Copy No. {{ pb.book_copy.copy_number|stringformat:"03d" }}</span>{% endif %}
+                {% if pb.status == 'ready' %}
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;min-height:24px;font-size:11px;" onclick="copyBookCode('{{ pb.book_copy.copy_id|escapejs }}', this)">Copy Book ID</button>
+                {% endif %}
               </div>
             {% endif %}
           </td>
@@ -64,26 +67,48 @@
 <div id="issueScanPanel" hidden class="card" style="margin-top:12px;border-left:4px solid #2563eb;">
   <p id="issueScanResult" aria-live="polite"></p>
 </div>
-<script src="{% static 'js/core/qr_scanner.js' %}"></script>
+<script src="{% static 'js/core/qr_scanner.js' %}?v=20261227a"></script>
 <script>
-let activePrebookingId = null;
+window.__dgActivePrebookingId = window.__dgActivePrebookingId || null;
+window.__dgIssueScanMessage = window.__dgIssueScanMessage || '';
 
-function openIssueScanner(reservationId) {
-  activePrebookingId = reservationId;
+function copyBookCode(code, btn) {
+  if (!code) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(function () {
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(function () { btn.textContent = orig; }, 1500);
+      }
+    }).catch(function () {});
+  }
+}
+
+function setIssueScanStatus(msg) {
+  window.__dgIssueScanMessage = msg || '';
   const panel = document.getElementById('issueScanPanel');
   const result = document.getElementById('issueScanResult');
-  panel.hidden = false;
-  result.textContent = 'Starting the camera. Scan the QR label on your reserved book.';
+  if (panel && result && msg) {
+    panel.hidden = false;
+    result.textContent = msg;
+  }
+}
+
+function openIssueScanner(reservationId) {
+  window.__dgActivePrebookingId = reservationId;
+  setIssueScanStatus('Scan the book QR/barcode, or paste the Book ID below and click "Use Code".');
 
   if (typeof window.openBarcodeCameraScanner !== 'function') {
-    result.textContent = 'Scanner is not available. Reload this page and try again.';
+    setIssueScanStatus('Scanner is not available. Reload this page and try again.');
     return;
   }
 
   window.openBarcodeCameraScanner({
-    title: 'Scan your reserved book QR',
+    title: 'Scan QR or Enter Book ID',
+    placeholder: 'Paste or type Book ID (e.g. DG...)...',
     onDetected: async copyId => {
-      result.textContent = 'Checking your reservation…';
+      setIssueScanStatus('Sending pickup request for approval…');
       try {
         const response = await fetch('{% url "portal:student_scan_issue_qr" %}', {
           method: 'POST',
@@ -91,37 +116,38 @@ function openIssueScanner(reservationId) {
             'Content-Type': 'application/json',
             'X-CSRFToken': '{{ csrf_token }}'
           },
-          body: JSON.stringify({ scan_value: copyId })
+          body: JSON.stringify({ scan_value: copyId, booking_id: reservationId })
         });
         const data = await response.json();
         if (!response.ok || !data.success) {
-          result.textContent = data.message || 'No eligible pre-booking was found.';
+          setIssueScanStatus(data.message || 'No eligible pre-booking was found.');
           return;
         }
-        result.textContent = `${data.book} (${data.copy_id}) found. Pickup request sent to the librarian for approval. This page will update after the book is issued.`;
+        setIssueScanStatus(`${data.book} (${data.copy_id}) — Pickup request sent! The approval popup has opened for the librarian.`);
       } catch (error) {
-        result.textContent = 'Could not reach the library server. Scan the book QR again.';
+        setIssueScanStatus('Could not reach the library server. Try scanning or using the Book ID again.');
       }
     }
   });
 }
 
 window.addEventListener('dg:prebookings-refreshed', function () {
-  if (!activePrebookingId) return;
-  const status = document.getElementById(`prebooking-status-${activePrebookingId}`);
+  const activeId = window.__dgActivePrebookingId;
+  if (window.__dgIssueScanMessage) {
+    setIssueScanStatus(window.__dgIssueScanMessage);
+  }
+  if (!activeId) return;
+  const status = document.getElementById(`prebooking-status-${activeId}`);
   if (!status) return;
   const issued = status.textContent.includes('Issued / Fulfilled');
   const rejected = status.textContent.includes('Cancelled');
   if (!issued && !rejected) return;
 
-  const panel = document.getElementById('issueScanPanel');
-  const result = document.getElementById('issueScanResult');
-  if (panel && result) {
-    panel.hidden = false;
-    result.textContent = issued
+  setIssueScanStatus(
+    issued
       ? 'Librarian approval complete. Your reserved book has been issued.'
-      : 'The librarian rejected this pickup request. Please contact the library for details.';
-  }
-  activePrebookingId = null;
+      : 'The librarian rejected this pickup request. Please contact the library for details.'
+  );
+  window.__dgActivePrebookingId = null;
 });
 </script>

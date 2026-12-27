@@ -317,12 +317,12 @@ class MemberApplicationRegistrationTests(TestCase):
         self.assertIn("OTP", sent_mail.body)
         self.assertEqual(len(sent_mail.attachments), 1)
         att_name, att_bytes, att_mime = sent_mail.attachments[0]
-        self.assertEqual(att_mime, "application/pdf")
-        self.assertTrue(att_name.startswith(f"membership_card_A5_{application.member.member_id}"))
-        reader = PdfReader(BytesIO(att_bytes))
-        self.assertEqual(len(reader.pages), 1)
-        self.assertAlmostEqual(float(reader.pages[0].mediabox.width), 595.28, delta=1)
-        self.assertAlmostEqual(float(reader.pages[0].mediabox.height), 419.53, delta=1)
+        from PIL import Image as PILImage
+        self.assertEqual(att_mime, "image/png")
+        self.assertEqual(att_name, f"membership_card_Digital_{application.member.member_id}.png")
+        self.assertTrue(att_bytes.startswith(b"\x89PNG"))
+        with PILImage.open(BytesIO(att_bytes)) as card_im:
+            self.assertEqual(card_im.size, (1400, 920))
 
     def test_application_timestamps_render_in_indian_standard_time(self):
         application = MemberApplication.objects.create(

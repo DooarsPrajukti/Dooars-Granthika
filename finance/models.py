@@ -20,7 +20,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -189,6 +189,28 @@ class Fine(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(Decimal("0.01"))],
     )
+    principal_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Original fine principal before overdue interest.",
+    )
+    interest_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Accrued interest added after payment_due_date.",
+    )
+    payment_due_date = models.DateField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Due date by which the fine must be paid before interest accrues.",
+    )
+    interest_last_calculated_at = models.DateField(null=True, blank=True)
 
     status     = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_UNPAID, db_index=True)
     paid_date  = models.DateField(null=True, blank=True)
@@ -221,6 +243,17 @@ class Fine(models.Model):
         # Auto-generate fine_id on first save
         if not self.fine_id:
             self.fine_id = self._generate_fine_id()
+
+        if self.principal_amount is None and self.amount is not None:
+            self.principal_amount = self.amount
+
+        if self.payment_due_date is None and self.library_id:
+            try:
+                due_days = int(getattr(getattr(self.library, "rules", None), "fine_due_days", 7) or 0)
+            except Exception:
+                due_days = 7
+            base_day = self.created_at.date() if self.created_at else date.today()
+            self.payment_due_date = base_day + timedelta(days=max(0, due_days))
 
         # Populate snapshot fields from the linked transaction (if present)
         if self.transaction_id and not self.transaction_id_snapshot:
@@ -295,6 +328,20 @@ class Fine(models.Model):
     @property
     def is_paid(self) -> bool:
         return self.status == self.STATUS_PAID
+
+    @property
+    def effective_principal(self) -> Decimal:
+        return self.principal_amount if self.principal_amount is not None else self.amount
+
+    @property
+    def payment_overdue_days(self) -> int:
+        if self.status != self.STATUS_UNPAID or not self.payment_due_date:
+            return 0
+        return max(0, (date.today() - self.payment_due_date).days)
+
+    @property
+    def is_payment_overdue(self) -> bool:
+        return self.payment_overdue_days > 0
 
     def mark_paid(self, method: str = METHOD_CASH, ref: str = "", paid_date=None) -> None:
         """Mark this fine as paid and sync the parent transaction if all its fines are settled."""

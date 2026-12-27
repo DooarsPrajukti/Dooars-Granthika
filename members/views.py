@@ -2042,8 +2042,16 @@ def _build_blocking_reasons(member, owner):
 
 @_library_admin_required
 def member_id_card(request, pk):
-    """Download print-ready A5 Landscape Foldable Library Membership Card PDF (?side=inside|outside|duplex&bleed=1)."""
-    from .id_card import build_member_card_verify_url, build_member_id_card_pdf
+    """View or download Membership Card (Digital PNG only, PVC PDF/PNG, Paper A5 PDF only)."""
+    from django.http import HttpResponseForbidden
+    from .id_card import (
+        CARD_TYPE_DIGITAL,
+        CARD_TYPE_PAPER,
+        CARD_TYPE_PVC,
+        build_member_card_asset,
+        build_member_card_verify_url,
+        resolve_requested_card_type,
+    )
 
     member = get_object_or_404(
         Member.objects.select_related("department", "course", "year", "semester", "application_record"),
@@ -2051,21 +2059,43 @@ def member_id_card(request, pk):
         owner=request.user,
     )
     library = getattr(request.user, "library", None)
+    requested_card_type = (request.GET.get("card_type") or "").strip().lower() or None
+    resolved_type, allowed, reason = resolve_requested_card_type(library, requested_card_type)
+    if not allowed or resolved_type is None:
+        return HttpResponseForbidden(reason or "This membership card format is disabled for your library.")
+
+    req_fmt = (request.GET.get("format") or "").strip().lower()
+    if resolved_type == CARD_TYPE_DIGITAL and req_fmt == "pdf":
+        return HttpResponseForbidden("Digital Membership Card is only available in PNG format.")
+    if resolved_type == CARD_TYPE_PAPER and req_fmt == "png":
+        return HttpResponseForbidden("Normal Paper Card (A5) is only available in PDF format.")
+
     verify_url = build_member_card_verify_url(member, request=request)
-    side = (request.GET.get("side") or "inside").strip().lower()
-    if side not in ("inside", "outside", "duplex"):
+    raw_side = (request.GET.get("side") or "").strip().lower()
+    if resolved_type == CARD_TYPE_PVC:
+        side = raw_side if raw_side in ("front", "back", "duplex") else "duplex"
+        out_fmt = "png" if req_fmt == "png" else "pdf"
+    elif resolved_type == CARD_TYPE_DIGITAL:
         side = "inside"
+        out_fmt = "png"
+    else:
+        side = raw_side if raw_side in ("inside", "outside", "duplex") else "inside"
+        out_fmt = "pdf"
+
     bleed = (request.GET.get("bleed") or "").strip().lower() in ("1", "true", "yes")
-    pdf_bytes, filename = build_member_id_card_pdf(
+    asset_bytes, filename, content_type = build_member_card_asset(
         member,
         library=library,
         verify_url=verify_url,
         side=side,
         bleed=bleed,
+        card_type=resolved_type,
+        output_format=out_fmt,
         request=request,
     )
-    response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    disposition = "inline" if (request.GET.get("disposition") or "").strip().lower() == "inline" else "attachment"
+    response = HttpResponse(asset_bytes, content_type=content_type)
+    response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
     return response
 
 
@@ -2136,9 +2166,9 @@ def verify_member_card(request, pk, sig):
 @_library_admin_required
 @require_POST
 def member_email_id_card(request, pk):
-    """Send or re-send the printable Digital Membership Card PDF (with QR) to the member's email."""
+    """Send or re-send the Digital Library Membership Card (PNG with QR) to the member's email."""
     from core.email_service import send_membership_card_email
-    from .id_card import build_member_card_verify_url, build_member_id_card_pdf
+    from .id_card import build_member_card_verify_url, build_member_digital_png
 
     member = get_object_or_404(Member, pk=pk, owner=request.user)
     library = getattr(request.user, "library", None)
@@ -2147,19 +2177,19 @@ def member_email_id_card(request, pk):
         return redirect("members:member_detail", pk=pk)
 
     verify_url = build_member_card_verify_url(member, request=request)
-    pdf_bytes, filename = build_member_id_card_pdf(member, library=library, verify_url=verify_url)
+    card_bytes, filename = build_member_digital_png(member, library=library, verify_url=verify_url)
     portal_url = request.build_absolute_uri(reverse("accounts:signin"))
     ok = send_membership_card_email(
         member,
         library,
-        pdf_bytes,
+        card_bytes,
         filename,
         verify_url,
         portal_url=portal_url,
         synchronous=True,
     )
     if ok:
-        messages.success(request, f"Digital Membership Card PDF emailed to {member.email}.")
+        messages.success(request, f"Digital Membership Card (PNG) emailed to {member.email}.")
     else:
         messages.error(request, f"Could not send Digital Membership Card email to {member.email}.")
     return redirect("members:member_detail", pk=pk)

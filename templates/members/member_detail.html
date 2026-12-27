@@ -62,10 +62,10 @@
             <i class="fas fa-edit"></i> Edit Profile
           </a>
           <a href="{% url 'members:member_id_card_preview' member.id %}" class="btn btn-outline-white">
-            <i class="fas fa-book-open"></i> Card Studio
+            <i class="fas fa-eye"></i> View Cards (Studio)
           </a>
           <a href="{% url 'members:member_id_card' member.id %}" class="btn btn-outline-white">
-            <i class="fas fa-id-card"></i> ID Card PDF
+            <i class="fas fa-download"></i> Download Digital Card
           </a>
           <a href="{{ card_verify_url }}" target="_blank" class="btn btn-outline-white">
             <i class="fas fa-qrcode"></i> Verify QR Card

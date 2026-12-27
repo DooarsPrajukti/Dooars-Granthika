@@ -28,7 +28,10 @@
           <th>Fine ID</th>
           <th>Book</th>
           <th>Type</th>
-          <th>Amount</th>
+          <th>Principal</th>
+          <th>Due Date</th>
+          <th>Interest</th>
+          <th>Total Payable</th>
           <th>Action</th>
         </tr>
       </thead>
@@ -38,11 +41,29 @@
           <td><code>{{ f.fine_id }}</code></td>
           <td>{{ f.book_title|default:f.transaction.book.title|default:"—" }}</td>
           <td>{{ f.get_fine_type_display }}</td>
+          <td>₹{{ f.effective_principal|floatformat:2 }}</td>
+          <td>
+            {% if f.payment_due_date %}
+              {{ f.payment_due_date|date:"d M Y" }}
+              {% if f.is_payment_overdue %}
+                <span class="badge badge-red" style="margin-left:4px;font-size:11px;">{{ f.payment_overdue_days }}d overdue</span>
+              {% endif %}
+            {% else %}
+              —
+            {% endif %}
+          </td>
+          <td>
+            {% if f.interest_amount and f.interest_amount > 0 %}
+              <span style="color:#dc2626;font-weight:600;">+₹{{ f.interest_amount|floatformat:2 }}</span>
+            {% else %}
+              ₹0.00
+            {% endif %}
+          </td>
           <td><strong>₹{{ f.amount|floatformat:2 }}</strong></td>
           <td>
             {% if gateway_ready %}
               <button type="button" class="btn btn-primary btn-sm pay-online-btn" data-fine-id="{{ f.fine_id }}">
-                <i class="fas fa-credit-card"></i> Pay Online
+                <i class="fas fa-credit-card"></i> Pay Now
               </button>
             {% else %}
               <span style="font-size:12px;color:#64748b;">Pay at Library</span>
@@ -50,7 +71,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="5" style="text-align:center;color:#059669;padding:24px;">No pending fines!</td></tr>
+        <tr><td colspan="8" style="text-align:center;color:#059669;padding:24px;">No pending fines!</td></tr>
         {% endfor %}
       </tbody>
     </table>

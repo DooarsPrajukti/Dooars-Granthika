@@ -255,6 +255,34 @@
             </div>
           </div>
 
+          <!-- Fine Settlement Option (Pay Now vs Pay Later) -->
+          <div class="form-group" id="settlementModeGroup" style="margin-top:16px" {% if fine_preview <= 0 %}hidden{% endif %}>
+            <label class="form-label">Fine Settlement</label>
+            <div class="condition-options" id="settlementOptions" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));">
+              <label class="condition-option condition-option--good">
+                <input type="radio" name="settlement_mode" value="pay_now" id="settlementPayNow">
+                <span class="condition-option__box" style="flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;text-align:left;">
+                  <strong style="font-size:13px;color:#0F172A;">Pay Now (Razorpay / Cash)</strong>
+                  <span style="font-size:11.5px;color:#64748B;font-weight:400;">Open payment counter immediately after return</span>
+                </span>
+              </label>
+              <label class="condition-option condition-option--fair">
+                <input type="radio" name="settlement_mode" value="pay_later" id="settlementPayLater" checked>
+                <span class="condition-option__box" style="flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;text-align:left;">
+                  <strong style="font-size:13px;color:#0F172A;">Pay Later (Member Account)</strong>
+                  <span style="font-size:11.5px;color:#64748B;font-weight:400;">
+                    Leave unpaid; member pays via Razorpay in Portal
+                    {% if fine_interest_enabled %}
+                    &middot; Due {{ fine_payment_due_date|date:"d M Y" }} (then {{ fine_interest_rate }}% {{ fine_interest_basis }} interest)
+                    {% else %}
+                    &middot; Due {{ fine_payment_due_date|date:"d M Y" }}
+                    {% endif %}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+
           <!-- Notes -->
           <div class="form-group" style="margin-top:16px">
             <label for="returnNotes" class="form-label">

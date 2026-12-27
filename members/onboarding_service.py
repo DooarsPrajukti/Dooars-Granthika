@@ -22,7 +22,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from core.email_service import is_deliverable_recipient, send_membership_card_email
-from members.id_card import build_member_card_verify_url, build_member_membership_a5_pdf
+from members.id_card import build_member_card_verify_url, build_member_digital_png
 from portal.services import get_portal_login_path, provision_portal_account
 
 logger = logging.getLogger(__name__)
@@ -46,16 +46,16 @@ def _resolve_portal_url(member, request=None) -> str:
 
 
 def build_member_card_package(member, *, library=None, request=None) -> tuple[bytes, str, str, str]:
-    """Return ``(pdf_bytes, filename, verify_url, portal_url)`` for a member."""
+    """Return ``(png_bytes, filename, verify_url, portal_url)`` for a member's Digital Card."""
     resolved_lib = _resolve_library(member, library)
     verify_url = build_member_card_verify_url(member, request=request)
-    pdf_bytes, filename = build_member_membership_a5_pdf(
+    card_bytes, filename = build_member_digital_png(
         member,
         library=resolved_lib,
         verify_url=verify_url,
     )
     portal_url = _resolve_portal_url(member, request=request)
-    return pdf_bytes, filename, verify_url, portal_url
+    return card_bytes, filename, verify_url, portal_url
 
 
 def deliver_member_onboarding_email(
@@ -154,7 +154,7 @@ def deliver_member_onboarding_email(
             }
 
         logger.info(
-            "Onboarding confirmation, Login ID & A5 card PDF sent for member=%s (%s) to %s",
+            "Onboarding confirmation, Login ID & Digital Library Card PNG sent for member=%s (%s) to %s",
             getattr(member, "pk", None),
             login_id,
             recipient,

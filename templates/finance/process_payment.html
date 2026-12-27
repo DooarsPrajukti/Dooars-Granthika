@@ -127,9 +127,27 @@
               <span class="pp-detail-value">{{ fine.get_fine_type_display }}</span>
             </div>
             <div class="pp-detail-item">
-              <span class="pp-detail-label">Amount</span>
-              <span class="pp-detail-value pp-detail-value--danger">&#8377;{{ fine.amount }}</span>
+              <span class="pp-detail-label">Total Payable</span>
+              <span class="pp-detail-value pp-detail-value--danger">
+                &#8377;{{ fine.amount }}
+                {% if fine.interest_amount and fine.interest_amount > 0 %}
+                <small style="display:block;font-size:11px;font-weight:500;color:#64748B;">
+                  Principal &#8377;{{ fine.effective_principal|floatformat:2 }} + &#8377;{{ fine.interest_amount|floatformat:2 }} interest
+                </small>
+                {% endif %}
+              </span>
             </div>
+            {% if fine.payment_due_date %}
+            <div class="pp-detail-item">
+              <span class="pp-detail-label">Payment Due Date</span>
+              <span class="pp-detail-value">
+                {{ fine.payment_due_date|date:"d M Y" }}
+                {% if fine.is_payment_overdue %}
+                <span style="color:#DC2626;font-size:11px;font-weight:600;">({{ fine.payment_overdue_days }}d overdue)</span>
+                {% endif %}
+              </span>
+            </div>
+            {% endif %}
             <div class="pp-detail-item">
               <span class="pp-detail-label">Book</span>
               <span class="pp-detail-value">{% if fine.book_title %}{{ fine.book_title }}{% else %}{{ fine.transaction.book.title|default:"—" }}{% endif %}</span>

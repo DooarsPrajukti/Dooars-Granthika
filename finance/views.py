@@ -107,6 +107,9 @@ def process_payment(request):
     """
     library = _get_library_or_404(request)
 
+    from transactions.fine_sync import sync_fine_interest_for_library
+    sync_fine_interest_for_library(library, Fine=Fine)
+
     fine_id   = request.GET.get("fine_id") or request.POST.get("fine_id")
     member_id = request.GET.get("member_id") or request.POST.get("member_id")
 
@@ -241,6 +244,9 @@ def cash_payment(request):
         return redirect("transactions:fine_list")
     method          = raw_method
     transaction_ref = request.POST.get("transaction_ref", "").strip()
+
+    from transactions.fine_sync import sync_fine_interest_for_library
+    sync_fine_interest_for_library(library, Fine=Fine)
 
     with db_txn.atomic():
         # ── Resolve & lock the primary fine ──────────────────────────────────
@@ -534,6 +540,10 @@ def create_online_order(request):
         { order_id, amount (paise), key_id, fine_id, member }
     """
     library = _get_library_or_404(request)
+
+    from transactions.fine_sync import sync_fine_interest_for_library
+    sync_fine_interest_for_library(library, Fine=Fine)
+
     fine_id = (request.POST.get("fine_id") or "").strip()
 
     fine = get_object_or_404(

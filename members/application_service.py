@@ -259,9 +259,13 @@ def send_application_activation_notifications(application, member, *, request=No
     from .onboarding_service import build_member_card_package
 
     library = application.library
-    pdf_bytes, filename, verify_url, login_url = build_member_card_package(
+    card_bytes, filename, verify_url, login_url = build_member_card_package(
         member, library=library, request=request
     )
+    is_png = str(filename or "").lower().endswith(".png") or (
+        isinstance(card_bytes, (bytes, bytearray)) and bytes(card_bytes).startswith(b"\x89PNG")
+    )
+    mime_type = "image/png" if is_png else "application/pdf"
     login_id = getattr(getattr(member, "user", None), "username", None) or member.member_id
     fee_line = ""
     if application.payment_status == MemberApplication.PAY_PAID and application.admission_fee_amount > Decimal("0.00"):
@@ -279,9 +283,9 @@ def send_application_activation_notifications(application, member, *, request=No
             f"{fee_line}"
             f"Sign in at {login_url} with your Member ID ({login_id}) or registered email and verify the email OTP. "
             f"No password is needed.\n\n"
-            f"Your foldable Landscape A5 Digital Library Card PDF is attached to this email."
+            f"Your Digital Library Membership Card (PNG with scannable QR code and barcode) is attached to this email."
         ),
-        attachments=[(filename, pdf_bytes, "application/pdf")],
+        attachments=[(filename, card_bytes, mime_type)],
         synchronous=True,
         portal_url=login_url,
         qr_verify_url=verify_url,

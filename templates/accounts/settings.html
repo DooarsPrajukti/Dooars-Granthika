@@ -557,6 +557,63 @@
       </div>
       {% endwith %}
 
+      <!-- Fine Interest & Due Dates -->
+      {% with interest_state=feature_states.fine_interest %}
+      <div class="panel-section">
+        <h2 class="section-heading">
+          Unpaid Fine Due Date &amp; Interest
+          {% include "components/_feature_status_badge.html" with state=interest_state %}
+        </h2>
+        <p class="section-desc">Configure grace payment due dates and interest charged on overdue unpaid fines.</p>
+
+        <div class="toggle-list" style="margin-bottom:16px;">
+          <div class="toggle-item{% if not interest_state.allowed %} toggle-item--locked{% endif %}">
+            <div class="toggle-info">
+              <div class="toggle-label">
+                Enable Overdue Fine Interest
+                {% include "components/_feature_status_badge.html" with state=interest_state %}
+              </div>
+              <div class="toggle-desc">Automatically accrue interest on unpaid fines after the payment due date passes.</div>
+            </div>
+            <label class="toggle-switch{% if not interest_state.allowed %} toggle-switch--locked{% endif %}">
+              <input type="checkbox" name="enable_fine_interest"
+                     {% if loan_settings.enable_fine_interest %}checked{% endif %}
+                     {% if not interest_state.allowed %}disabled{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label class="field-label" for="fine_due_days">Fine Payment Due Period (days)</label>
+            <input class="field-input" type="number" id="fine_due_days"
+                   name="fine_due_days" min="0" max="365"
+                   value="{{ loan_settings.fine_due_days }}"
+                   {% if not interest_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %} />
+            <span class="field-hint">Days after fine creation before interest begins accruing (0 = immediately after due date).</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fine_interest_rate">Interest Rate (%)</label>
+            <input class="field-input" type="number" id="fine_interest_rate"
+                   name="fine_interest_rate" min="0" max="100" step="0.01"
+                   value="{{ loan_settings.fine_interest_rate }}"
+                   {% if not interest_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %} />
+            <span class="field-hint">Percentage interest set by the library or government authority.</span>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fine_interest_basis">Interest Calculation Basis</label>
+            <select class="field-input" id="fine_interest_basis" name="fine_interest_basis"
+                    {% if not interest_state.allowed %}disabled style="opacity:.55;cursor:not-allowed"{% endif %}>
+              <option value="monthly" {% if loan_settings.fine_interest_basis == 'monthly' %}selected{% endif %}>Per Month (%)</option>
+              <option value="daily" {% if loan_settings.fine_interest_basis == 'daily' %}selected{% endif %}>Per Day (%)</option>
+            </select>
+            <span class="field-hint">Per Month prorates across a 30-day cycle for each overdue day after the due date.</span>
+          </div>
+        </div>
+      </div>
+      {% endwith %}
+
       <!-- Toggles -->
       {% with fine_state=feature_states.fine_management renewal_state=feature_states.loan_renewal pay_state=feature_states.payment_management adv_state=feature_states.advance_booking %}
       <div class="panel-section">
@@ -790,6 +847,64 @@
               <input type="checkbox" name="allow_profile_edit"
                      {% if member_cfg.allow_profile_edit %}checked{% endif %}
                      {% if not prof_state.allowed %}disabled{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+      {% endwith %}
+
+      <!-- Membership Card Formats -->
+      {% with paper_state=feature_states.card_paper pvc_state=feature_states.card_pvc digital_state=feature_states.card_digital %}
+      <div class="panel-section">
+        <h2 class="section-heading">Membership Card Formats</h2>
+        <p class="section-desc">Choose which card formats your library issues to members (controlled by your subscription plan).</p>
+
+        <div class="toggle-list">
+          <div class="toggle-item{% if not paper_state.allowed %} toggle-item--locked{% endif %}">
+            <div class="toggle-info">
+              <div class="toggle-label">
+                Normal Paper Card (A5 Landscape Foldable)
+                {% include "components/_feature_status_badge.html" with state=paper_state %}
+              </div>
+              <div class="toggle-desc">Printable two-sided A5 foldable booklet card for standard paper printing and lamination.</div>
+            </div>
+            <label class="toggle-switch{% if not paper_state.allowed %} toggle-switch--locked{% endif %}">
+              <input type="checkbox" name="enable_paper_card"
+                     {% if member_cfg.enable_paper_card %}checked{% endif %}
+                     {% if not paper_state.allowed %}disabled{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-item{% if not pvc_state.allowed %} toggle-item--locked{% endif %}">
+            <div class="toggle-info">
+              <div class="toggle-label">
+                PVC Membership Card (CR80 Double-Sided)
+                {% include "components/_feature_status_badge.html" with state=pvc_state %}
+              </div>
+              <div class="toggle-desc">Print-ready CR80 Front &amp; Back smart-card design (85.6 &times; 53.98 mm) for PVC card printers.</div>
+            </div>
+            <label class="toggle-switch{% if not pvc_state.allowed %} toggle-switch--locked{% endif %}">
+              <input type="checkbox" name="enable_pvc_card"
+                     {% if member_cfg.enable_pvc_card %}checked{% endif %}
+                     {% if not pvc_state.allowed %}disabled{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-item{% if not digital_state.allowed %} toggle-item--locked{% endif %}">
+            <div class="toggle-info">
+              <div class="toggle-label">
+                Digital Membership Card (Single-Sided)
+                {% include "components/_feature_status_badge.html" with state=digital_state %}
+              </div>
+              <div class="toggle-desc">Compact single-sided digital card with barcode &amp; live verification QR for phones and downloads.</div>
+            </div>
+            <label class="toggle-switch{% if not digital_state.allowed %} toggle-switch--locked{% endif %}">
+              <input type="checkbox" name="enable_digital_card"
+                     {% if member_cfg.enable_digital_card %}checked{% endif %}
+                     {% if not digital_state.allowed %}disabled{% endif %} />
               <span class="toggle-slider"></span>
             </label>
           </div>

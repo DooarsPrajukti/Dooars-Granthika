@@ -717,15 +717,21 @@ def _upsert_fine(
         transaction = txn,
         fine_type   = fine_type,
         defaults={
-            "amount":    amount,
-            "status":    status,
-            "paid_date": paid_date,
+            "principal_amount": amount,
+            "amount":           amount,
+            "status":           status,
+            "paid_date":        paid_date,
         },
     )
     if not created and fine_obj.status == Fine.STATUS_UNPAID:
         changed = False
-        if fine_obj.amount != amount:
-            fine_obj.amount = amount
+        interest_part = fine_obj.interest_amount or Decimal("0.00")
+        expected_total = amount + interest_part
+        if fine_obj.principal_amount != amount:
+            fine_obj.principal_amount = amount
+            changed = True
+        if fine_obj.amount != expected_total:
+            fine_obj.amount = expected_total
             changed = True
         if fine_obj.status != status:
             fine_obj.status = status
@@ -734,7 +740,7 @@ def _upsert_fine(
             fine_obj.paid_date = paid_date
             changed = True
         if changed:
-            fine_obj.save(update_fields=["amount", "status", "paid_date", "updated_at"])
+            fine_obj.save(update_fields=["principal_amount", "amount", "status", "paid_date", "updated_at"])
     return fine_obj
 
 
@@ -1335,6 +1341,7 @@ def return_book(request, pk):
             damage_charge = cd.get("damage_charge") or Decimal("0.00")
             return_notes  = cd.get("return_notes", "")
             fine_paid_now = cd.get("fine_paid_now", False)
+            settlement_mode = (cd.get("settlement_mode") or "").strip()
 
             # For damaged/lost the form always sends fine_paid_now=1
             # so payment is captured at the same moment as the return.
@@ -1418,9 +1425,9 @@ def return_book(request, pk):
                     )
 
                 # ── Rule 2: fine for late return — always create as UNPAID ──────
-                # Even for damaged/lost, the overdue fine goes to process_payment
+                overdue_fine_obj = None
                 if overdue_days > 0 and apply_fines:
-                    _upsert_fine(
+                    overdue_fine_obj = _upsert_fine(
                         library   = library,
                         txn       = txn,
                         fine_type = Fine.TYPE_OVERDUE,
@@ -1493,6 +1500,54 @@ def return_book(request, pk):
                 )
             )
 
+            primary_fine = None
+            if apply_fines:
+                primary_fine = charge_fine_obj or overdue_fine_obj or (
+                    Fine.objects.for_library(library)
+                    .filter(transaction=txn, status=Fine.STATUS_UNPAID)
+                    .order_by("-created_at")
+                    .first()
+                )
+
+            effective_settlement = (
+                settlement_mode
+                if settlement_mode in ("pay_now", "pay_later")
+                else ("pay_now" if (is_damaged or is_lost) else "pay_later")
+            )
+
+            unpaid_total_for_txn = Decimal("0.00")
+            if apply_fines and not (fine_paid_now and not (is_damaged or is_lost)):
+                unpaid_total_for_txn = sum(
+                    (
+                        f.amount
+                        for f in Fine.objects.for_library(library).filter(
+                            transaction=txn, status=Fine.STATUS_UNPAID
+                        )
+                    ),
+                    Decimal("0.00"),
+                )
+
+            if unpaid_total_for_txn > Decimal("0.00") and primary_fine and effective_settlement == "pay_later":
+                due_txt = (
+                    primary_fine.payment_due_date.strftime("%d %b %Y")
+                    if getattr(primary_fine, "payment_due_date", None)
+                    else ""
+                )
+                return_message += (
+                    f" An unpaid fine of ₹{unpaid_total_for_txn:.2f} has been added to your account"
+                    + (f" (due by {due_txt})." if due_txt else ".")
+                    + " Open My Fines to Pay Now via Razorpay."
+                )
+                notif_link = reverse("portal:my_fines")
+            else:
+                notif_link = (
+                    reverse("portal:student_loans")
+                    if member.role == "student"
+                    else reverse("portal:teacher_loans")
+                    if member.role == "teacher"
+                    else reverse("portal:member_loans")
+                )
+
             create_portal_notification(
                 library=library,
                 member=member,
@@ -1500,48 +1555,10 @@ def return_book(request, pk):
                 message=return_message,
                 notif_type=PortalNotification.TYPE_GENERAL,
                 related_book=txn.book,
-                link_url=(
-                    reverse("portal:student_loans")
-                    if member.role == "student"
-                    else reverse("portal:teacher_loans")
-                    if member.role == "teacher"
-                    else reverse("portal:member_loans")
-                ),
+                link_url=notif_link,
             )
 
-            if (is_damaged or is_lost) and apply_fines:
-                # Find the primary charge fine to pre-load on the payment screen
-                primary_fine = charge_fine_obj or (
-                    Fine.objects.for_library(library)
-                    .filter(transaction=txn, status=Fine.STATUS_UNPAID)
-                    .order_by("-created_at")
-                    .first()
-                )
-                if primary_fine:
-                    messages.info(
-                        request,
-                        f'"{txn.book.title}" {"marked Lost" if is_lost else "returned as Damaged"}. '
-                        f"Copy removed from inventory. Collect payment below.",
-                    )
-                    return redirect(
-                        reverse("finance:process_payment") + f"?fine_id={primary_fine.fine_id}"
-                    )
-
-            # ── Success message (normal return or no fines) ────────────────────
-            if is_lost:
-                action_msg = f'"{txn.book.title}" marked as Lost. Copy removed from inventory.'
-            elif is_damaged:
-                action_msg = f'"{txn.book.title}" returned — copy marked Damaged and removed from inventory.'
-            else:
-                action_msg = f'"{txn.book.title}" returned successfully.'
-
-            fine_msg = ""
-            if overdue_days > 0 and apply_fines and not (is_damaged or is_lost):
-                fine_msg += f" Overdue fine ₹{overdue_fine} {'collected' if fine_paid_now else 'recorded (unpaid)'}."
-
-            messages.success(request, action_msg + fine_msg)
-
-            # ── Notify next pre-booking if a clean copy returned to stock ──────
+            # ── Next pre-booking & email (always notify even when collecting now) ─
             if not is_damaged and not is_lost:
                 try:
                     from portal.services import notify_next_prebooking_for_book
@@ -1556,10 +1573,48 @@ def return_book(request, pk):
                 except Exception:
                     pass
 
-            # ── Email ──────────────────────────────────────────────────────────
-            member = txn.member
             if _member_emails_on(library) and getattr(member, "email", None):
                 _send_email("send_book_returned_email", member, txn, overdue_fine)
+
+            if effective_settlement == "pay_now" and primary_fine and not (
+                fine_paid_now and not (is_damaged or is_lost)
+            ):
+                if is_damaged or is_lost:
+                    messages.info(
+                        request,
+                        f'"{txn.book.title}" {"marked Lost" if is_lost else "returned as Damaged"}. '
+                        f"Copy removed from inventory. Collect payment below via Cash or Razorpay.",
+                    )
+                else:
+                    messages.info(
+                        request,
+                        f'"{txn.book.title}" returned with ₹{overdue_fine:.2f} overdue fine. Collect payment below via Cash or Razorpay.',
+                    )
+                return redirect(
+                    reverse("finance:process_payment") + f"?fine_id={primary_fine.fine_id}"
+                )
+
+            # ── Success message (normal return / Pay Later) ───────────────────
+            if is_lost:
+                action_msg = f'"{txn.book.title}" marked as Lost. Copy removed from inventory.'
+            elif is_damaged:
+                action_msg = f'"{txn.book.title}" returned — copy marked Damaged and removed from inventory.'
+            else:
+                action_msg = f'"{txn.book.title}" returned successfully.'
+
+            fine_msg = ""
+            if apply_fines and (overdue_days > 0 or is_damaged or is_lost):
+                if fine_paid_now and not (is_damaged or is_lost):
+                    fine_msg += f" Overdue fine ₹{overdue_fine} collected."
+                elif unpaid_total_for_txn > Decimal("0.00") and primary_fine:
+                    due_note = (
+                        f" (Due by {primary_fine.payment_due_date.strftime('%d %b %Y')}; member can Pay Now via Razorpay in their portal.)"
+                        if getattr(primary_fine, "payment_due_date", None)
+                        else " (Member can Pay Now via Razorpay in their portal.)"
+                    )
+                    fine_msg += f" Unpaid fine ₹{unpaid_total_for_txn:.2f} recorded for Pay Later{due_note}"
+
+            messages.success(request, action_msg + fine_msg)
 
             return redirect("transactions:transaction_detail", pk=txn.pk)
 
@@ -1578,14 +1633,33 @@ def return_book(request, pk):
     fine_rate_preview    = _get_fine_rate(library, txn)
     fine_preview         = Decimal(overdue_days_preview) * fine_rate_preview
 
+    from subscriptions.features import library_has_feature
+    try:
+        rules_obj = library.rules
+    except Exception:
+        rules_obj = None
+    fine_due_days = max(0, int(getattr(rules_obj, "fine_due_days", 0) or 0))
+    fine_payment_due_date = today + timedelta(days=fine_due_days)
+    fine_interest_enabled = bool(
+        library_has_feature(library, "fine_interest")
+        and getattr(rules_obj, "enable_fine_interest", False)
+    )
+    fine_interest_rate = getattr(rules_obj, "fine_interest_rate", Decimal("0.00"))
+    fine_interest_basis = getattr(rules_obj, "fine_interest_basis", "monthly")
+
     return render(request, "transactions/return_book.html", {
-        "transaction":       txn,
-        "form":              form,
-        "today":             today,
-        "overdue_days":      overdue_days_preview,
-        "fine_preview":      fine_preview,
-        "fine_rate_per_day": fine_rate_preview,
-        "book_price":        txn.book.price,
+        "transaction":            txn,
+        "form":                   form,
+        "today":                  today,
+        "overdue_days":           overdue_days_preview,
+        "fine_preview":           fine_preview,
+        "fine_rate_per_day":      fine_rate_preview,
+        "book_price":             txn.book.price,
+        "fine_due_days":          fine_due_days,
+        "fine_payment_due_date":  fine_payment_due_date,
+        "fine_interest_enabled":  fine_interest_enabled,
+        "fine_interest_rate":     fine_interest_rate,
+        "fine_interest_basis":    fine_interest_basis,
     })
 
 
@@ -1858,6 +1932,8 @@ def fine_list(request):
     library = _get_library_or_404(request)
     guard = _require_active_subscription(request, library)
     if guard: return guard
+    from transactions.fine_sync import sync_fine_interest_for_library
+    sync_fine_interest_for_library(library, Fine=Fine)
     qs = (
         Fine.objects.for_library(library)
         .select_related("transaction__member", "transaction__book")

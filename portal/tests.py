@@ -591,6 +591,80 @@ class PortalAndSubscriptionWorkflowTests(TestCase):
             with transaction.atomic():
                 BookPreBooking.objects.create(library=self.inst_lib, member=student, book=book, status=BookPreBooking.STATUS_READY)
 
+    def test_public_library_manual_book_id_use_code_triggers_same_approval_popup(self):
+        from decimal import Decimal
+        from subscriptions.models import Feature, Plan, PlanEntitlement, Subscription
+
+        pub_admin = User.objects.create_user(username="pub_qr_adm", email="pubqr@example.com", password="!")
+        pub_lib = Library.objects.create(
+            user=pub_admin, library_name="Public QR Library", institute_name="Public QR",
+            institute_type="government_urban", institute_email="pubqr@example.com",
+            address="Station Rd", district="Alipurduar", state="WB", country="India",
+        )
+        plan = Plan.objects.create(
+            name="Urban QR Plan", slug="urban-pro-qr-test", tier=Plan.TIER_PRO, price=Decimal("499.00"),
+            billing_cycle="monthly", duration_days=30, is_active=True, is_draft=False,
+            feature_catalog_managed=True,
+        )
+        for key in (
+            "library_dashboard", "book_list", "book_issue", "member_portal", "member_dashboard",
+            "member_book_catalog", "member_borrowing_history", "member_book_requests",
+            "advance_booking", "member_prebooking", "in_app_notifications",
+        ):
+            feat = Feature.objects.filter(key=key).first()
+            if feat:
+                PlanEntitlement.objects.update_or_create(plan=plan, feature=feat, defaults={"is_enabled": True})
+        Subscription.objects.create(
+            library=pub_lib, plan=plan, status=Subscription.STATUS_ACTIVE,
+            start_date=date.today(), expiry_date=date.today() + timedelta(days=30),
+        )
+
+        member = Member.objects.create(
+            owner=pub_admin, role="general", member_id="DGPUBMEM01",
+            first_name="Ratan", last_name="Sen", email="ratan@example.com",
+            phone="9876511122", date_of_birth=date(1994, 5, 1), gender="M",
+        )
+        m_user, _, _ = provision_portal_account(member, library=pub_lib, send_email=False)
+        book = Book.objects.create(owner=pub_admin, title="Feluda Complete", author="Satyajit Ray", isbn="9788177560000")
+        copy = BookCopy.objects.create(book=book, copy_id="DGPUBBK1226001", status=BookCopy.Status.AVAILABLE)
+        pb = BookPreBooking.objects.create(
+            library=pub_lib, member=member, book=book, book_copy=copy,
+            status=BookPreBooking.STATUS_READY, expires_at=date.today() + timedelta(days=2),
+        )
+
+        self.client.force_login(m_user)
+        prebook_html = self.client.get(reverse("portal:member_prebookings")).content.decode("utf-8")
+        self.assertIn("Copy Book ID", prebook_html)
+        self.assertIn(copy.copy_id, prebook_html)
+
+        # Member pastes "Book ID: <copy_id>" and clicks Use Code -> succeeds cleanly
+        scan_resp = self.client.post(
+            reverse("portal:student_scan_issue_qr"),
+            data=f'{{"scan_value": "Book ID: {copy.copy_id}", "booking_id": {pb.pk}}}',
+            content_type="application/json",
+        )
+        self.assertEqual(scan_resp.status_code, 200)
+        self.assertTrue(scan_resp.json()["success"])
+
+        # Public library admin receives the SAME pickup approval popup (never blocked by student_book_requests)
+        self.client.force_login(pub_admin)
+        pending_resp = self.client.get(reverse("portal:pickup_approval_pending"))
+        self.assertEqual(pending_resp.status_code, 200)
+        pending_data = pending_resp.json()
+        self.assertTrue(pending_data["pending"])
+        self.assertEqual(pending_data["copy_id"], copy.copy_id)
+        self.assertEqual(pending_data["booking_id"], pb.pk)
+
+        decide_resp = self.client.post(
+            reverse("portal:pickup_decide"),
+            {"booking_id": str(pb.pk), "decision": "approve"},
+        )
+        self.assertEqual(decide_resp.status_code, 302)
+        copy.refresh_from_db()
+        pb.refresh_from_db()
+        self.assertEqual(copy.status, BookCopy.Status.BORROWED)
+        self.assertEqual(pb.status, BookPreBooking.STATUS_FULFILLED)
+
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 class Module2PortalClearanceReviewsRequestsTests(TestCase):
@@ -881,28 +955,18 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         self.assertIn("Email OTP", login_mail.body)
         self.assertEqual(len(login_mail.attachments), 0)
 
-        # 2. A5 membership card PDF email
+        # 2. Digital Library Membership Card PNG email
+        from PIL import Image as PILImage
         self.assertEqual(card_mail.to, ["souvik.self@example.com"])
         self.assertEqual(len(card_mail.attachments), 1)
 
         att_name, att_bytes, att_mime = card_mail.attachments[0]
-        self.assertTrue(att_name.startswith("membership_card_A5_"))
-        self.assertTrue(att_name.endswith(".pdf"))
-        self.assertEqual(att_mime, "application/pdf")
-        self.assertTrue(att_bytes.startswith(b"%PDF"))
-
-        card_reader = PdfReader(BytesIO(att_bytes))
-        self.assertEqual(len(card_reader.pages), 1)
-
-        card_page = card_reader.pages[0]
-        self.assertAlmostEqual(float(card_page.mediabox.width), 595.28, delta=1)
-        self.assertAlmostEqual(float(card_page.mediabox.height), 419.53, delta=1)
-
-        card_text = card_page.extract_text() or ""
-        self.assertIn(member.full_name, card_text)
-        self.assertIn(member.member_id, card_text)
-        self.assertIn("MEMBERSHIP VERIFICATION", card_text)
-        self.assertIn(self.pub_lib.library_name, card_text)
+        self.assertTrue(att_name.startswith("membership_card_Digital_"))
+        self.assertTrue(att_name.endswith(".png"))
+        self.assertEqual(att_mime, "image/png")
+        self.assertTrue(att_bytes.startswith(b"\x89PNG"))
+        with PILImage.open(BytesIO(att_bytes)) as card_im:
+            self.assertEqual(card_im.size, (1400, 920))
 
         # Independent email delivery status must be persisted.
         req.refresh_from_db()
@@ -1059,3 +1123,44 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         )
         self.assertEqual(renewal.status, MemberRenewalRequest.STATUS_APPROVED)
         self.assertEqual(renewal.reviewed_by, self.pub_admin)
+
+    def test_portal_member_photo_renders_in_topbar_button_and_serves_image(self):
+        tiny_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+            b"\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        member = Member.objects.create(
+            owner=self.pub_admin,
+            role="general",
+            first_name="Suman",
+            last_name="Roy",
+            email="suman.photo@example.com",
+            phone="9876543299",
+            date_of_birth=date(1996, 3, 15),
+            gender="M",
+            status="active",
+            photo=tiny_png,
+            photo_mime_type="image/png",
+        )
+        portal_user, pw, _ = provision_portal_account(member, library=self.pub_lib, send_email=False)
+        self.assertTrue(self.client.login(username=portal_user.username, password=pw))
+
+        photo_url = reverse("portal:member_photo")
+        photo_resp = self.client.get(photo_url)
+        self.assertEqual(photo_resp.status_code, 200)
+        self.assertEqual(photo_resp["Content-Type"], "image/png")
+        self.assertEqual(photo_resp.content, tiny_png)
+
+        dash_resp = self.client.get(reverse("portal:member_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, photo_url)
+        self.assertContains(dash_resp, "dg-profile-menu__avatar-img")
+
+        # Without photo -> 404 from endpoint and initials fallback in topbar
+        member.photo = None
+        member.save(update_fields=["photo"])
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+        dash_no_photo = self.client.get(reverse("portal:member_dashboard"))
+        self.assertEqual(dash_no_photo.status_code, 200)
+        self.assertNotContains(dash_no_photo, 'class="dg-profile-menu__avatar-img"')

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import calendar
 import logging
@@ -236,7 +236,7 @@ def deliver_renewal_membership_card(
         from core.email_service import send_membership_card_email
         from members.id_card import (
             build_member_card_verify_url,
-            build_member_membership_a5_pdf,
+            build_member_digital_png,
         )
 
         verify_url = build_member_card_verify_url(
@@ -244,7 +244,7 @@ def deliver_renewal_membership_card(
             request=request,
         )
 
-        pdf_bytes, filename = build_member_membership_a5_pdf(
+        card_bytes, filename = build_member_digital_png(
             member,
             library=library,
             verify_url=verify_url,
@@ -259,7 +259,7 @@ def deliver_renewal_membership_card(
         sent = send_membership_card_email(
             member,
             library,
-            pdf_bytes,
+            card_bytes,
             filename,
             verify_url,
             portal_url=portal_url,

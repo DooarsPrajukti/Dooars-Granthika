@@ -52,9 +52,43 @@
       syncSidebarToViewport();
     }
 
+    var profileMenu = document.getElementById("dgProfileMenu");
+    var profileBtn = document.getElementById("dgProfileMenuBtn");
+    var profileDropdown = document.getElementById("dgProfileDropdown");
     var bellButton = document.getElementById("portalNotifBell");
     var dropdown = document.getElementById("portalNotifDropdown");
     var notificationWrapper = document.getElementById("portalNotifWrapper");
+
+    function closeProfileDropdown() {
+      if (!profileBtn || !profileDropdown) return;
+      profileDropdown.hidden = true;
+      profileBtn.setAttribute("aria-expanded", "false");
+    }
+
+    if (profileMenu && profileBtn && profileDropdown) {
+      profileBtn.addEventListener("click", function (event) {
+        event.stopPropagation();
+        var willOpen = profileDropdown.hidden;
+        if (willOpen && dropdown && bellButton) {
+          dropdown.classList.remove("is-open");
+          bellButton.setAttribute("aria-expanded", "false");
+        }
+        profileDropdown.hidden = !willOpen;
+        profileBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      });
+
+      document.addEventListener("click", function (event) {
+        if (!profileMenu.contains(event.target)) {
+          closeProfileDropdown();
+        }
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+          closeProfileDropdown();
+        }
+      });
+    }
 
     if (!bellButton || !dropdown || !notificationWrapper) return;
 
@@ -122,6 +156,7 @@
 
     bellButton.addEventListener("click", function (event) {
       event.stopPropagation();
+      closeProfileDropdown();
       positionDropdown();
       var isOpen = dropdown.classList.toggle("is-open");
       bellButton.setAttribute("aria-expanded", isOpen ? "true" : "false");

@@ -212,7 +212,7 @@
       color: '#273244',
     });
     manualInput.type = 'text';
-    manualInput.placeholder = 'Or scan with USB reader / type code...';
+    manualInput.placeholder = cfg.placeholder || 'Paste Book ID or scan with USB reader...';
     manualInput.setAttribute('aria-label', 'Manual code fallback');
 
     var manualApplyBtn = makeEl('button', {
@@ -281,25 +281,26 @@
       }
     }
 
-    function acceptCode(rawValue) {
+    function acceptCode(rawValue, skipDedupe) {
       var code = (rawValue || '').trim();
       if (!code) {
-        setStatus('Invalid or empty scan. Please try again.', 'error');
+        setStatus('Invalid or empty code. Paste or scan a Book ID and try again.', 'error');
+        manualInput.focus();
         return;
       }
       if (typeof validateCode === 'function' && !validateCode(code)) {
-        setStatus('Scanned code did not match expected format.', 'error');
+        setStatus('Code did not match expected format.', 'error');
         return;
       }
-      if (isDuplicateCode(code)) {
+      if (!skipDedupe && isDuplicateCode(code)) {
         return;
       }
-      setStatus('Scanned: ' + code, 'success');
+      setStatus('Using code: ' + code, 'success');
       if (typeof onDetected === 'function') {
         setTimeout(function () {
           cleanup();
           onDetected(code);
-        }, 220);
+        }, 150);
       } else {
         cleanup();
       }
@@ -313,12 +314,12 @@
     window.addEventListener('pagehide', cleanup);
 
     manualApplyBtn.addEventListener('click', function () {
-      acceptCode(manualInput.value);
+      acceptCode(manualInput.value, true);
     });
     manualInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
-        acceptCode(manualInput.value);
+        acceptCode(manualInput.value, true);
       }
     });
 

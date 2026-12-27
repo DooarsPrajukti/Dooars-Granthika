@@ -418,9 +418,10 @@ def student_scan_issue_qr(request):
         data = json.loads(request.body or b"{}")
     except (TypeError, ValueError):
         data = request.POST
-    scanned_value = data.get("scan_value") or data.get("copy_id") or ""
+    scanned_value = data.get("scan_value") or data.get("copy_id") or data.get("book_id") or ""
+    booking_id = data.get("booking_id")
     from .qr_issue import start_mobile_pickup
-    pickup, error = start_mobile_pickup(library, member, scanned_value)
+    pickup, error = start_mobile_pickup(library, member, scanned_value, booking_id=booking_id)
     if error:
         cache.set(bucket, attempts + 1, 60)
         return JsonResponse({"success": False, "message": error}, status=400)
@@ -786,6 +787,36 @@ def portal_library_logo(request):
             return resp
     from core.views import site_logo_view
     return site_logo_view(request)
+
+
+@login_required
+def portal_member_photo(request):
+    """Serve the authenticated portal member's own stored profile photo."""
+    member, _ = _resolve_member_and_library(request.user)
+    if member is None or member.photo is None:
+        return HttpResponse(status=404)
+
+    photo_bytes = bytes(member.photo)
+    if not photo_bytes:
+        return HttpResponse(status=404)
+
+    mime = (member.photo_mime_type or "image/jpeg").strip() or "image/jpeg"
+    if mime not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+        mime = "image/jpeg"
+
+    etag = (
+        f'"{int(member.updated_at.timestamp())}"'
+        if getattr(member, "updated_at", None)
+        else f'"{len(photo_bytes)}"'
+    )
+    if request.META.get("HTTP_IF_NONE_MATCH") == etag:
+        return HttpResponse(status=304)
+
+    resp = HttpResponse(photo_bytes, content_type=mime)
+    resp["ETag"] = etag
+    resp["Cache-Control"] = "private, max-age=0, must-revalidate"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @login_required
@@ -1926,27 +1957,56 @@ def portal_id_card(request):
 
 @_any_portal_required
 def portal_id_card_download(request):
-    """Allow logged-in portal users to download their A5 Landscape Digital Library Card PDF."""
+    """Allow logged-in portal users to view or download their enabled Membership Card."""
+    from django.http import HttpResponseForbidden
+    from members.id_card import (
+        CARD_TYPE_DIGITAL,
+        CARD_TYPE_PAPER,
+        CARD_TYPE_PVC,
+        build_member_card_asset,
+        build_member_card_verify_url,
+        resolve_requested_card_type,
+    )
+
     member = request.portal_member
     library = request.portal_library
+    requested_card_type = (request.GET.get("card_type") or "").strip().lower() or None
+    resolved_type, allowed, reason = resolve_requested_card_type(library, requested_card_type)
+    if not allowed or resolved_type is None:
+        return HttpResponseForbidden(reason or "This membership card format is disabled for your library.")
 
-    from members.id_card import build_member_card_verify_url, build_member_id_card_pdf
+    req_fmt = (request.GET.get("format") or "").strip().lower()
+    if resolved_type == CARD_TYPE_DIGITAL and req_fmt == "pdf":
+        return HttpResponseForbidden("Digital Membership Card is only available in PNG format.")
+    if resolved_type == CARD_TYPE_PAPER and req_fmt == "png":
+        return HttpResponseForbidden("Normal Paper Card (A5) is only available in PDF format.")
 
     verify_url = build_member_card_verify_url(member, request=request)
-    side = (request.GET.get("side") or "inside").strip().lower()
-    if side not in ("inside", "outside", "duplex"):
+    raw_side = (request.GET.get("side") or "").strip().lower()
+    if resolved_type == CARD_TYPE_PVC:
+        side = raw_side if raw_side in ("front", "back", "duplex") else "duplex"
+        out_fmt = "png" if req_fmt == "png" else "pdf"
+    elif resolved_type == CARD_TYPE_DIGITAL:
         side = "inside"
+        out_fmt = "png"
+    else:
+        side = raw_side if raw_side in ("inside", "outside", "duplex") else "inside"
+        out_fmt = "pdf"
+
     bleed = (request.GET.get("bleed") or "").strip().lower() in ("1", "true", "yes")
-    pdf_bytes, filename = build_member_id_card_pdf(
+    asset_bytes, filename, content_type = build_member_card_asset(
         member,
         library=library,
         verify_url=verify_url,
         side=side,
         bleed=bleed,
+        card_type=resolved_type,
+        output_format=out_fmt,
         request=request,
     )
-    response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    disposition = "inline" if (request.GET.get("disposition") or "").strip().lower() == "inline" else "attachment"
+    response = HttpResponse(asset_bytes, content_type=content_type)
+    response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
     return response
 
 
@@ -2305,9 +2365,12 @@ def portal_my_fines(request):
     from django.db.models import Sum
     from finance.models import Fine, Payment
     from subscriptions.features import library_has_feature
+    from transactions.fine_sync import sync_fine_interest_for_library
 
     member = request.portal_member
     library = request.portal_library
+
+    sync_fine_interest_for_library(library, Fine=Fine)
 
     unpaid_fines = (
         Fine.objects.for_library(library)
@@ -2360,9 +2423,12 @@ def portal_create_fine_order(request):
     """Create a Razorpay order for one of the logged-in portal member's own unpaid fines."""
     from django.http import JsonResponse
     from finance.models import Fine, Payment, generate_receipt_number
+    from transactions.fine_sync import sync_fine_interest_for_library
 
     member = request.portal_member
     library = request.portal_library
+
+    sync_fine_interest_for_library(library, Fine=Fine)
 
     fine_id = (request.POST.get("fine_id") or "").strip()
     fine = get_object_or_404(

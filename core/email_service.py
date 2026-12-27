@@ -2981,7 +2981,7 @@ Sign-In Method    : {effective_login_id} or registered email + 6-digit Email OTP
 Card QR Verify URL: {verify_url}
 Portal Sign In    : {portal_url or 'Sign in with your Login ID + Email OTP'}
 
-Your printable foldable Landscape A5 Digital Library Card (with scannable QR code and barcode) is attached as a PDF to this email.
+Your Digital Library Card (PNG image with scannable QR code and barcode) is attached to this email.
 """
 
     safe_portal = (
@@ -3010,20 +3010,24 @@ Your printable foldable Landscape A5 Digital Library Card (with scannable QR cod
     )
     body_content = f"""
         <p class="greeting">Welcome to {escape(lib_name)}!</p>
-        <p>Hello <span class="highlight">{escape(member.full_name)}</span>, your <strong>{escape(role_display)}</strong> membership is confirmed and active. Your Login ID and Digital Library Card PDF are included below.</p>
+        <p>Hello <span class="highlight">{escape(member.full_name)}</span>, your <strong>{escape(role_display)}</strong> membership is confirmed and active. Your Login ID and Digital Library Card (PNG) are included below.</p>
 
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0;border:1px solid #cbd5e1;border-left:4px solid #0f766e;border-radius:9px;border-collapse:separate;border-spacing:0;background:#f8fafc;overflow:hidden;">
             {card_rows}
         </table>
 
         <div style="margin:20px 0;padding:16px 18px;border:1px solid #a7f3d0;border-left:4px solid #059669;border-radius:9px;background:#ecfdf5;color:#065f46;font-size:14px;line-height:23px;">
-            Your printable <strong>Foldable A5 Digital Library Card PDF</strong> (fold along the center spine like a book) with its scannable QR verification code and barcode is attached to this email.
+            Your <strong>Digital Library Membership Card (PNG)</strong> with its scannable QR verification code and circulation barcode is attached to this email.
         </div>
         <p style="font-size:13px;line-height:21px;color:#475569;word-break:break-word;"><strong>QR verification link:</strong><br/><a style="color:#0f766e;" href="{escape(verify_url)}">{escape(verify_url)}</a></p>
         {safe_portal}
     """
     html_message = build_html_email("Membership Confirmed, Login ID & Digital Card", body_content)
-    attachments = [(filename, pdf_bytes, "application/pdf")]
+    is_png = str(filename or "").lower().endswith(".png") or (
+        isinstance(pdf_bytes, (bytes, bytearray)) and bytes(pdf_bytes).startswith(b"\x89PNG")
+    )
+    mime_type = "image/png" if is_png else "application/pdf"
+    attachments = [(filename, pdf_bytes, mime_type)]
     if synchronous:
         return send_email_with_attachments_sync(
             subject,

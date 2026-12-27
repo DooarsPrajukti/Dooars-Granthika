@@ -116,6 +116,13 @@ class ReturnBookForm(forms.Form):
         required=False,
     )
     fine_paid_now = forms.BooleanField(required=False)
+    settlement_mode = forms.ChoiceField(
+        choices=[
+            ("pay_now", "Pay Now (Razorpay / Cash)"),
+            ("pay_later", "Pay Later (Member Portal)"),
+        ],
+        required=False,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

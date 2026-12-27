@@ -465,3 +465,166 @@ body.portal-route [hidden],
     transition: none;
   }
 }
+
+/* Topbar profile dropdown matching Library Admin header */
+.portal-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.portal-shell .dg-profile-menu {
+  position: relative;
+}
+
+.portal-shell .dg-profile-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid #E5E9EF;
+  background: #FFFFFF;
+  color: #263445;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.portal-shell .dg-profile-menu__trigger:hover {
+  border-color: #009EAE;
+  background: #F8FAFC;
+}
+
+.portal-shell .dg-profile-menu__avatar-img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  object-fit: cover;
+  border: 1px solid #E5E9EF;
+  background: #FFFFFF;
+}
+
+.portal-shell .dg-profile-menu__avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #263445;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.portal-shell .dg-profile-menu__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.portal-shell .dg-profile-menu__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #263445;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-shell .dg-profile-menu__role {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.portal-shell .dg-profile-menu__chevron {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.portal-shell .dg-profile-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 230px;
+  background: #FFFFFF;
+  border: 1px solid #E5E9EF;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);
+  padding: 6px;
+  z-index: 250;
+}
+
+.portal-shell .dg-profile-menu__dropdown[hidden] {
+  display: none !important;
+}
+
+.portal-shell .dg-profile-menu__summary {
+  padding: 10px 12px;
+  border-bottom: 1px solid #E5E9EF;
+  margin-bottom: 4px;
+}
+
+.portal-shell .dg-profile-menu__summary strong {
+  display: block;
+  font-size: 13px;
+  color: #263445;
+  overflow-wrap: anywhere;
+}
+
+.portal-shell .dg-profile-menu__summary span {
+  display: block;
+  font-size: 11.5px;
+  color: #64748B;
+  overflow-wrap: anywhere;
+}
+
+.portal-shell .dg-profile-menu__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: #263445;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.portal-shell .dg-profile-menu__item:hover {
+  background: #F4FAFC;
+  color: #009EAE;
+}
+
+.portal-shell .dg-profile-menu__item--danger {
+  color: #DC2626;
+}
+
+.portal-shell .dg-profile-menu__item--danger:hover {
+  background: #FEF2F2;
+  color: #DC2626;
+}
+
+.portal-shell .dg-profile-menu__divider {
+  height: 1px;
+  background: #E5E9EF;
+  margin: 4px 0;
+}
+
+@media (max-width: 600px) {
+  .portal-shell .dg-profile-menu__meta {
+    display: none;
+  }
+}

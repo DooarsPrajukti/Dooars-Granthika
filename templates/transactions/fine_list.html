@@ -232,6 +232,12 @@
             </td>
             <td class="td-fine">
               <span class="fine-amount-cell fine-amount-cell--{{ fine.status }}">₹{{ fine.amount|floatformat:2 }}</span>
+              {% if fine.interest_amount and fine.interest_amount > 0 %}
+                <div style="font-size:11px;color:#DC2626;">+₹{{ fine.interest_amount|floatformat:2 }} interest</div>
+              {% endif %}
+              {% if fine.status == 'unpaid' and fine.payment_due_date %}
+                <div style="font-size:11px;color:{% if fine.is_payment_overdue %}#DC2626{% else %}#64748B{% endif %};">Due {{ fine.payment_due_date|date:"d M Y" }}</div>
+              {% endif %}
             </td>
             <td class="td-date">{{ fine.created_at|date:"d M Y" }}</td>
             <td class="td-date">{{ fine.paid_date|date:"d M Y"|default:"—" }}</td>

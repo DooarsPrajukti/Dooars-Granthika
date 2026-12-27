@@ -33,6 +33,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import (
     HRFlowable,
     Image as RLImage,
@@ -53,6 +55,80 @@ from core.security import sanitize_filename
 
 A5_LANDSCAPE_W, A5_LANDSCAPE_H = landscape(A5)  # 210mm x 148mm (595.28 x 419.53 pt)
 BLEED_SIZE = 3 * mm
+PVC_CR80_W, PVC_CR80_H = 85.6 * mm, 53.98 * mm
+DIGITAL_CARD_W, DIGITAL_CARD_H = 140.0 * mm, 92.0 * mm
+
+CARD_TYPE_PAPER = "paper"
+CARD_TYPE_PVC = "pvc"
+CARD_TYPE_DIGITAL = "digital"
+CARD_FEATURE_MAP = {
+    CARD_TYPE_PAPER: ("card_paper", "Normal Paper Card (A5 Foldable)", "enable_paper_card"),
+    CARD_TYPE_PVC: ("card_pvc", "PVC Card (CR80 Double-Sided)", "enable_pvc_card"),
+    CARD_TYPE_DIGITAL: ("card_digital", "Digital Card (Single-Sided)", "enable_digital_card"),
+}
+
+
+def get_library_card_format_states(library=None) -> dict:
+    """
+    Evaluate Subscription Plan Entitlement + Admin Settings toggle for each of
+    the 3 Membership Card formats (`paper`, `pvc`, `digital`).
+    """
+    from subscriptions.features import evaluate_library_feature
+
+    member_cfg = None
+    if library is not None:
+        try:
+            member_cfg = library.member_settings
+        except Exception:
+            member_cfg = None
+
+    states = {}
+    for card_type, (feature_key, label, attr_name) in CARD_FEATURE_MAP.items():
+        if library is None:
+            plan_eval = {"allowed": True, "status_code": "allowed", "status_label": "Allowed", "reason": ""}
+            admin_enabled = True
+        else:
+            plan_eval = evaluate_library_feature(library, feature_key)
+            admin_enabled = bool(getattr(member_cfg, attr_name, True)) if member_cfg is not None else True
+
+        effective_enabled = bool(plan_eval.get("allowed") and admin_enabled)
+        if not plan_eval.get("allowed"):
+            reason = plan_eval.get("reason") or f"{label} is disabled by subscription plan ({plan_eval.get('status_label', 'Restricted')})."
+        elif not admin_enabled:
+            reason = f"{label} is turned off in Library Settings."
+        else:
+            reason = ""
+
+        states[card_type] = {
+            "key": card_type,
+            "feature_key": feature_key,
+            "label": label,
+            "plan_allowed": bool(plan_eval.get("allowed")),
+            "plan_status_label": plan_eval.get("status_label", "Allowed"),
+            "admin_enabled": admin_enabled,
+            "enabled": effective_enabled,
+            "reason": reason,
+        }
+    return states
+
+
+def resolve_requested_card_type(library, requested_type: str | None = None) -> tuple[str | None, bool, str]:
+    """
+    Resolve which card format to serve (`paper`, `pvc`, or `digital`).
+    When `requested_type` is omitted, return the first enabled format.
+    """
+    states = get_library_card_format_states(library)
+    req = (requested_type or "").strip().lower()
+    if req:
+        if req not in states:
+            return None, False, "Unknown membership card format requested."
+        info = states[req]
+        return req, info["enabled"], info["reason"]
+
+    for candidate in (CARD_TYPE_DIGITAL, CARD_TYPE_PVC, CARD_TYPE_PAPER):
+        if states[candidate]["enabled"]:
+            return candidate, True, ""
+    return None, False, "All membership card formats are currently disabled for this library."
 
 
 def compute_member_card_signature(member) -> str:
@@ -458,7 +534,7 @@ def _extract_card_context(member, library=None, verify_url: str | None = None, r
     # 300-DPI Print-Quality Assets (both Library & Company logos strictly circular)
     lib_initials = "".join(w[0].upper() for w in lib_name.split()[:2]) or "LB"
     qr_png = make_qr_png_bytes(resolved_verify_url, box_size=12, border=2)
-    bc_png = make_code128_png_bytes(member.member_id, module_height=14, module_width=0.38, quiet_zone=2.5)
+    bc_png = make_code128_png_bytes(member.member_id, module_height=20, module_width=0.52, quiet_zone=1.5)
     photo_png = _safe_png_bytes(getattr(member, "photo", None), target_px=900)
     lib_logo_png = _safe_circular_png_bytes(
         getattr(library, "library_logo", None),
@@ -1590,6 +1666,722 @@ def build_member_membership_a5_pdf(
     )
 
 
+def _draw_pvc_wave_chrome(c: rl_canvas.Canvas, w: float, h: float, palette: dict):
+    """Draw the signature emerald + curved gold top & bottom waves on a CR80 PVC card."""
+    emerald = colors.HexColor("#064E40")
+    gold = colors.HexColor("#EAB308")
+    cream = colors.HexColor("#FAF6EC")
+
+    c.saveState()
+    c.setFillColor(cream)
+    c.rect(0, 0, w, h, stroke=0, fill=1)
+
+    # Top gold wave lip behind emerald banner
+    top_gold = c.beginPath()
+    top_gold.moveTo(0, h)
+    top_gold.lineTo(w, h)
+    top_gold.lineTo(w, h - 10.6 * mm)
+    top_gold.curveTo(w * 0.72, h - 13.0 * mm, w * 0.34, h - 8.6 * mm, 0, h - 11.4 * mm)
+    top_gold.close()
+    c.setFillColor(gold)
+    c.drawPath(top_gold, stroke=0, fill=1)
+
+    # Top emerald header wave
+    top_em = c.beginPath()
+    top_em.moveTo(0, h)
+    top_em.lineTo(w, h)
+    top_em.lineTo(w, h - 9.8 * mm)
+    top_em.curveTo(w * 0.72, h - 12.1 * mm, w * 0.34, h - 7.8 * mm, 0, h - 10.5 * mm)
+    top_em.close()
+    c.setFillColor(emerald)
+    c.drawPath(top_em, stroke=0, fill=1)
+
+    # Bottom gold wave lip behind emerald footer
+    bot_gold = c.beginPath()
+    bot_gold.moveTo(0, 0)
+    bot_gold.lineTo(w, 0)
+    bot_gold.lineTo(w, 9.2 * mm)
+    bot_gold.curveTo(w * 0.70, 5.2 * mm, w * 0.30, 10.2 * mm, 0, 7.0 * mm)
+    bot_gold.close()
+    c.setFillColor(gold)
+    c.drawPath(bot_gold, stroke=0, fill=1)
+
+    # Bottom emerald footer wave
+    bot_em = c.beginPath()
+    bot_em.moveTo(0, 0)
+    bot_em.lineTo(w, 0)
+    bot_em.lineTo(w, 8.2 * mm)
+    bot_em.curveTo(w * 0.70, 4.4 * mm, w * 0.30, 9.3 * mm, 0, 6.2 * mm)
+    bot_em.close()
+    c.setFillColor(emerald)
+    c.drawPath(bot_em, stroke=0, fill=1)
+    c.restoreState()
+
+
+def _truncate_canvas_text(c: rl_canvas.Canvas, text: str, font: str, size: float, max_w: float) -> str:
+    txt = str(text or "")
+    if c.stringWidth(txt, font, size) <= max_w:
+        return txt
+    while len(txt) > 1 and c.stringWidth(txt + "…", font, size) > max_w:
+        txt = txt[:-1]
+    return txt + "…"
+
+
+def _draw_pvc_front(c: rl_canvas.Canvas, ctx: dict):
+    w, h = PVC_CR80_W, PVC_CR80_H
+    emerald = colors.HexColor("#064E40")
+    gold = colors.HexColor("#EAB308")
+    ink = colors.HexColor("#0F172A")
+    muted = colors.HexColor("#475569")
+    border_col = colors.HexColor("#9AB5AD")
+
+    _draw_pvc_wave_chrome(c, w, h, ctx["palette"])
+
+    # Header: Circular library logo + vertical gold line + titles
+    if ctx["lib_logo_png"]:
+        try:
+            c.drawImage(ImageReader(io.BytesIO(ctx["lib_logo_png"])), 3.6 * mm, h - 9.4 * mm, 7.6 * mm, 7.6 * mm, mask="auto")
+        except Exception:
+            pass
+    c.setStrokeColor(gold)
+    c.setLineWidth(0.75)
+    c.line(12.6 * mm, h - 9.2 * mm, 12.6 * mm, h - 1.8 * mm)
+
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 5.8)
+    c.drawString(14.5 * mm, h - 4.5 * mm, "MEMBER INFORMATION & CREDENTIALS")
+    c.setFillColor(colors.HexColor("#FDE047"))
+    c.setFont("Helvetica-Bold", 7.8)
+    c.drawString(14.5 * mm, h - 8.1 * mm, _truncate_canvas_text(c, ctx["lib_name"], "Helvetica-Bold", 7.8, w - 18 * mm))
+
+    # Member Photo box (left) — proportioned to leave tall space for scannable barcode
+    px, py, pw, ph = 3.4 * mm, 22.8 * mm, 16.5 * mm, 19.6 * mm
+    c.setFillColor(colors.HexColor("#3E92CC"))
+    c.setStrokeColor(emerald)
+    c.setLineWidth(0.75)
+    c.roundRect(px, py, pw, ph, 1.6 * mm, stroke=1, fill=1)
+    if ctx["photo_png"]:
+        try:
+            c.drawImage(
+                ImageReader(io.BytesIO(ctx["photo_png"])),
+                px + 0.4 * mm, py + 0.4 * mm, pw - 0.8 * mm, ph - 0.8 * mm,
+                preserveAspectRatio=True, anchor="c", mask="auto",
+            )
+        except Exception:
+            pass
+    else:
+        c.setFillColor(colors.white)
+        c.setFont("Helvetica-Bold", 13)
+        c.drawCentredString(px + pw / 2, py + ph / 2 - 4, (ctx["member"].full_name or "M")[:1].upper())
+
+    # Info Grid Box (right of photo)
+    gx, gy, gw, gh = 21.4 * mm, 22.8 * mm, w - 24.8 * mm, 19.6 * mm
+    c.setFillColor(colors.HexColor("#FCFBF7"))
+    c.setStrokeColor(border_col)
+    c.setLineWidth(0.65)
+    c.roundRect(gx, gy, gw, gh, 1.6 * mm, stroke=1, fill=1)
+
+    row1_y = gy + 13.0 * mm
+    row2_y = gy + 6.5 * mm
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(0.45)
+    c.line(gx, row1_y, gx + gw, row1_y)
+    c.line(gx, row2_y, gx + gw, row2_y)
+    c.line(gx + gw * 0.48, gy, gx + gw * 0.48, row2_y)
+
+    # Row 1: MEMBER NAME
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 4.1)
+    c.drawString(gx + 1.6 * mm, gy + 17.5 * mm, "MEMBER NAME")
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 6.8)
+    c.drawString(gx + 1.6 * mm, gy + 14.2 * mm, _truncate_canvas_text(c, ctx["member"].full_name, "Helvetica-Bold", 6.8, gw - 3.2 * mm))
+
+    # Row 2: MEMBERSHIP ID
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 4.1)
+    c.drawString(gx + 1.6 * mm, gy + 11.0 * mm, "MEMBERSHIP ID")
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawString(gx + 1.6 * mm, gy + 7.7 * mm, _truncate_canvas_text(c, ctx["member"].member_id, "Helvetica-Bold", 6.4, gw - 3.2 * mm))
+
+    # Row 3 Left: MEMBERSHIP STATUS
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 3.9)
+    c.drawString(gx + 1.6 * mm, gy + 4.5 * mm, "MEMBERSHIP STATUS")
+    status_col = colors.HexColor("#15803D") if ctx["is_active_member"] else colors.HexColor("#DC2626")
+    c.setFillColor(status_col)
+    c.setFont("Helvetica-Bold", 6.0)
+    c.drawString(gx + 1.6 * mm, gy + 1.4 * mm, str(ctx["status_label"]))
+
+    # Row 3 Right: MEMBER TYPE
+    col2_x = gx + gw * 0.48 + 1.5 * mm
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 3.9)
+    c.drawString(col2_x, gy + 4.5 * mm, "MEMBER TYPE")
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 5.8)
+    c.drawString(col2_x, gy + 1.4 * mm, _truncate_canvas_text(c, ctx["role_display"], "Helvetica-Bold", 5.8, gw * 0.52 - 3.0 * mm))
+
+    # Large, scanner-ready Barcode strip below photo & grid
+    bx, by, bw, bh = 3.4 * mm, 8.4 * mm, w - 6.8 * mm, 13.4 * mm
+    c.setFillColor(colors.white)
+    c.setStrokeColor(emerald)
+    c.setLineWidth(0.65)
+    c.roundRect(bx, by, bw, bh, 1.5 * mm, stroke=1, fill=1)
+    if ctx["bc_png"]:
+        try:
+            c.drawImage(ImageReader(io.BytesIO(ctx["bc_png"])), bx + 1.8 * mm, by + 3.2 * mm, bw - 3.6 * mm, bh - 3.8 * mm, mask="auto")
+        except Exception:
+            pass
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 6.4)
+    c.drawCentredString(w / 2.0, by + 0.9 * mm, str(ctx["member"].member_id or ""))
+
+    # Bottom footer text + app emblem
+    if ctx["app_logo_png"]:
+        try:
+            c.drawImage(ImageReader(io.BytesIO(ctx["app_logo_png"])), 4.0 * mm, 1.2 * mm, 4.6 * mm, 4.6 * mm, mask="auto")
+        except Exception:
+            pass
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 5.2)
+    c.drawString(10.2 * mm, 2.5 * mm, f"Powered by {ctx['app_name']}  |  {ctx['company_name']}")
+
+
+def _draw_pvc_back(c: rl_canvas.Canvas, ctx: dict):
+    w, h = PVC_CR80_W, PVC_CR80_H
+    emerald = colors.HexColor("#064E40")
+    gold = colors.HexColor("#EAB308")
+    ink = colors.HexColor("#0F172A")
+    muted = colors.HexColor("#475569")
+    border_col = colors.HexColor("#9AB5AD")
+
+    _draw_pvc_wave_chrome(c, w, h, ctx["palette"])
+
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 6.5)
+    c.drawCentredString(w / 2.0, h - 4.4 * mm, "BARCODE, VERIFICATION QR & RULES")
+    c.setFillColor(colors.HexColor("#FDE047"))
+    c.setFont("Helvetica-Bold", 5.1)
+    c.drawCentredString(w / 2.0, h - 7.8 * mm, "VALIDATED DIGITAL MEMBERSHIP CREDENTIAL")
+
+    # Left Column: Verification QR
+    qx, qy, qw, qh = 3.2 * mm, 15.6 * mm, 24.4 * mm, 26.8 * mm
+    c.setFillColor(colors.white)
+    c.setStrokeColor(border_col)
+    c.setLineWidth(0.6)
+    c.roundRect(qx, qy, qw, qh, 1.6 * mm, stroke=1, fill=1)
+
+    c.setFillColor(emerald)
+    c.roundRect(qx + 1.0 * mm, qy + qh - 5.2 * mm, qw - 2.0 * mm, 4.4 * mm, 1.1 * mm, stroke=0, fill=1)
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 5.3)
+    c.drawCentredString(qx + qw / 2.0, qy + qh - 3.6 * mm, "Verification QR")
+
+    if ctx["qr_png"]:
+        try:
+            qr_sz = 16.4 * mm
+            c.drawImage(ImageReader(io.BytesIO(ctx["qr_png"])), qx + (qw - qr_sz) / 2.0, qy + 4.0 * mm, qr_sz, qr_sz, mask="auto")
+        except Exception:
+            pass
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 4.4)
+    c.drawCentredString(qx + qw / 2.0, qy + 1.5 * mm, "Scan to verify online")
+
+    # Right Column: 4 Numbered Instructions
+    rx, ry, rw, rh = 29.0 * mm, 15.6 * mm, w - 32.2 * mm, 26.8 * mm
+    c.setFillColor(colors.white)
+    c.setStrokeColor(border_col)
+    c.setLineWidth(0.6)
+    c.roundRect(rx, ry, rw, rh, 1.6 * mm, stroke=1, fill=1)
+
+    c.setFillColor(colors.HexColor("#DCF0E5"))
+    c.roundRect(rx + 1.0 * mm, ry + rh - 4.7 * mm, rw - 2.0 * mm, 3.8 * mm, 1.0 * mm, stroke=0, fill=1)
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 4.8)
+    c.drawCentredString(rx + rw / 2.0, ry + rh - 3.3 * mm, "MEMBERSHIP VERIFICATION & INSTRUCTIONS")
+
+    instructions = [
+        ("1", "Online Verification:", "Scan QR to open the live verification portal & confirm authenticity."),
+        ("2", "Circulation Desk:", "Present this card / barcode while issuing or returning library books."),
+        ("3", "Loss or Damage:", "Strictly non-transferable. Report loss immediately to Library Admin."),
+        ("4", "Card Rules:", "Handle with care; tampering, heat damage, or alteration invalidates card."),
+    ]
+    cur_y = ry + rh - 7.3 * mm
+    for num, head_txt, body_txt in instructions:
+        c.setFillColor(emerald)
+        c.circle(rx + 3.2 * mm, cur_y + 0.7 * mm, 1.35 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.white)
+        c.setFont("Helvetica-Bold", 4.1)
+        c.drawCentredString(rx + 3.2 * mm, cur_y - 0.1 * mm, num)
+
+        c.setFillColor(emerald)
+        c.setFont("Helvetica-Bold", 4.2)
+        c.drawString(rx + 5.5 * mm, cur_y + 0.8 * mm, head_txt)
+        c.setFillColor(ink)
+        c.setFont("Helvetica", 3.9)
+        c.drawString(rx + 5.5 * mm, cur_y - 1.3 * mm, _truncate_canvas_text(c, body_txt, "Helvetica", 3.9, rw - 7.2 * mm))
+        cur_y -= 5.2 * mm
+
+    # Official Seal box + Authorized Librarian signature line
+    sx, sy, sw, sh = 3.2 * mm, 8.2 * mm, 24.4 * mm, 6.2 * mm
+    c.setFillColor(colors.HexColor("#FCFBF5"))
+    c.setStrokeColor(gold)
+    c.setLineWidth(0.7)
+    c.roundRect(sx, sy, sw, sh, 1.1 * mm, stroke=1, fill=1)
+    c.setFillColor(emerald)
+    c.setFont("Helvetica-Bold", 4.5)
+    c.drawCentredString(sx + sw / 2.0, sy + 3.6 * mm, "OFFICIAL")
+    c.drawCentredString(sx + sw / 2.0, sy + 1.4 * mm, "LIBRARY SEAL")
+
+    sig_x = 34.0 * mm
+    sig_w = w - 37.2 * mm
+    c.setStrokeColor(emerald)
+    c.setLineWidth(0.6)
+    c.line(sig_x, 12.2 * mm, sig_x + sig_w, 12.2 * mm)
+    c.setFillColor(ink)
+    c.setFont("Helvetica-Bold", 4.7)
+    c.drawCentredString(sig_x + sig_w / 2.0, 9.9 * mm, "Authorized Librarian")
+    c.setFillColor(muted)
+    c.setFont("Helvetica", 3.9)
+    c.drawCentredString(sig_x + sig_w / 2.0, 8.0 * mm, _truncate_canvas_text(c, f"Issuing Authority · {ctx['lib_name']}", "Helvetica", 3.9, sig_w))
+
+    # Footer
+    if ctx["app_logo_png"]:
+        try:
+            c.drawImage(ImageReader(io.BytesIO(ctx["app_logo_png"])), 6.0 * mm, 1.2 * mm, 4.8 * mm, 4.8 * mm, mask="auto")
+        except Exception:
+            pass
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 5.2)
+    c.drawCentredString(w / 2.0 + 3 * mm, 2.5 * mm, f"{ctx['app_name']}  |  {ctx['company_name']}")
+
+
+def build_member_pvc_pdf(
+    member,
+    library=None,
+    verify_url: str | None = None,
+    *,
+    side: str = "duplex",
+    request=None,
+) -> tuple[bytes, str]:
+    """Generate CR80 Double-Sided PVC Membership Card PDF (?side=front|back|duplex)."""
+    ctx = _extract_card_context(member, library=library, verify_url=verify_url, request=request)
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pagesize=(PVC_CR80_W, PVC_CR80_H))
+    c.setTitle(f"PVC Membership Card - {ctx['member'].member_id}")
+    c.setAuthor(ctx["lib_name"])
+
+    side_norm = (side or "duplex").strip().lower()
+    if side_norm == "front":
+        _draw_pvc_front(c, ctx)
+        c.showPage()
+    elif side_norm == "back":
+        _draw_pvc_back(c, ctx)
+        c.showPage()
+    else:
+        _draw_pvc_front(c, ctx)
+        c.showPage()
+        _draw_pvc_back(c, ctx)
+        c.showPage()
+
+    c.save()
+    filename = sanitize_filename(
+        f"membership_card_PVC_{member.member_id}_{side_norm}.pdf",
+        default="membership_card_PVC.pdf",
+    )
+    return buf.getvalue(), filename
+
+
+def _render_pvc_front_pil(ctx: dict):
+    from PIL import Image as PILImage, ImageDraw
+
+    W, H = 1012, 638
+    emerald = (6, 78, 64, 255)
+    gold = (234, 179, 8, 255)
+    cream = (250, 246, 236, 255)
+    ink = (15, 23, 42, 255)
+    border_col = (154, 181, 173, 255)
+    status_col = (21, 128, 61, 255) if ctx["is_active_member"] else (220, 38, 38, 255)
+
+    img = PILImage.new("RGBA", (W, H), cream)
+    draw = ImageDraw.Draw(img)
+
+    # Top header + gold lip
+    draw.rectangle((0, 0, W, 118), fill=emerald)
+    draw.rectangle((0, 118, W, 126), fill=gold)
+    # Bottom footer + gold lip
+    draw.rectangle((0, H - 82, W, H - 74), fill=gold)
+    draw.rectangle((0, H - 74, W, H), fill=emerald)
+
+    if ctx["lib_logo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["lib_logo_png"])) as logo_im:
+                logo_im = logo_im.convert("RGBA").resize((86, 86), PILImage.Resampling.LANCZOS)
+                img.paste(logo_im, (40, 16), logo_im)
+        except Exception:
+            pass
+    draw.line((146, 20, 146, 102), fill=gold, width=3)
+
+    f_htitle = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 22)
+    f_hlib = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 30)
+    f_lbl = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 15)
+    f_val = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 24)
+    f_val_sm = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 21)
+    f_code = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 25)
+    f_foot = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 19)
+
+    def _fit(text: str, font, max_px: int) -> str:
+        t = str(text or "")
+        while len(t) > 1 and draw.textlength(t, font=font) > max_px:
+            t = t[:-2] + "…"
+        return t
+
+    draw.text((168, 36), "MEMBER INFORMATION & CREDENTIALS", fill=(255, 255, 255, 255), font=f_htitle, anchor="lm")
+    draw.text((168, 78), _fit(ctx["lib_name"], f_hlib, W - 190), fill=(253, 224, 71, 255), font=f_hlib, anchor="lm")
+
+    # Left Photo + Right Info Grid (proportioned to give large scanner-ready barcode below)
+    px, py, pw, ph = 38, 142, 194, 226
+    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=14, fill=(62, 146, 204, 255), outline=emerald, width=3)
+    if ctx["photo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["photo_png"])) as p_im:
+                p_im = p_im.convert("RGBA")
+                p_im.thumbnail((pw - 8, ph - 8), PILImage.Resampling.LANCZOS)
+                img.paste(p_im, (px + (pw - p_im.width) // 2, py + (ph - p_im.height) // 2), p_im)
+        except Exception:
+            pass
+    else:
+        f_mono = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 56)
+        draw.text((px + pw // 2, py + ph // 2), (ctx["member"].full_name or "M")[:1].upper(), fill=(255, 255, 255, 255), font=f_mono, anchor="mm")
+
+    gx, gy, gw, gh = 248, 142, W - 286, 226
+    draw.rounded_rectangle((gx, gy, gx + gw, gy + gh), radius=14, fill=(252, 251, 247, 255), outline=border_col, width=3)
+    row_h = gh // 3
+    draw.line((gx, gy + row_h, gx + gw, gy + row_h), fill=(203, 213, 225, 255), width=2)
+    draw.line((gx, gy + 2 * row_h, gx + gw, gy + 2 * row_h), fill=(203, 213, 225, 255), width=2)
+    mid_x = gx + int(gw * 0.48)
+    draw.line((mid_x, gy + 2 * row_h, mid_x, gy + gh), fill=(203, 213, 225, 255), width=2)
+
+    draw.text((gx + 18, gy + 18), "MEMBER NAME", fill=emerald, font=f_lbl, anchor="lm")
+    draw.text((gx + 18, gy + 48), _fit(ctx["member"].full_name, f_val, gw - 36), fill=ink, font=f_val, anchor="lm")
+
+    draw.text((gx + 18, gy + row_h + 18), "MEMBERSHIP ID", fill=emerald, font=f_lbl, anchor="lm")
+    draw.text((gx + 18, gy + row_h + 48), _fit(ctx["member"].member_id, f_val_sm, gw - 36), fill=ink, font=f_val_sm, anchor="lm")
+
+    draw.text((gx + 18, gy + 2 * row_h + 18), "MEMBERSHIP STATUS", fill=emerald, font=f_lbl, anchor="lm")
+    draw.text((gx + 18, gy + 2 * row_h + 48), str(ctx["status_label"]), fill=status_col, font=f_val_sm, anchor="lm")
+
+    draw.text((mid_x + 16, gy + 2 * row_h + 18), "MEMBER TYPE", fill=emerald, font=f_lbl, anchor="lm")
+    draw.text((mid_x + 16, gy + 2 * row_h + 48), _fit(ctx["role_display"], f_val_sm, (gx + gw - mid_x) - 24), fill=ink, font=f_val_sm, anchor="lm")
+
+    # Enlarged Full-Width Barcode Strip
+    bx, by, bw, bh = 38, 382, W - 76, 166
+    draw.rounded_rectangle((bx, by, bx + bw, by + bh), radius=14, fill=(255, 255, 255, 255), outline=emerald, width=3)
+    if ctx["bc_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["bc_png"])) as bc_im:
+                bc_im = bc_im.convert("RGBA").resize((bw - 40, bh - 46), PILImage.Resampling.LANCZOS)
+                img.paste(bc_im, (bx + 20, by + 10), bc_im)
+        except Exception:
+            pass
+    draw.text((W // 2, by + bh - 18), str(ctx["member"].member_id or ""), fill=ink, font=f_code, anchor="mm")
+
+    if ctx["app_logo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["app_logo_png"])) as app_im:
+                app_im = app_im.convert("RGBA").resize((46, 46), PILImage.Resampling.LANCZOS)
+                img.paste(app_im, (42, H - 60), app_im)
+        except Exception:
+            pass
+    draw.text((104, H - 37), f"Powered by {ctx['app_name']}  |  {ctx['company_name']}", fill=(255, 255, 255, 255), font=f_foot, anchor="lm")
+    return img
+
+
+def _render_pvc_back_pil(ctx: dict):
+    from PIL import Image as PILImage, ImageDraw
+
+    W, H = 1012, 638
+    emerald = (6, 78, 64, 255)
+    gold = (234, 179, 8, 255)
+    cream = (250, 246, 236, 255)
+    ink = (15, 23, 42, 255)
+    border_col = (154, 181, 173, 255)
+
+    img = PILImage.new("RGBA", (W, H), cream)
+    draw = ImageDraw.Draw(img)
+
+    draw.rectangle((0, 0, W, 114), fill=emerald)
+    draw.rectangle((0, 114, W, 122), fill=gold)
+    draw.rectangle((0, H - 82, W, H - 74), fill=gold)
+    draw.rectangle((0, H - 74, W, H), fill=emerald)
+
+    f_htitle = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 24)
+    f_hsub = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 19)
+    f_pill = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 19)
+    f_cap = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 16)
+    f_rule_h = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 15)
+    f_rule_b = _load_pil_font(("arial.ttf", "DejaVuSans.ttf"), 14)
+    f_foot = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 19)
+
+    draw.text((W // 2, 38), "BARCODE, VERIFICATION QR & RULES", fill=(255, 255, 255, 255), font=f_htitle, anchor="mm")
+    draw.text((W // 2, 78), "VALIDATED DIGITAL MEMBERSHIP CREDENTIAL", fill=(253, 224, 71, 255), font=f_hsub, anchor="mm")
+
+    # Left QR Card
+    qx, qy, qw, qh = 36, 140, 286, 326
+    draw.rounded_rectangle((qx, qy, qx + qw, qy + qh), radius=14, fill=(255, 255, 255, 255), outline=border_col, width=3)
+    draw.rounded_rectangle((qx + 12, qy + 12, qx + qw - 12, qy + 56), radius=10, fill=emerald)
+    draw.text((qx + qw // 2, qy + 34), "Verification QR", fill=(255, 255, 255, 255), font=f_pill, anchor="mm")
+    if ctx["qr_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["qr_png"])) as qr_im:
+                qr_im = qr_im.convert("RGBA").resize((200, 200), PILImage.Resampling.LANCZOS)
+                img.paste(qr_im, (qx + (qw - 200) // 2, qy + 72), qr_im)
+        except Exception:
+            pass
+    draw.text((qx + qw // 2, qy + qh - 24), "Scan to verify online", fill=emerald, font=f_cap, anchor="mm")
+
+    # Right Instructions Card
+    rx, ry, rw, rh = 340, 140, W - 376, 326
+    draw.rounded_rectangle((rx, ry, rx + rw, ry + rh), radius=14, fill=(255, 255, 255, 255), outline=border_col, width=3)
+    draw.rounded_rectangle((rx + 12, ry + 12, rx + rw - 12, ry + 50), radius=9, fill=(220, 240, 229, 255))
+    draw.text((rx + rw // 2, ry + 31), "MEMBERSHIP VERIFICATION & INSTRUCTIONS", fill=emerald, font=f_rule_h, anchor="mm")
+
+    instructions = [
+        ("1", "Online Verification:", "Scan QR to open live portal & confirm authenticity."),
+        ("2", "Circulation Desk:", "Present this card / barcode when issuing or returning books."),
+        ("3", "Loss or Damage:", "Strictly non-transferable. Report loss immediately to Admin."),
+        ("4", "Card Rules:", "Handle carefully; tampering or heat damage invalidates card."),
+    ]
+    cy = ry + 78
+    for num, head_txt, body_txt in instructions:
+        draw.ellipse((rx + 18, cy - 11, rx + 42, cy + 13), fill=emerald)
+        draw.text((rx + 30, cy + 1), num, fill=(255, 255, 255, 255), font=f_cap, anchor="mm")
+        draw.text((rx + 54, cy - 4), head_txt, fill=emerald, font=f_rule_h, anchor="lm")
+        draw.text((rx + 54, cy + 20), body_txt, fill=ink, font=f_rule_b, anchor="lm")
+        cy += 60
+
+    # Seal & Librarian signature
+    draw.rounded_rectangle((36, 480, 322, 548), radius=10, fill=(252, 251, 245, 255), outline=gold, width=3)
+    draw.text((179, 502), "OFFICIAL", fill=emerald, font=f_rule_h, anchor="mm")
+    draw.text((179, 526), "LIBRARY SEAL", fill=emerald, font=f_rule_h, anchor="mm")
+
+    draw.line((390, 514, W - 56, 514), fill=emerald, width=3)
+    draw.text(((390 + W - 56) // 2, 534), "Authorized Librarian", fill=ink, font=f_rule_h, anchor="mm")
+
+    if ctx["app_logo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["app_logo_png"])) as app_im:
+                app_im = app_im.convert("RGBA").resize((46, 46), PILImage.Resampling.LANCZOS)
+                img.paste(app_im, (60, H - 60), app_im)
+        except Exception:
+            pass
+    draw.text((W // 2 + 20, H - 37), f"{ctx['app_name']}  |  {ctx['company_name']}", fill=(255, 255, 255, 255), font=f_foot, anchor="mm")
+    return img
+
+
+def build_member_pvc_png(
+    member,
+    library=None,
+    verify_url: str | None = None,
+    *,
+    side: str = "duplex",
+    request=None,
+) -> tuple[bytes, str]:
+    """Generate CR80 PVC Membership Card PNG (`side=front|back|duplex`, 300 DPI)."""
+    from PIL import Image as PILImage
+
+    ctx = _extract_card_context(member, library=library, verify_url=verify_url, request=request)
+    side_norm = (side or "duplex").strip().lower()
+    if side_norm == "front":
+        out_im = _render_pvc_front_pil(ctx)
+    elif side_norm == "back":
+        out_im = _render_pvc_back_pil(ctx)
+    else:
+        front_im = _render_pvc_front_pil(ctx)
+        back_im = _render_pvc_back_pil(ctx)
+        gap = 32
+        out_im = PILImage.new("RGBA", (front_im.width, front_im.height + back_im.height + gap), (241, 245, 249, 255))
+        out_im.paste(front_im, (0, 0), front_im)
+        out_im.paste(back_im, (0, front_im.height + gap), back_im)
+
+    out = io.BytesIO()
+    out_im.convert("RGB").save(out, format="PNG", optimize=True, dpi=(300, 300))
+    filename = sanitize_filename(
+        f"membership_card_PVC_{member.member_id}_{side_norm}.png",
+        default="membership_card_PVC.png",
+    )
+    return out.getvalue(), filename
+
+
+def _load_pil_font(names: tuple[str, ...], size: int):
+    from PIL import ImageFont
+
+    for fname in names:
+        try:
+            return ImageFont.truetype(fname, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def build_member_digital_png(
+    member,
+    library=None,
+    verify_url: str | None = None,
+    *,
+    request=None,
+) -> tuple[bytes, str]:
+    """
+    Generate the Single-Sided Landscape Digital Membership Card as a crisp
+    high-resolution PNG image (`1400 x 920 px`, 300 DPI) matching the card design
+    for instant member downloads and account-creation emails.
+    """
+    from PIL import Image as PILImage, ImageDraw
+
+    ctx = _extract_card_context(member, library=library, verify_url=verify_url, request=request)
+    W, H = 1400, 920
+    emerald = (6, 78, 64, 255)
+    gold = (201, 162, 39, 255)
+    gold_bright = (234, 179, 8, 255)
+    cream = (250, 249, 242, 255)
+    ink = (15, 23, 42, 255)
+    status_col = (21, 128, 61, 255) if ctx["is_active_member"] else (220, 38, 38, 255)
+
+    img = PILImage.new("RGBA", (W, H), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(img)
+
+    # Outer Gold + Inner Emerald borders
+    draw.rounded_rectangle((16, 16, W - 16, H - 16), radius=28, fill=(255, 255, 255, 255), outline=gold, width=8)
+    draw.rounded_rectangle((28, 28, W - 28, H - 28), radius=22, fill=(255, 255, 255, 255), outline=emerald, width=5)
+
+    # Dark Emerald top header + gold accent line
+    draw.rectangle((31, 31, W - 31, 200), fill=emerald)
+    draw.rectangle((31, 200, W - 31, 208), fill=gold_bright)
+
+    # Subtle open-book outline accent on right side of header
+    draw.arc((1140, 62, 1235, 165), start=200, end=340, fill=(18, 108, 90, 255), width=4)
+    draw.arc((1235, 62, 1330, 165), start=200, end=340, fill=(18, 108, 90, 255), width=4)
+
+    # Circular library logo on left + gold vertical divider
+    if ctx["lib_logo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["lib_logo_png"])) as logo_im:
+                logo_im = logo_im.convert("RGBA").resize((128, 128), PILImage.Resampling.LANCZOS)
+                img.paste(logo_im, (66, 51), logo_im)
+        except Exception:
+            pass
+    draw.line((228, 54, 228, 178), fill=gold_bright, width=4)
+
+    f_serif_lg = _load_pil_font(("timesbd.ttf", "georgia.ttf", "DejaVuSerif-Bold.ttf", "arialbd.ttf"), 56)
+    f_sub = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 27)
+    f_lbl = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 24)
+    f_val = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 29)
+    f_code = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 34)
+    f_pill = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 20)
+    f_cap = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 19)
+    f_foot = _load_pil_font(("timesbi.ttf", "georgiai.ttf", "DejaVuSerif-Italic.ttf", "ariali.ttf"), 25)
+
+    def _fit_text(text: str, font, max_px: int) -> str:
+        txt = str(text or "")
+        while len(txt) > 1 and draw.textlength(txt, font=font) > max_px:
+            txt = txt[:-2] + "…"
+        return txt
+
+    header_cx = (240 + W - 40) // 2
+    lib_upper = _fit_text(ctx["lib_name"].upper(), f_serif_lg, W - 310)
+    draw.text((header_cx, 96), lib_upper, fill=(255, 255, 255, 255), font=f_serif_lg, anchor="mm")
+    draw.text((header_cx, 158), "DIGITAL MEMBERSHIP CARD", fill=(253, 224, 71, 255), font=f_sub, anchor="mm")
+    draw.line((header_cx - 320, 158, header_cx - 210, 158), fill=gold_bright, width=3)
+    draw.line((header_cx + 210, 158, header_cx + 320, 158), fill=gold_bright, width=3)
+
+    # Middle Left: Photo box + vertical gold divider
+    px, py, pw, ph = 64, 232, 240, 266
+    draw.rounded_rectangle((px, py, px + pw, py + ph), radius=18, fill=(62, 146, 204, 255), outline=emerald, width=4)
+    if ctx["photo_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["photo_png"])) as p_im:
+                p_im = p_im.convert("RGBA")
+                p_im.thumbnail((pw - 12, ph - 12), PILImage.Resampling.LANCZOS)
+                ix = px + (pw - p_im.width) // 2
+                iy = py + (ph - p_im.height) // 2
+                img.paste(p_im, (ix, iy), p_im)
+        except Exception:
+            pass
+    else:
+        f_mono = _load_pil_font(("arialbd.ttf", "DejaVuSans-Bold.ttf"), 82)
+        draw.text((px + pw // 2, py + ph // 2), (ctx["member"].full_name or "M")[:1].upper(), fill=(255, 255, 255, 255), font=f_mono, anchor="mm")
+
+    draw.line((332, 236, 332, 494), fill=gold_bright, width=4)
+
+    # Middle Right: 4-Row Rounded Info Panel
+    dx, dy, dw, dh = 358, 232, W - 422, 266
+    draw.rounded_rectangle((dx, dy, dx + dw, dy + dh), radius=18, fill=cream, outline=emerald, width=4)
+    rows = [
+        ("M", "MEMBER NAME", ctx["member"].full_name, ink),
+        ("ID", "MEMBERSHIP ID", ctx["member"].member_id, ink),
+        ("✓", "STATUS", ctx["status_label"], status_col),
+        ("T", "MEMBER TYPE", ctx["role_display"], ink),
+    ]
+    row_h = dh / 4.0
+    for idx, (badge_ch, lbl, val, val_col) in enumerate(rows):
+        ry_top = int(dy + idx * row_h)
+        if idx > 0:
+            draw.line((dx + 16, ry_top, dx + dw - 16, ry_top), fill=(214, 224, 220, 255), width=2)
+        cy = int(ry_top + row_h / 2.0)
+        # Small emerald icon badge
+        draw.ellipse((dx + 20, cy - 16, dx + 52, cy + 16), fill=emerald)
+        draw.text((dx + 36, cy), badge_ch, fill=(255, 255, 255, 255), font=f_cap, anchor="mm")
+        draw.text((dx + 68, cy), lbl, fill=emerald, font=f_lbl, anchor="lm")
+        draw.text((dx + 324, cy), ":", fill=emerald, font=f_lbl, anchor="lm")
+        draw.text((dx + 352, cy), _fit_text(val, f_val, dw - 372), fill=val_col, font=f_val, anchor="lm")
+
+    # Lower Box: Barcode (Left) + Scan to Verify QR (Right)
+    bx, by, bw, bh = 64, 524, W - 128, 276
+    draw.rounded_rectangle((bx, by, bx + bw, by + bh), radius=18, fill=(255, 255, 255, 255), outline=emerald, width=4)
+    split_x = bx + bw - 300
+    draw.line((split_x, by + 20, split_x, by + bh - 20), fill=gold_bright, width=3)
+
+    if ctx["bc_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["bc_png"])) as bc_im:
+                bc_im = bc_im.convert("RGBA")
+                target_w = (split_x - bx) - 100
+                target_h = bh - 95
+                bc_im = bc_im.resize((target_w, target_h), PILImage.Resampling.LANCZOS)
+                img.paste(bc_im, (bx + 50, by + 24), bc_im)
+        except Exception:
+            pass
+    draw.text(((bx + split_x) // 2, by + bh - 38), str(ctx["member"].member_id or ""), fill=ink, font=f_code, anchor="mm")
+
+    qr_cx = split_x + 150
+    draw.rounded_rectangle((split_x + 28, by + 18, split_x + 272, by + 56), radius=9, fill=emerald)
+    draw.text((qr_cx, by + 37), "SCAN TO VERIFY", fill=(255, 255, 255, 255), font=f_pill, anchor="mm")
+    if ctx["qr_png"]:
+        try:
+            with PILImage.open(io.BytesIO(ctx["qr_png"])) as qr_im:
+                qr_im = qr_im.convert("RGBA").resize((170, 170), PILImage.Resampling.LANCZOS)
+                img.paste(qr_im, (qr_cx - 85, by + 64), qr_im)
+        except Exception:
+            pass
+    draw.text((qr_cx, by + bh - 22), "Full member details", fill=emerald, font=f_cap, anchor="mm")
+
+    # Bottom wave wings + attribution
+    draw.polygon([(31, H - 85), (170, H - 62), (310, H - 31), (31, H - 31)], fill=emerald)
+    draw.polygon([(W - 31, H - 85), (W - 170, H - 62), (W - 310, H - 31), (W - 31, H - 31)], fill=emerald)
+    draw.line((31, H - 85, W - 31, H - 85), fill=gold_bright, width=3)
+    draw.text((W // 2, H - 56), f"—  Powered by {ctx['app_name']} · {ctx['company_name']}  —", fill=emerald, font=f_foot, anchor="mm")
+
+    out = io.BytesIO()
+    img.convert("RGB").save(out, format="PNG", optimize=True, dpi=(300, 300))
+    filename = sanitize_filename(
+        f"membership_card_Digital_{member.member_id}.png",
+        default="membership_card_Digital.png",
+    )
+    return out.getvalue(), filename
+
+
 def build_member_id_card_pdf(
     member,
     library=None,
@@ -1597,9 +2389,19 @@ def build_member_id_card_pdf(
     *,
     side: str = "inside",
     bleed: bool = False,
+    card_type: str | None = None,
     request=None,
 ) -> tuple[bytes, str]:
-    """Alias dispatching to `build_member_membership_a5_pdf`."""
+    """
+    Generate PDF Membership Card (`pvc` CR80 PDF or `paper` A5 Landscape PDF).
+    Digital cards are strictly PNG-only and never generated as PDF.
+    """
+    req = (card_type or "").strip().lower()
+    if req == CARD_TYPE_PVC:
+        pvc_side = side if side in ("front", "back", "duplex") else "duplex"
+        return build_member_pvc_pdf(
+            member, library=library, verify_url=verify_url, side=pvc_side, request=request
+        )
     return build_member_membership_a5_pdf(
         member,
         library=library,
@@ -1608,6 +2410,56 @@ def build_member_id_card_pdf(
         bleed=bleed,
         request=request,
     )
+
+
+def build_member_card_asset(
+    member,
+    library=None,
+    verify_url: str | None = None,
+    *,
+    side: str = "inside",
+    bleed: bool = False,
+    card_type: str | None = None,
+    output_format: str | None = None,
+    request=None,
+) -> tuple[bytes, str, str]:
+    """
+    Generate membership card bytes along with `(filename, content_type)`:
+      - `digital` -> PNG ONLY (`image/png`, default card format)
+      - `pvc`     -> CR80 PDF (`application/pdf`, no extra pages) OR PNG (`image/png`)
+      - `paper`   -> A5 Landscape Foldable PDF ONLY (`application/pdf`)
+    """
+    resolved_type, allowed, _ = resolve_requested_card_type(library, card_type)
+    fmt = (output_format or "").strip().lower()
+    effective_type = resolved_type if (resolved_type and (allowed or card_type == resolved_type)) else CARD_TYPE_DIGITAL
+
+    if effective_type == CARD_TYPE_DIGITAL:
+        png_bytes, filename = build_member_digital_png(
+            member, library=library, verify_url=verify_url, request=request
+        )
+        return png_bytes, filename, "image/png"
+
+    if effective_type == CARD_TYPE_PVC:
+        pvc_side = side if side in ("front", "back", "duplex") else "duplex"
+        if fmt == "png":
+            png_bytes, filename = build_member_pvc_png(
+                member, library=library, verify_url=verify_url, side=pvc_side, request=request
+            )
+            return png_bytes, filename, "image/png"
+        pdf_bytes, filename = build_member_pvc_pdf(
+            member, library=library, verify_url=verify_url, side=pvc_side, request=request
+        )
+        return pdf_bytes, filename, "application/pdf"
+
+    pdf_bytes, filename = build_member_membership_a5_pdf(
+        member,
+        library=library,
+        verify_url=verify_url,
+        side=side,
+        bleed=bleed,
+        request=request,
+    )
+    return pdf_bytes, filename, "application/pdf"
 
 
 def _to_data_uri(png_bytes: bytes | None) -> str:
@@ -1625,9 +2477,17 @@ def build_member_card_preview_context(
 ) -> dict:
     """
     Return template context for the interactive Complete Preview Studio:
-      - Front Cover, Back Cover, Inside Left Panel, Inside Right Panel, and Folded Card Mockup.
+      - Digital Card (default when enabled), PVC Card (CR80 Front & Back), and A5 Paper Card.
     """
     ctx = _extract_card_context(member, library=library, verify_url=verify_url, request=request)
+    if library is None:
+        try:
+            library = getattr(getattr(member, "owner", None), "library", None)
+        except Exception:
+            library = None
+    card_formats = get_library_card_format_states(library)
+    enabled_card_types = [k for k in (CARD_TYPE_DIGITAL, CARD_TYPE_PVC, CARD_TYPE_PAPER) if card_formats[k]["enabled"]]
+    default_card_type = enabled_card_types[0] if enabled_card_types else None
     lib_initials = "".join(w[0].upper() for w in ctx["lib_name"].split()[:2]) or "LB"
     member_initial = (getattr(member, "full_name", "M") or "M")[:1].upper()
     return {
@@ -1639,4 +2499,7 @@ def build_member_card_preview_context(
         "app_logo_data_uri": _to_data_uri(ctx["app_logo_png"]),
         "qr_data_uri": _to_data_uri(ctx["qr_png"]),
         "barcode_data_uri": _to_data_uri(ctx["bc_png"]),
+        "card_formats": card_formats,
+        "enabled_card_types": enabled_card_types,
+        "default_card_type": default_card_type,
     }
