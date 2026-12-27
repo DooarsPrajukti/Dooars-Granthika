@@ -490,9 +490,12 @@ def build_member_backup_files(member, library) -> list[tuple[str, str, bytes]]:
     ]
 
     try:
-        from members.id_card import build_member_id_card_pdf
-        id_pdf, _ = build_member_id_card_pdf(member, library=library)
-        files.append(("library_id_card.pdf", "application/pdf", id_pdf))
+        from members.id_card import build_member_card_asset, resolve_requested_card_type
+        _, card_allowed, _ = resolve_requested_card_type(library, None)
+        if card_allowed:
+            card_bytes, card_filename, card_mime = build_member_card_asset(member, library=library)
+            ext = ".png" if card_mime == "image/png" or card_filename.lower().endswith(".png") else ".pdf"
+            files.append((f"library_id_card{ext}", card_mime, card_bytes))
     except Exception:
         pass
 

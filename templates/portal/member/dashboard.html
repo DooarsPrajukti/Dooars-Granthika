@@ -110,9 +110,11 @@
       <a href="{% url 'portal:id_card' %}" class="btn btn-secondary" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
         <i class="fas fa-eye"></i> View Card
       </a>
+      {% if portal_card_download_enabled %}
       <a href="{% url 'portal:id_card_download' %}" class="btn" style="background:#FFFFFF;color:#0E7490;border-color:#FFFFFF;">
         <i class="fas fa-download"></i> Download Card
       </a>
+      {% endif %}
       <a href="{{ member_card_verify_url }}" target="_blank" class="btn btn-secondary" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
         <i class="fas fa-qrcode"></i> View QR Verification
       </a>

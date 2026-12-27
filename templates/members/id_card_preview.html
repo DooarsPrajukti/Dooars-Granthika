@@ -8,10 +8,10 @@
     <div>
       <h1 style="margin:0;font-size:1.45rem;font-weight:800;color:#0F172A;">
         <i class="fas fa-id-card" style="color:#14532D;margin-right:0.4rem;"></i>
-        A5 Landscape Foldable Membership Card Studio
+        Membership Card Studio
       </h1>
       <p style="margin:0.25rem 0 0;color:#64748B;font-size:0.9rem;">
-        {{ member.full_name }} ({{ member.member_id }}) &mdash; Outside Front/Back Cover, Inside Member Spread &amp; Folded Booklet Preview
+        {{ member.full_name }} ({{ member.member_id }}) &mdash; Digital Card (PNG), PVC Card (CR80 PDF &amp; PNG) &amp; Normal Paper Card (A5 PDF)
       </p>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
@@ -25,6 +25,6 @@
   </div>
 
   {% url 'members:member_id_card' member.pk as studio_download_url %}
-  {% include "members/_id_card_studio.html" with card_ctx=card_ctx download_url=studio_download_url %}
+  {% include "members/_id_card_studio.html" with card_ctx=card_ctx download_url=studio_download_url can_download=True %}
 </div>
 {% endblock %}

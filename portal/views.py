@@ -119,6 +119,10 @@ def _portal_base_ctx(member: Member, library: Library) -> dict:
     from members.id_card import build_member_card_verify_url
     notifs = PortalNotification.objects.filter(member=member, library=library)
     unread_count = notifs.filter(is_read=False).count()
+    try:
+        download_allowed = bool(library.member_settings.enable_member_id_download)
+    except Exception:
+        download_allowed = True
     return {
         "member": member,
         "library": library,
@@ -126,6 +130,7 @@ def _portal_base_ctx(member: Member, library: Library) -> dict:
         "unread_notifications_count": unread_count,
         "recent_notifications": notifs[:6],
         "member_card_verify_url": build_member_card_verify_url(member),
+        "portal_card_download_enabled": download_allowed,
     }
 
 
@@ -1940,7 +1945,7 @@ def _any_portal_required(view_fn):
 
 @_any_portal_required
 def portal_id_card(request):
-    """Show the complete A5 Landscape ID card preview studio inside the portal layout."""
+    """Show the complete Membership Card Studio inside the portal layout."""
     from members.id_card import build_member_card_preview_context
 
     card_ctx = build_member_card_preview_context(
@@ -1948,10 +1953,14 @@ def portal_id_card(request):
         library=request.portal_library,
         request=request,
     )
+    try:
+        can_download = bool(request.portal_library.member_settings.enable_member_id_download)
+    except Exception:
+        can_download = True
     return render(request, "portal/id_card.html", {
-        "member": request.portal_member,
-        "library": request.portal_library,
+        **_portal_base_ctx(request.portal_member, request.portal_library),
         "card_ctx": card_ctx,
+        "can_download_id_card": can_download,
     })
 
 
@@ -1970,6 +1979,14 @@ def portal_id_card_download(request):
 
     member = request.portal_member
     library = request.portal_library
+    disposition = "inline" if (request.GET.get("disposition") or "").strip().lower() == "inline" else "attachment"
+    if disposition == "attachment":
+        try:
+            if not library.member_settings.enable_member_id_download:
+                return HttpResponseForbidden("Member ID Card download is disabled by your library administrator.")
+        except Exception:
+            pass
+
     requested_card_type = (request.GET.get("card_type") or "").strip().lower() or None
     resolved_type, allowed, reason = resolve_requested_card_type(library, requested_card_type)
     if not allowed or resolved_type is None:
@@ -2004,7 +2021,6 @@ def portal_id_card_download(request):
         output_format=out_fmt,
         request=request,
     )
-    disposition = "inline" if (request.GET.get("disposition") or "").strip().lower() == "inline" else "attachment"
     response = HttpResponse(asset_bytes, content_type=content_type)
     response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
     return response

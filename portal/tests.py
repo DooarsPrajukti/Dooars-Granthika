@@ -1164,3 +1164,10 @@ class NonAcademicSelfRegistrationAndQRCardTests(TestCase):
         dash_no_photo = self.client.get(reverse("portal:member_dashboard"))
         self.assertEqual(dash_no_photo.status_code, 200)
         self.assertNotContains(dash_no_photo, 'class="dg-profile-menu__avatar-img"')
+
+        # Turning off enable_member_id_download blocks portal download (403) while keeping inline View (200)
+        cfg = self.pub_lib.member_settings
+        cfg.enable_member_id_download = False
+        cfg.save(update_fields=["enable_member_id_download"])
+        self.assertEqual(self.client.get(reverse("portal:id_card_download")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("portal:id_card_download") + "?disposition=inline").status_code, 200)

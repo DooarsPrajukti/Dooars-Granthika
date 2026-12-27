@@ -1271,6 +1271,7 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
       <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=paper&side=duplex&disposition=inline" target="_blank" rel="noopener">
         <i class="fas fa-eye"></i> View Paper Card (PDF)
       </a>
+      {% if can_download|default_if_none:True %}
       <a class="dg-dl-btn dg-dl-primary" href="{{ download_url }}?card_type=paper&side=duplex">
         <i class="fas fa-book-open"></i> Complete Duplex PDF (Outside + Inside)
       </a>
@@ -1280,8 +1281,10 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
       <a class="dg-dl-btn dg-dl-secondary" href="{{ download_url }}?card_type=paper&side=inside">
         <i class="fas fa-id-card"></i> Inside Design PDF (Side B)
       </a>
+      {% endif %}
     </div>
 
+    {% if can_download|default_if_none:True %}
     <div class="dg-dl-grid">
       <a class="dg-dl-btn dg-dl-bleed" href="{{ download_url }}?card_type=paper&side=outside&bleed=1">
         <i class="fas fa-print"></i> Press Outside (+3mm Bleed &amp; Crop Marks)
@@ -1293,6 +1296,7 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
         <i class="fas fa-print"></i> Press Duplex (+3mm Bleed &amp; Crop Marks)
       </a>
     </div>
+    {% endif %}
   </div>
 
   <!-- 1. Folded Final Card Interactive Mockup -->
@@ -1710,6 +1714,7 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
         <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=pvc&side=duplex&format=pdf&disposition=inline" target="_blank" rel="noopener">
           <i class="fas fa-eye"></i> View PVC PDF
         </a>
+        {% if can_download|default_if_none:True %}
         <a class="dg-dl-btn dg-dl-primary" href="{{ download_url }}?card_type=pvc&side=duplex&format=pdf">
           <i class="fas fa-id-card"></i> Download Duplex PVC PDF (Front + Back)
         </a>
@@ -1719,11 +1724,13 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
         <a class="dg-dl-btn dg-dl-secondary" href="{{ download_url }}?card_type=pvc&side=back&format=pdf">
           <i class="fas fa-file-pdf"></i> Back Side PDF
         </a>
+        {% endif %}
       </div>
       <div class="dg-dl-grid">
         <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=pvc&side=front&format=png&disposition=inline" target="_blank" rel="noopener">
           <i class="fas fa-eye"></i> View PVC Front PNG
         </a>
+        {% if can_download|default_if_none:True %}
         <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=pvc&side=front&format=png">
           <i class="fas fa-image"></i> Download Front PNG
         </a>
@@ -1733,6 +1740,7 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
         <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=pvc&side=duplex&format=png">
           <i class="fas fa-images"></i> Download Duplex PNG (Front + Back)
         </a>
+        {% endif %}
       </div>
     </div>
 
@@ -1868,9 +1876,11 @@ Expects `card_ctx` (from `members.id_card.build_member_card_preview_context`) an
         <a class="dg-dl-btn dg-dl-outline" href="{{ download_url }}?card_type=digital&disposition=inline" target="_blank" rel="noopener">
           <i class="fas fa-eye"></i> View Digital Card (PNG)
         </a>
+        {% if can_download|default_if_none:True %}
         <a class="dg-dl-btn dg-dl-primary" href="{{ download_url }}?card_type=digital">
           <i class="fas fa-download"></i> Download Digital Card (PNG)
         </a>
+        {% endif %}
       </div>
     </div>
 

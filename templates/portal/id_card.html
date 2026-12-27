@@ -5,7 +5,7 @@
 <div style="max-width:1100px;margin:0 auto;">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:1.1rem;">
     <p style="color:var(--muted);line-height:1.55;margin:0;">
-      Preview and print your <strong>A5 Landscape Foldable Library Membership Card</strong> (Side A Outside Cover, Side B Inside Particulars &amp; Folded Booklet Mockup).
+      Preview and download your enabled <strong>Library Membership Card</strong> formats (Digital PNG Card, CR80 PVC Card, and A5 Foldable Paper Card).
     </p>
     <a class="btn btn-secondary" href="{% if member.role == 'student' %}{% url 'portal:student_dashboard' %}{% elif member.role == 'teacher' %}{% url 'portal:teacher_dashboard' %}{% else %}{% url 'portal:member_dashboard' %}{% endif %}">
       <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Dashboard
@@ -13,6 +13,6 @@
   </div>
 
   {% url 'portal:id_card_download' as portal_download_url %}
-  {% include "members/_id_card_studio.html" with card_ctx=card_ctx download_url=portal_download_url %}
+  {% include "members/_id_card_studio.html" with card_ctx=card_ctx download_url=portal_download_url can_download=can_download_id_card %}
 </div>
 {% endblock %}

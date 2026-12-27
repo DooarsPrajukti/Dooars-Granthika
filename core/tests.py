@@ -135,7 +135,8 @@ class GoogleDriveBackupTests(TestCase):
             self.assertIn("registration_profile.json", names)
             self.assertIn("transactions_and_loans.csv", names)
             self.assertIn("fines_and_payments.csv", names)
-            self.assertIn("library_id_card.pdf", names)
+            self.assertIn("library_id_card.png", names)
+            self.assertTrue(zf.read("library_id_card.png").startswith(b"\x89PNG"))
             self.assertIn("clearance_certificate.pdf", names)
             self.assertIn("Clean Code", zf.read("transactions_and_loans.csv").decode("utf-8-sig"))
 
