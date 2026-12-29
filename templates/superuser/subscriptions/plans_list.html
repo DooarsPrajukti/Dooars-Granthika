@@ -70,7 +70,10 @@
       </div>
       {% if request.user.is_superuser %}<div style="display:flex; gap:8px;">
         <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm" style="flex:1; justify-content:center;">Edit</a>
-        <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm btn-icon" title="Delete">
+        <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm btn-icon" title="Delete"
+           data-dg-confirm="Delete subscription plan &quot;{{ plan.name|escapejs }}&quot;?"
+           data-dg-confirm-title="Delete Plan"
+           data-dg-confirm-post="1">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
         </a>
       </div>
@@ -117,7 +120,10 @@
             <div class="td-actions">
               <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary btn-sm">Edit</a>
               <a href="{% url 'superuser:plan_duplicate' plan.pk %}" class="btn btn-ghost btn-sm">Duplicate</a>
-              <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm">Delete</a>
+              <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-ghost btn-sm"
+                 data-dg-confirm="Delete subscription plan &quot;{{ plan.name|escapejs }}&quot;?"
+                 data-dg-confirm-title="Delete Plan"
+                 data-dg-confirm-post="1">Delete</a>
             </div>
           </td>{% endif %}
         </tr>

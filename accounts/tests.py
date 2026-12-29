@@ -94,20 +94,35 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertIn(lib.user.username, mail.outbox[-1].body)
         self.assertIn(lib.library_code, mail.outbox[-1].body)
 
-        # Library Code & Email ID are BOTH rejected for Admin on Admin Sign-In and unified Sign-In
+        from django.core.cache import cache
+        cache.clear()
+        # Library Code is rejected on Admin Sign-In and unified Sign-In; Admin Email is rejected on unified Sign-In
         before_count = len(mail.outbox)
         self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": lib.library_code})
-        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": "libadmin@example.com"})
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": lib.library_code})
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "libadmin@example.com"})
         self.assertEqual(len(mail.outbox), before_count)
 
+        # Login via dedicated Admin button using Registered Email + OTP succeeds
+        self.client.post(reverse("accounts:admin_signin"), {
+            "action": "send_otp",
+            "username": "libadmin@example.com",
+        })
+        self.assertEqual(len(mail.outbox), before_count + 1)
+        otp_adm_email = _extract_otp(mail.outbox[-1])
+        login_adm_email = self.client.post(reverse("accounts:admin_signin"), {
+            "otp_code": otp_adm_email,
+        })
+        self.assertRedirects(login_adm_email, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.client.post(reverse("accounts:signout"))
+
         # Login via dedicated Admin button using User ID + OTP succeeds
+        before_uid_count = len(mail.outbox)
         self.client.post(reverse("accounts:admin_signin"), {
             "action": "send_otp",
             "username": lib.user.username,
         })
-        self.assertEqual(len(mail.outbox), before_count + 1)
+        self.assertEqual(len(mail.outbox), before_uid_count + 1)
         otp_adm = _extract_otp(mail.outbox[-1])
         login_adm = self.client.post(reverse("accounts:admin_signin"), {
             "otp_code": otp_adm,
@@ -215,14 +230,10 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         })
         self.assertEqual(len(mail.outbox), 0)
 
-        # Roll Number and Student Email ID MUST be rejected on unified Sign In
+        # Roll Number MUST be rejected on unified Sign In
         self.client.post(reverse("accounts:signin"), {
             "action": "send_otp",
             "username": "ROLL2026-07",
-        })
-        self.client.post(reverse("accounts:signin"), {
-            "action": "send_otp",
-            "username": "ananya@example.com",
         })
         self.assertEqual(len(mail.outbox), 0)
 
@@ -242,6 +253,22 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
             "otp_code": otp1,
         })
         self.assertRedirects(resp1, reverse("portal:student_dashboard"))
+        self.client.post(reverse("portal:portal_logout"))
+
+        # Login using Student Registered Email + Email OTP ALSO routes straight to Student Dashboard
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {
+            "action": "send_otp",
+            "username": "ananya@example.com",
+        })
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
+        otp_email = _extract_otp(mail.outbox[-1])
+        resp_email = self.client.post(reverse("accounts:signin"), {
+            "action": "verify_otp",
+            "otp_code": otp_email,
+        })
+        self.assertRedirects(resp_email, reverse("portal:student_dashboard"))
         self.assertEqual(mail.outbox[-1].to, ["ananya@example.com"])
         self.assertIn("Login Confirmation", mail.outbox[-1].subject)
         self.assertIn(portal_user.username, mail.outbox[-1].body)
@@ -569,9 +596,9 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         lib.rules.save()
         self.client.force_login(admin_user)
 
-        # Add page shows ONLY Active in status dropdown (no inactive/passout/retired options)
+        # Add page omits the Status dropdown (new Teacher/Student/General members start Active automatically)
         add_html = self.client.get(reverse("members:member_add")).content.decode("utf-8")
-        self.assertIn('<option value="active" selected>Active</option>', add_html)
+        self.assertNotIn('<select id="status"', add_html)
         self.assertNotIn('<option value="inactive"', add_html)
         self.assertNotIn('<option value="passout"', add_html)
         self.assertNotIn('<option value="retired"', add_html)
@@ -594,8 +621,9 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertEqual(bad_stu.status_code, 200)
         self.assertFalse(Member.objects.filter(owner=admin_user, email="rohan.stu@example.com").exists())
 
-        ok_stu = self.client.post(reverse("members:member_add"), {**stu_payload, "status": "active"})
+        ok_stu = self.client.post(reverse("members:member_add"), stu_payload)
         stu = Member.objects.get(owner=admin_user, email="rohan.stu@example.com")
+        self.assertEqual(stu.status, "active")
         self.assertRedirects(ok_stu, reverse("members:member_detail", args=[stu.pk]))
 
         stu_edit_active = self.client.get(reverse("members:member_edit", args=[stu.pk])).content.decode("utf-8")
@@ -977,6 +1005,28 @@ class PasswordlessOTPLibraryAndPortalTests(TestCase):
         self.assertRedirects(login_b, "/authentication/admin_dashboard/", fetch_redirect_response=False)
         self.client.post(reverse("accounts:signout"))
 
+        # Shared admin email signs in via OTP and opens Library Selector for Alpha / Beta Library
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": shared_email})
+        self.assertEqual(len(mail.outbox), 1)
+        otp_shared_adm = _extract_otp(mail.outbox[-1])
+        verify_shared = self.client.post(
+            reverse("accounts:admin_signin"),
+            {"action": "verify_otp", "otp_code": otp_shared_adm},
+        )
+        self.assertRedirects(verify_shared, reverse("accounts:select_library"), fetch_redirect_response=False)
+        sel_adm_page = self.client.get(reverse("accounts:select_library"))
+        self.assertEqual(sel_adm_page.status_code, 200)
+        sel_adm_html = sel_adm_page.content.decode("utf-8")
+        self.assertIn("Alpha Library", sel_adm_html)
+        self.assertIn("Beta Library", sel_adm_html)
+        choose_alpha = self.client.post(reverse("accounts:select_library"), {"library_id": str(lib_a.pk)})
+        self.assertRedirects(choose_alpha, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), lib_a.user_id)
+        self.client.post(reverse("accounts:signout"))
+        from django.core.cache import cache
+        cache.clear()
+
         # 2. Same email can be used for members across different libraries (e.g., Lib A & Lib B)
         member_email = "multi.lib.student@example.com"
         m_a = Member.objects.create(
@@ -1105,6 +1155,7 @@ class MultiLibraryEmailLoginTests(TestCase):
                 "is_active": True,
                 "is_draft": False,
                 "duration_days": 30,
+                "allow_student_portal": True,
                 "allow_teacher_portal": True,
                 "allow_member_portal": True,
             },
@@ -1366,10 +1417,219 @@ class MultiLibraryEmailLoginTests(TestCase):
         self.assertEqual(int(self.client.session["_auth_user_id"]), u_card.pk)
         self.client.post(reverse("portal:portal_logout"))
 
-        # Student email & Admin email remain blocked cleanly (zero OTPs sent)
+        # Admin email on Member Sign In & Member email on Admin Sign In remain blocked cleanly (zero OTPs sent)
         mail.outbox.clear()
-        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "stu.only@example.com"})
         self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "lib_card1@example.com"})
         self.client.post(reverse("accounts:admin_signin"), {"action": "send_otp", "username": "card.shared@example.com"})
         self.assertEqual(len(mail.outbox), 0)
+
+        # Sign-In page displays clear guide covering Students, Teachers, and General Members
+        signin_html = self.client.get(reverse("accounts:signin")).content.decode("utf-8")
+        self.assertIn("Sign-In Instructions", signin_html)
+        self.assertIn("Student ID", signin_html)
+        self.assertIn("Teacher ID", signin_html)
+        self.assertIn("Member ID", signin_html)
+        self.assertIn("Registered Email", signin_html)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_student_email_single_and_multi_library_selection(self, _mock_mail):
+        _, lib1 = self._create_library("stulib1", "Lakeside School Library", institute_type="college_library")
+        self._create_member(lib1, member_id="STU-CARD-99", email="stu.only@example.com", role="student", suffix="S1")
+
+        # Single-library Student Email login logs straight into Student Dashboard
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "stu.only@example.com"})
+        self.assertEqual(len(mail.outbox), 1)
+        r_stu_single = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": _extract_otp(mail.outbox[0])},
+        )
+        self.assertRedirects(r_stu_single, reverse("portal:student_dashboard"), fetch_redirect_response=False)
+        self.client.post(reverse("portal:portal_logout"))
+
+        # Multi-library Student Email login opens Select Your Library and routes to Student Dashboard
+        _, inst1 = self._create_library("insts1", "Sunrise College Library", institute_type="college_library")
+        _, inst2 = self._create_library("insts2", "Riverbend School Library", institute_type="college_library")
+        u_s1, _ = self._create_member(inst1, member_id="SUN-STU-01", email="stu.multi@example.com", role="student", suffix="SM1")
+        u_s2, _ = self._create_member(inst2, member_id="RIV-STU-01", email="stu.multi@example.com", role="student", suffix="SM2")
+
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": "stu.multi@example.com"})
+        self.assertEqual(len(mail.outbox), 1)
+        r_stu_multi = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": _extract_otp(mail.outbox[0])},
+        )
+        self.assertRedirects(r_stu_multi, reverse("accounts:select_library"), fetch_redirect_response=False)
+        sel_html = self.client.get(reverse("accounts:select_library")).content.decode("utf-8")
+        self.assertIn("Sunrise College Library", sel_html)
+        self.assertIn("Riverbend School Library", sel_html)
+        self.assertIn("SUN-STU-01", sel_html)
+        self.assertIn("RIV-STU-01", sel_html)
+
+        r_enter_s2 = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(inst2.pk)},
+        )
+        self.assertRedirects(r_enter_s2, reverse("portal:student_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_s2.pk)
+        r_switch_s1 = self.client.post(
+            reverse("accounts:select_library"),
+            {"action": "select", "library_id": str(inst1.pk)},
+        )
+        self.assertRedirects(r_switch_s1, reverse("portal:student_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_s1.pk)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_same_college_cannot_share_email_between_teacher_and_student(self, _mock_mail):
+        from django.core.exceptions import ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from members.forms import StudentMemberForm, TeacherMemberForm, parse_member_import_rows
+
+        _, col_a = self._create_library("cola", "College A", institute_type="college_library")
+        _, col_b = self._create_library("colb", "College B", institute_type="college_library")
+
+        shared_email = "person.role@college.edu"
+
+        # Create a Teacher in College A with shared_email
+        self._create_member(
+            col_a,
+            member_id="COLA-TCH-01",
+            email=shared_email,
+            role="teacher",
+            suffix="TA",
+        )
+
+        # 1. Creating a Student with the same email (even mixed case) in College A MUST fail via StudentMemberForm
+        stu_dup_form = StudentMemberForm(
+            data={
+                "first_name": "Ritu",
+                "last_name": "Pal",
+                "email": "Person.Role@College.EDU",
+                "phone": "9876543210",
+                "date_of_birth": "2004-05-05",
+                "gender": "F",
+                "new_department": "Physics",
+                "new_course": "B.Sc",
+                "new_year": "1st Year",
+                "roll_number": "PHY-101",
+                "admission_year": "2025",
+                "status": "active",
+            },
+            user=col_a.user,
+        )
+        self.assertFalse(stu_dup_form.is_valid())
+        self.assertIn("email", stu_dup_form.errors)
+
+        # 2. Direct model validation (Member.clean) also rejects Student/Teacher email collision in College A
+        stu_model = Member(
+            owner=col_a.user,
+            role="student",
+            first_name="Ritu",
+            last_name="Pal",
+            email="PERSON.ROLE@college.edu",
+            phone="9876543210",
+            date_of_birth=date(2004, 5, 5),
+            gender="F",
+        )
+        with self.assertRaises(ValidationError) as ctx:
+            stu_model.clean()
+        self.assertIn("email", ctx.exception.message_dict)
+
+        # 3. Bulk CSV import in College A marks a Student row with that Teacher's email as duplicate
+        csv_dup = SimpleUploadedFile(
+            "members.csv",
+            (
+                "First Name,Last Name,Email,Phone,Date of Birth,Gender,Role,Department,Course,Academic Year,Roll Number,Admission Year\n"
+                f"Ritu,Pal,{shared_email},9876543210,2004-05-05,F,student,Physics,B.Sc,1st Year,PHY-101,2025\n"
+            ).encode("utf-8"),
+            content_type="text/csv",
+        )
+        parsed = parse_member_import_rows(csv_dup, col_a.user, default_role="student")
+        self.assertEqual(parsed[0]["status"], "duplicate")
+
+        # 4. Inversely, once College B has a Student with email2, College B cannot add a Teacher with email2
+        email2 = "reverse.role@college.edu"
+        self._create_member(col_b, member_id="COLB-STU-01", email=email2, role="student", suffix="SB")
+        tch_dup_form = TeacherMemberForm(
+            data={
+                "first_name": "Prof",
+                "last_name": "Sen",
+                "email": "REVERSE.ROLE@COLLEGE.EDU",
+                "phone": "9876543299",
+                "date_of_birth": "1982-02-02",
+                "gender": "M",
+                "new_department": "Math",
+                "status": "active",
+            },
+            user=col_b.user,
+        )
+        self.assertFalse(tch_dup_form.is_valid())
+        self.assertIn("email", tch_dup_form.errors)
+
+        # 5. Across DIFFERENT colleges, Teacher in College A and Student in College B MAY share email + use Select Your Library
+        u_stu_b, _ = self._create_member(col_b, member_id="COLB-STU-02", email=shared_email, role="student", suffix="SCB")
+        mail.outbox.clear()
+        self.client.post(reverse("accounts:signin"), {"action": "send_otp", "username": shared_email})
+        self.assertEqual(len(mail.outbox), 1)
+        r_ver = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": _extract_otp(mail.outbox[0])},
+        )
+        self.assertRedirects(r_ver, reverse("accounts:select_library"), fetch_redirect_response=False)
+        sel_html = self.client.get(reverse("accounts:select_library")).content.decode("utf-8")
+        self.assertIn("College A", sel_html)
+        self.assertIn("College B", sel_html)
+        r_b = self.client.post(reverse("accounts:select_library"), {"action": "select", "library_id": str(col_b.pk)})
+        self.assertRedirects(r_b, reverse("portal:student_dashboard"), fetch_redirect_response=False)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), u_stu_b.pk)
+
+    @patch("core.email_service.send_basic_email", side_effect=_sync_send_basic_email)
+    def test_otp_alert_single_name_only_and_logout_toast_not_stuck_on_signin(self, _mock_mail):
+        _, lib = self._create_library("notif1", "Clean Alert Library", institute_type="college_library")
+        user_obj, _ = self._create_member(
+            lib,
+            member_id="CLN-STU-01",
+            email="clean.student@example.com",
+            role="student",
+            suffix="Clean",
+        )
+
+        # 1. Send OTP -> single OTP banner with owner's name, NO duplicate green/blue alerts, NO email address shown
+        mail.outbox.clear()
+        r_send = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "send_otp", "username": "CLN-STU-01"},
+        )
+        self.assertEqual(r_send.status_code, 200)
+        html_send = r_send.content.decode("utf-8")
+        self.assertEqual(html_send.count("6-digit OTP"), 1)
+        self.assertIn("Aarav MClean", html_send)
+        self.assertNotIn("clean.student@example.com", html_send)
+        self.assertNotIn("cl***", html_send)
+        self.assertNotIn("A 6-digit login OTP has been sent to", html_send)
+
+        # Verify OTP -> enter portal -> portal alert carries data-auto-dismiss="4000"
+        otp = _extract_otp(mail.outbox[0])
+        r_ver = self.client.post(
+            reverse("accounts:signin"),
+            {"action": "verify_otp", "otp_code": otp},
+            follow=True,
+        )
+        self.assertEqual(r_ver.status_code, 200)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user_obj.pk)
+        self.assertIn('data-auto-dismiss="4000"', r_ver.content.decode("utf-8"))
+
+        # Logout -> redirected to Home which consumes the logout message cleanly for auto-dismissing toast
+        r_out = self.client.post(reverse("portal:portal_logout"), follow=True)
+        self.assertEqual(r_out.status_code, 200)
+        out_html = r_out.content.decode("utf-8")
+        self.assertIn("dgPublicMessageQueue", out_html)
+        self.assertIn("Signed out of portal.", out_html)
+
+        # Visiting Sign In immediately afterward has NO leftover logout alert stuck on screen
+        r_signin_after = self.client.get(reverse("accounts:signin"))
+        self.assertNotIn("Signed out of portal.", r_signin_after.content.decode("utf-8"))
+
+
 

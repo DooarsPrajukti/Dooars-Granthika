@@ -898,6 +898,218 @@ def transaction_detail(request, pk):
 #   ✔ Auto-fine setting respected when creating fines (Rule 7)
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _execute_book_issue(
+    request,
+    library,
+    member,
+    book,
+    book_copy=None,
+    issue_date: date | None = None,
+    notes: str = "",
+):
+    """
+    Canonical atomic book-issue validation + transaction creation helper.
+    Shared by both Manual Issue and Two-Step Barcode Scan to Issue.
+    Returns (txn, error_message, http_status).
+    """
+    from books.models import BookCopy as _IssueBC
+    from members.models import Member as _IssueMember
+    from portal.models import BookPreBooking, PortalNotification
+    from portal.services import create_portal_notification, fulfill_prebooking_on_issue
+
+    rules = _get_library_rules(library)
+    if not rules:
+        return None, "Library rule settings not configured.", 400
+
+    issue_date = issue_date or date.today()
+    borrowing_period = Decimal(str(rules.borrowing_period if rules.borrowing_period is not None else "14"))
+    fine_rate_per_day = rules.late_fine or Decimal("0.00")
+
+    if issue_date > date.today() and not _advance_booking_allowed(library):
+        return (
+            None,
+            "Cannot issue — advance booking (future issue date) is disabled. "
+            "Enable it in Settings → Fine & Loans → Allow Advance Booking.",
+            400,
+        )
+
+    due_date, due_at = compute_due_schedule(issue_date, borrowing_period, library=library)
+
+    with db_transaction.atomic():
+        locked_member = _IssueMember.objects.select_for_update().get(pk=member.pk, owner=library.user)
+
+        if _member_is_blocked(locked_member):
+            return (
+                None,
+                f"Cannot issue — {locked_member.first_name} {locked_member.last_name}'s account "
+                f"is blocked. They must return all overdue books first.",
+                400,
+            )
+
+        if getattr(locked_member, "status", "active") != "active":
+            return (
+                None,
+                f"{locked_member.first_name} {locked_member.last_name} is not an active member "
+                f"(status: {locked_member.get_status_display()}).",
+                400,
+            )
+
+        if getattr(locked_member, "is_membership_expired", False):
+            return (
+                None,
+                f"Cannot issue — {locked_member.first_name} {locked_member.last_name}'s membership expired on "
+                f"{locked_member.membership_expires_at.strftime('%d %b %Y')}. Renew membership first.",
+                400,
+            )
+
+        if _member_has_overdue_loan(locked_member, library):
+            return (
+                None,
+                f"Cannot issue — {locked_member.first_name} {locked_member.last_name} has "
+                f"overdue books. They must return all overdue loans before borrowing new books.",
+                400,
+            )
+
+        has_fine, fine_total = _has_unpaid_fine_for_member(locked_member, library)
+        if has_fine:
+            return (
+                None,
+                f"Cannot issue — {locked_member.first_name} {locked_member.last_name} "
+                f"has an unpaid fine of ₹{fine_total}. Please clear it first.",
+                400,
+            )
+
+        borrow_limit = _get_borrow_limit(library, locked_member)
+        if borrow_limit:
+            active_loans = Transaction.objects.for_library(library).filter(
+                member=locked_member,
+                status__in=(Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE),
+            ).count()
+            if active_loans >= borrow_limit:
+                return (
+                    None,
+                    f"Cannot issue — {locked_member.first_name} {locked_member.last_name} "
+                    f"has reached their borrow limit ({borrow_limit} books).",
+                    400,
+                )
+
+        if book_copy is not None:
+            locked_copy = _IssueBC.objects.select_for_update().get(pk=book_copy.pk, book__owner=library.user)
+            if locked_copy.status != _IssueBC.Status.AVAILABLE:
+                return (
+                    None,
+                    f'Book copy "{locked_copy.copy_id}" is not available (status: {locked_copy.get_status_display()}).',
+                    409,
+                )
+            active_copy_txn = Transaction.objects.for_library(library).filter(
+                book_copy=locked_copy,
+                status__in=(
+                    Transaction.STATUS_ISSUED,
+                    Transaction.STATUS_OVERDUE,
+                    Transaction.STATUS_OVERDUE_SETTLED,
+                ),
+            ).exists()
+            if active_copy_txn:
+                return (
+                    None,
+                    f'Book copy "{locked_copy.copy_id}" already has an active issue transaction.',
+                    409,
+                )
+            protected_hold = (
+                BookPreBooking.objects.select_for_update()
+                .filter(
+                    library=library,
+                    book_copy=locked_copy,
+                    status=BookPreBooking.STATUS_READY,
+                )
+                .filter(Q(expires_at__isnull=True) | Q(expires_at__gte=date.today()))
+                .first()
+            )
+            if protected_hold and protected_hold.member_id != locked_member.pk:
+                return (
+                    None,
+                    "This copy is held for another member's confirmed pre-booking.",
+                    409,
+                )
+            book_copy = locked_copy
+            book = locked_copy.book
+        else:
+            from books.models import Book as _IssueBook
+            book = _IssueBook.objects.select_for_update().get(pk=book.pk, owner=library.user)
+            if book.available_copy_count <= 0:
+                return (
+                    None,
+                    f'No available copies of "{book.title}" are in stock.',
+                    409,
+                )
+
+        txn = Transaction.objects.create(
+            library            = library,
+            member             = locked_member,
+            book               = book,
+            book_copy          = book_copy,
+            issue_date         = issue_date,
+            due_date           = due_date,
+            due_at             = due_at,
+            loan_duration_days = borrowing_period,
+            fine_rate_per_day  = fine_rate_per_day,
+            status             = Transaction.STATUS_ISSUED,
+            issued_by          = request.user.get_full_name() or request.user.username,
+            notes              = notes or "",
+        )
+
+        if book_copy is not None:
+            book_copy.status = _IssueBC.Status.BORROWED
+            book_copy.borrowed_at = timezone.now()
+            book_copy.returned_at = None
+            book_copy.save(update_fields=["status", "borrowed_at", "returned_at", "updated_at"])
+        else:
+            if hasattr(book, "available_copies"):
+                book.available_copies = max(0, book.available_copies - 1)
+                book.save(update_fields=["available_copies"])
+
+    try:
+        fulfill_prebooking_on_issue(library, book, locked_member, book_copy=book_copy)
+    except Exception:
+        pass
+
+    due_str = (
+        timezone.localtime(due_at, _get_library_tz(library)).strftime("%d %B %Y, %I:%M:%S %p")
+        if due_at
+        else due_date.strftime("%d %B %Y")
+    )
+
+    publish_live_update(
+        library.pk,
+        "transactions",
+        "created",
+        member_id=locked_member.pk,
+    )
+
+    create_portal_notification(
+        library=library,
+        member=locked_member,
+        title=f"Book issued: {book.title}",
+        message=(
+            f'"{book.title}" has been issued to you. '
+            f"Please return it by {due_str}."
+        ),
+        notif_type=PortalNotification.TYPE_GENERAL,
+        related_book=book,
+        link_url=(
+            reverse("portal:student_loans")
+            if locked_member.role == "student"
+            else reverse("portal:teacher_loans")
+            if locked_member.role == "teacher"
+            else reverse("portal:member_loans")
+        ),
+    )
+    if _member_emails_on(library) and getattr(locked_member, "email", None):
+        _send_email("send_book_issued_email", locked_member, txn)
+
+    return txn, "", 201
+
+
 @login_required
 def issue_book(request):
     library = _get_library_or_404(request)
@@ -980,272 +1192,55 @@ def issue_book(request):
             or ""
         ).strip()
 
+    def _issue_ctx(current_form):
+        return {
+            "form":                 current_form,
+            "members":              members,
+            "books":                books,
+            "prefill_member_id":    prefill_member_id,
+            "prefill_book_copy_id": prefill_book_copy_id,
+            "today":                today.isoformat(),
+            "default_due_date":     default_due_date,
+            "default_due_display":  default_due_display,
+            "rules":                rules,
+            "fine_rate_per_day":    fine_rate_per_day,
+            "default_loan_days":    borrowing_period_display,
+            "max_books_per_member": max_books_per_member,
+            "max_renewal_count":    max_renewal_count,
+            "is_institute":         is_institute,
+            "student_borrow_limit": student_borrow_limit,
+            "teacher_borrow_limit": teacher_borrow_limit,
+        }
+
     # ── POST ──────────────────────────────────────────────────────────────────
     if request.method == "POST":
         form = IssueBookForm(request.POST, library=library)
 
         if form.is_valid():
-            cd         = form.cleaned_data
-            member     = cd["member"]
-            book       = cd["book"]
-            book_copy  = cd.get("book_copy")
-            issue_date = cd["issue_date"]
-            due_date, due_at = compute_due_schedule(issue_date, borrowing_period, library=library)
-
-            # ── Rule: advance booking (future issue_date) requires toggle ──────
-            if cd["issue_date"] > date.today() and not _advance_booking_allowed(library):
-                messages.error(
-                    request,
-                    "Cannot issue — advance booking (future issue date) is disabled. "
-                    "Enable it in Settings → Fine & Loans → Allow Advance Booking.",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            # ── Rule: member active and not blocked ────────────────────────────
-            if _member_is_blocked(member):
-                messages.error(
-                    request,
-                    f"Cannot issue — {member.first_name} {member.last_name}'s account "
-                    f"is blocked. They must return all overdue books first.",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            if getattr(member, "status", "active") != "active":
-                messages.error(
-                    request,
-                    f"{member.first_name} {member.last_name} is not an active member "
-                    f"(status: {member.get_status_display()}).",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            if getattr(member, "is_membership_expired", False):
-                messages.error(
-                    request,
-                    f"Cannot issue — {member.first_name} {member.last_name}'s membership expired on "
-                    f"{member.membership_expires_at.strftime('%d %b %Y')}. Renew membership first.",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            # ── Rule 5: member must not have any overdue loans ────────────────
-            if _member_has_overdue_loan(member, library):
-                messages.error(
-                    request,
-                    f"Cannot issue — {member.first_name} {member.last_name} has "
-                    f"overdue books. They must return all overdue loans before "
-                    f"borrowing new books.",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            # ── Rule: no pending fine ──────────────────────────────────────────
-            has_fine, fine_total = _has_unpaid_fine_for_member(member, library)
-            if has_fine:
-                messages.error(
-                    request,
-                    f"Cannot issue — {member.first_name} {member.last_name} "
-                    f"has an unpaid fine of ₹{fine_total}. Please clear it first.",
-                )
-                return render(request, "transactions/issue_book.html", {
-                    "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                    "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                    "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                    "default_loan_days": borrowing_period_display,
-                    "max_books_per_member": max_books_per_member,
-                    "max_renewal_count": max_renewal_count,
-                    "is_institute": is_institute,
-                    "student_borrow_limit": student_borrow_limit,
-                    "teacher_borrow_limit": teacher_borrow_limit,
-                })
-
-            # ── Rule: borrow limit ─────────────────────────────────────────────
-            borrow_limit = _get_borrow_limit(library, member)
-            if borrow_limit:
-                active_loans = Transaction.objects.for_library(library).filter(
-                    member=member,
-                    status__in=(Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE),
-                ).count()
-                if active_loans >= borrow_limit:
-                    messages.error(
-                        request,
-                        f"Cannot issue — {member.first_name} {member.last_name} "
-                        f"has reached their borrow limit ({borrow_limit} books).",
-                    )
-                    return render(request, "transactions/issue_book.html", {
-                        "form": form, "members": members, "books": books,
-                    "prefill_member_id": prefill_member_id,
-                    "prefill_book_copy_id": prefill_book_copy_id,
-                        "today": today.isoformat(), "default_due_date": default_due_date, "default_due_display": default_due_display,
-                        "rules": rules, "fine_rate_per_day": fine_rate_per_day,
-                        "default_loan_days": borrowing_period_display,
-                        "max_books_per_member": max_books_per_member,
-                        "max_renewal_count": max_renewal_count,
-                        "is_institute": is_institute,
-                        "student_borrow_limit": student_borrow_limit,
-                        "teacher_borrow_limit": teacher_borrow_limit,
-                    })
-
-            with db_transaction.atomic():
-                if book_copy is not None:
-                    from books.models import BookCopy as _IssueBC
-                    locked_copy = _IssueBC.objects.select_for_update().get(pk=book_copy.pk)
-                    if locked_copy.status != _IssueBC.Status.AVAILABLE:
-                        messages.error(request, f'Copy "{locked_copy.copy_id}" is no longer available.')
-                        return redirect("transactions:issue_book")
-                    from portal.models import BookPreBooking
-                    protected_hold = BookPreBooking.objects.select_for_update().filter(
-                        library=library, book_copy=locked_copy,
-                        status=BookPreBooking.STATUS_READY,
-                    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=date.today())).first()
-                    if protected_hold and protected_hold.member_id != member.pk:
-                        messages.error(request, "This copy is held for another member's confirmed pre-booking.")
-                        return redirect("transactions:issue_book")
-                    book_copy = locked_copy
-                else:
-                    if book.available_copy_count <= 0:
-                        messages.error(request, f'No available copies of "{book.title}" are in stock.')
-                        return redirect("transactions:issue_book")
-
-                txn = Transaction.objects.create(
-                    library            = library,
-                    member             = member,
-                    book               = book,
-                    book_copy          = book_copy,
-                    issue_date         = issue_date,
-                    due_date           = due_date,
-                    due_at             = due_at,
-                    loan_duration_days = borrowing_period,
-                    fine_rate_per_day  = fine_rate_per_day,
-                    status             = Transaction.STATUS_ISSUED,
-                    issued_by          = request.user.get_full_name() or request.user.username,
-                    notes              = cd.get("notes", ""),
-                )
-
-                # Mark copy as borrowed (sets borrowed_at, clears returned_at, syncs counts)
-                if book_copy is not None:
-                    book_copy.status = "borrowed"
-                    book_copy.borrowed_at = timezone.now()
-                    book_copy.returned_at = None
-                    book_copy.save(update_fields=["status", "borrowed_at", "returned_at", "updated_at"])
-                else:
-                    if hasattr(book, "available_copies"):
-                        book.available_copies = max(0, book.available_copies - 1)
-                        book.save(update_fields=["available_copies"])
-
-            due_str = (
-                timezone.localtime(due_at, _get_library_tz(library)).strftime("%d %B %Y, %I:%M:%S %p")
-                if due_at
-                else due_date.strftime("%d %B %Y")
+            cd = form.cleaned_data
+            txn, err_msg, _ = _execute_book_issue(
+                request=request,
+                library=library,
+                member=cd["member"],
+                book=cd["book"],
+                book_copy=cd.get("book_copy"),
+                issue_date=cd["issue_date"],
+                notes=cd.get("notes", ""),
             )
+            if txn is None:
+                messages.error(request, err_msg)
+                return render(request, "transactions/issue_book.html", _issue_ctx(form))
+
             messages.success(
                 request,
-                f'"{book.title}" issued to {member.first_name} {member.last_name}. '
-                f'Due: {due_str}.',
+                f'"{txn.book.title}" issued to {txn.member.first_name} {txn.member.last_name}. '
+                f"Due: {txn.due_display}.",
             )
-            try:
-                from portal.services import fulfill_prebooking_on_issue
-                fulfill_prebooking_on_issue(library, book, member, book_copy=book_copy)
-            except Exception:
-                pass
-
-            from portal.models import PortalNotification
-            from portal.services import create_portal_notification
-
-            publish_live_update(
-                library.pk,
-                "transactions",
-                "created",
-                member_id=member.pk,
-            )
-
-            create_portal_notification(
-                library=library,
-                member=member,
-                title=f"Book issued: {book.title}",
-                message=(
-                    f'"{book.title}" has been issued to you. '
-                    f"Please return it by {due_str}."
-                ),
-                notif_type=PortalNotification.TYPE_GENERAL,
-                related_book=book,
-                link_url=(
-                    reverse("portal:student_loans")
-                    if member.role == "student"
-                    else reverse("portal:teacher_loans")
-                    if member.role == "teacher"
-                    else reverse("portal:member_loans")
-                ),
-            )
-            # ── Email: book issued confirmation ────────────────────────────────
-            if _member_emails_on(library) and getattr(member, "email", None):
-                _send_email("send_book_issued_email", member, txn)
-
             return redirect("transactions:transaction_detail", pk=txn.pk)
 
-        else:
-            for field, errs in form.errors.items():
-                for e in errs:
-                    messages.error(request, e)
+        for _field, errs in form.errors.items():
+            for e in errs:
+                messages.error(request, e)
 
     else:
         initial_data = {}
@@ -1265,24 +1260,7 @@ def issue_book(request):
                 initial_data["book_copy"] = pre_copy.pk
         form = IssueBookForm(library=library, initial=initial_data)
 
-    return render(request, "transactions/issue_book.html", {
-        "form":                 form,
-        "members":              members,
-        "books":                books,
-        "prefill_member_id":    prefill_member_id,
-        "prefill_book_copy_id": prefill_book_copy_id,
-        "today":                today.isoformat(),
-        "default_due_date":     default_due_date,
-        "default_due_display":  default_due_display,
-        "rules":                rules,
-        "fine_rate_per_day":    fine_rate_per_day,
-        "default_loan_days":    borrowing_period_display,
-        "max_books_per_member": max_books_per_member,
-        "max_renewal_count":    max_renewal_count,
-        "is_institute":         is_institute,
-        "student_borrow_limit": student_borrow_limit,
-        "teacher_borrow_limit": teacher_borrow_limit,
-    })
+    return render(request, "transactions/issue_book.html", _issue_ctx(form))
 
 
 def _has_unpaid_fine_for_member(member, library) -> tuple[bool, Decimal]:
@@ -1937,15 +1915,20 @@ def fine_list(request):
     qs = (
         Fine.objects.for_library(library)
         .select_related("transaction__member", "transaction__book")
+        .prefetch_related("payments")
     )
 
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(
-            Q(transaction__member__first_name__icontains=q)
+            Q(fine_id__icontains=q)
+            | Q(payment_ref__icontains=q)
+            | Q(payments__gateway_payment_id__icontains=q)
+            | Q(transaction__member__first_name__icontains=q)
             | Q(transaction__member__last_name__icontains=q)
-            | Q(transaction__pk__icontains=q)
-        )
+            | Q(transaction__member__member_id__icontains=q)
+            | Q(transaction__transaction_id__icontains=q)
+        ).distinct()
 
     status = request.GET.get("status", "").strip()
     if status in (Fine.STATUS_UNPAID, Fine.STATUS_PAID, Fine.STATUS_WAIVED):
@@ -1987,6 +1970,24 @@ def fine_list(request):
 
     paginator = Paginator(qs.order_by("-created_at"), 25)
     fines     = paginator.get_page(request.GET.get("page", 1))
+    from finance.models import Payment as _FinePayment
+    for f_obj in fines:
+        txn_ref = ""
+        if f_obj.status == Fine.STATUS_PAID:
+            paid_payment = next(
+                (p for p in f_obj.payments.all() if p.status == _FinePayment.STATUS_SUCCESS),
+                None,
+            )
+            if paid_payment is not None:
+                txn_ref = (
+                    paid_payment.gateway_payment_id
+                    or paid_payment.receipt_number
+                    or f_obj.payment_ref
+                    or ""
+                )
+            else:
+                txn_ref = f_obj.payment_ref or ""
+        f_obj.gateway_txn_id = txn_ref
 
     return render(request, "transactions/fine_list.html", {
         "fines":            fines,
@@ -2910,17 +2911,38 @@ def export_transactions_excel(request):
 @login_required
 def scan_lookup_api(request):
     """
-    Resolve a scanned Book Copy ID or Transaction ID for quick return / inspection.
+    Resolve a scanned Book Copy Barcode/QR (or Transaction ID) for Scan to Return search.
     GET ?code=<copy_id or transaction_id>
+    Returns return_url (/transactions/<pk>/return/) immediately when an active loan exists.
     """
-    library = _get_library_or_404(request)
-    guard = _require_active_subscription(request, library)
-    if guard:
-        return JsonResponse({"found": False, "error": "Subscription required."}, status=403)
+    import json
+    from urllib.parse import parse_qs, urlparse
 
-    code = "".join((request.GET.get("code") or "").split()).upper()
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse({"found": False, "active_loan": False, "error": "Subscription required."}, status=403)
+
+    raw_code = (request.GET.get("code") or "").strip()
+    if raw_code.startswith("{"):
+        try:
+            obj = json.loads(raw_code)
+            raw_code = str(obj.get("copy_id") or obj.get("code") or obj.get("transaction_id") or "").strip()
+        except Exception:
+            pass
+    elif "://" in raw_code or raw_code.startswith("/"):
+        parsed = urlparse(raw_code)
+        qs = parse_qs(parsed.query)
+        candidate = (qs.get("code") or qs.get("copy_id") or [None])[0]
+        if not candidate:
+            parts = [p for p in parsed.path.split("/") if p]
+            if parts:
+                candidate = parts[-1]
+        if candidate:
+            raw_code = candidate.strip()
+
+    code = "".join(raw_code.split()).upper()
     if not code:
-        return JsonResponse({"found": False, "error": "Empty scan code."}, status=400)
+        return JsonResponse({"found": False, "active_loan": False, "error": "Empty scan code."}, status=400)
 
     active_statuses = [
         Transaction.STATUS_ISSUED,
@@ -2939,12 +2961,36 @@ def scan_lookup_api(request):
         return JsonResponse({
             "found": True,
             "active_loan": True,
+            "transaction_pk": txn.pk,
             "transaction_id": txn.transaction_id,
+            "book_id": txn.book_id,
             "book_title": txn.book.title,
+            "book_author": txn.book.author or "",
+            "copy_id": txn.book_copy.copy_id if txn.book_copy else code,
+            "member_id": txn.member.member_id,
             "member_name": txn.member.full_name,
             "return_url": reverse("transactions:return_book", args=[txn.pk]),
             "detail_url": reverse("transactions:transaction_detail", args=[txn.pk]),
         })
+
+    from books.models import BookCopy
+    copy_obj = (
+        BookCopy.objects.filter(book__owner=library.user, copy_id__iexact=code)
+        .select_related("book")
+        .first()
+    )
+    if copy_obj is not None:
+        return JsonResponse({
+            "found": True,
+            "active_loan": False,
+            "copy_id": copy_obj.copy_id,
+            "book_title": copy_obj.book.title,
+            "copy_status": copy_obj.get_status_display(),
+            "error": (
+                f'Book copy "{copy_obj.copy_id}" ("{copy_obj.book.title}") '
+                f"is currently {copy_obj.get_status_display()} and has no active loan to return."
+            ),
+        }, status=409)
 
     any_txn = (
         base_qs.filter(
@@ -2959,9 +3005,883 @@ def scan_lookup_api(request):
             "book_title": any_txn.book.title,
             "member_name": any_txn.member.full_name,
             "detail_url": reverse("transactions:transaction_detail", args=[any_txn.pk]),
-        })
+            "error": f'Loan {any_txn.transaction_id} ("{any_txn.book.title}") is already {any_txn.get_status_display()}.',
+        }, status=409)
 
     return JsonResponse({
         "found": False,
-        "error": f"No transaction found for code '{code}'.",
+        "active_loan": False,
+        "error": f'No active issued book found for code "{code}".',
+    }, status=404)
+
+
+@login_required
+def scan_to_issue(request):
+    """Dedicated automatic camera-based Two-Step Scan to Issue page (no manual entry)."""
+    library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard:
+        return guard
+    rules = _get_library_rules(library)
+    if not rules:
+        messages.error(request, "Library rule settings not configured.")
+        return redirect("transactions:transaction_list")
+
+    borrowing_period = Decimal(str(rules.borrowing_period if rules.borrowing_period is not None else "14"))
+    return render(
+        request,
+        "transactions/scan_issue.html",
+        {
+            "library": library,
+            "default_loan_days": format_decimal_days(borrowing_period),
+            "fine_rate_per_day": rules.late_fine or Decimal("0.00"),
+            "max_books_per_member": _get_borrow_limit(library),
+            "max_renewal_count": _get_max_renewals(library),
+        },
+    )
+
+
+@login_required
+def scan_issue_member_api(request):
+    """
+    Step 1 of Two-Step Barcode Scan to Issue:
+    Verify Student / Member strictly by scanned Member ID card barcode and evaluate
+    all member-level issue rules up front before enabling Step 2 (Book Barcode Scan).
+    """
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse(
+            {"found": False, "eligible": False, "error": "An active subscription is required to issue books."},
+            status=403,
+        )
+
+    from members.models import Member
+
+    raw_code = request.GET.get("barcode") or request.GET.get("member_id") or ""
+    code = "".join(raw_code.split()).upper()
+    if not code:
+        return JsonResponse(
+            {"found": False, "eligible": False, "error": "Please scan a valid Student / Member ID barcode."},
+            status=400,
+        )
+
+    member = (
+        Member.objects.select_related("department", "course")
+        .filter(owner=library.user, member_id__iexact=code)
+        .first()
+    )
+    if member is None:
+        return JsonResponse(
+            {"found": False, "eligible": False, "error": f'No member found for ID barcode "{code}".'},
+            status=404,
+        )
+
+    borrow_limit = _get_borrow_limit(library, member)
+    active_loans = (
+        Transaction.objects.for_library(library)
+        .filter(member=member, status__in=(Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE))
+        .count()
+    )
+    has_overdue = _member_has_overdue_loan(member, library)
+    has_fine, fine_total = _has_unpaid_fine_for_member(member, library)
+    slots = max(0, borrow_limit - active_loans) if borrow_limit else -1
+
+    ineligible_reason = ""
+    if _member_is_blocked(member):
+        ineligible_reason = (
+            f"Cannot issue — {member.full_name}'s account is blocked. "
+            "They must return all overdue books first."
+        )
+    elif getattr(member, "status", "active") != "active":
+        ineligible_reason = (
+            f"{member.full_name} is not an active member "
+            f"(status: {member.get_status_display()})."
+        )
+    elif getattr(member, "is_membership_expired", False):
+        ineligible_reason = (
+            f"Cannot issue — {member.full_name}'s membership expired on "
+            f"{member.membership_expires_at.strftime('%d %b %Y')}. Renew membership first."
+        )
+    elif has_overdue:
+        ineligible_reason = (
+            f"Cannot issue — {member.full_name} has overdue books. "
+            "They must return all overdue loans before borrowing new books."
+        )
+    elif has_fine:
+        ineligible_reason = (
+            f"Cannot issue — {member.full_name} has an unpaid fine of ₹{fine_total}. "
+            "Please clear it first."
+        )
+    elif borrow_limit and active_loans >= borrow_limit:
+        ineligible_reason = (
+            f"Cannot issue — {member.full_name} has reached their borrow limit ({borrow_limit} books)."
+        )
+
+    photo_url = None
+    if getattr(member, "photo", None):
+        try:
+            photo_url = request.build_absolute_uri(
+                reverse("transactions:member_photo_image", args=[member.pk])
+            )
+        except Exception:
+            pass
+
+    return JsonResponse({
+        "found":          True,
+        "eligible":       not bool(ineligible_reason),
+        "error":          ineligible_reason,
+        "pk":             member.pk,
+        "member_id":      member.member_id,
+        "name":           member.full_name,
+        "role":           member.get_role_display(),
+        "role_code":      member.role,
+        "roll_number":    member.roll_number or "",
+        "department":     getattr(getattr(member, "department", None), "name", "") or "",
+        "course":         getattr(getattr(member, "course", None), "name", "") or "",
+        "email":          member.email or "",
+        "status":         member.status,
+        "status_display": member.get_status_display(),
+        "active_loans":   active_loans,
+        "borrow_limit":   borrow_limit,
+        "slots":          slots,
+        "total_due":      str(fine_total),
+        "photo_url":      photo_url,
+    })
+
+
+@login_required
+def scan_issue_execute_api(request):
+    """
+    Step 2 + Automatic Issue of Two-Step Barcode Scan to Issue:
+    Accepts Member Barcode + Book Copy Barcode, runs ALL existing issue validations
+    inside an atomic select_for_update() transaction, and issues immediately
+    without requiring a second confirmation click.
+    """
+    import json
+    from django.views.decorators.http import require_POST  # noqa: F401
+
+    if request.method != "POST":
+        return JsonResponse({"success": False, "error": "POST method required."}, status=405)
+
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse(
+            {"success": False, "error": "An active subscription is required to issue books."},
+            status=403,
+        )
+
+    payload = {}
+    if "application/json" in (request.content_type or "").lower():
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            return JsonResponse({"success": False, "error": "Invalid JSON payload."}, status=400)
+    else:
+        payload = request.POST
+
+    raw_member_code = payload.get("member_barcode") or payload.get("member_id") or ""
+    raw_book_code = payload.get("book_barcode") or payload.get("book_copy_id") or payload.get("copy_id") or ""
+    notes = (payload.get("notes") or "").strip()[:500]
+
+    member_code = "".join(str(raw_member_code).split()).upper()
+    book_code = "".join(str(raw_book_code).split()).upper()
+
+    if not member_code:
+        return JsonResponse(
+            {"success": False, "step": 1, "error": "Student / Member ID barcode is required."},
+            status=400,
+        )
+    if not book_code:
+        return JsonResponse(
+            {"success": False, "step": 2, "error": "Book copy barcode is required."},
+            status=400,
+        )
+
+    from books.models import BookCopy
+    from members.models import Member
+
+    member = Member.objects.filter(owner=library.user, member_id__iexact=member_code).first()
+    if member is None:
+        return JsonResponse(
+            {"success": False, "step": 1, "error": f'No member found for barcode "{member_code}".'},
+            status=404,
+        )
+
+    copy = (
+        BookCopy.objects.select_related("book")
+        .filter(book__owner=library.user, copy_id__iexact=book_code)
+        .first()
+    )
+    if copy is None:
+        return JsonResponse(
+            {"success": False, "step": 2, "error": f'Book barcode "{book_code}" not found in this library.'},
+            status=404,
+        )
+
+    txn, err_msg, err_status = _execute_book_issue(
+        request=request,
+        library=library,
+        member=member,
+        book=copy.book,
+        book_copy=copy,
+        issue_date=date.today(),
+        notes=notes,
+    )
+    if txn is None:
+        return JsonResponse(
+            {
+                "success":          False,
+                "step":             2,
+                "error":            err_msg,
+                "book_id":          copy.book.pk,
+                "book_title":       copy.book.title,
+                "book_author":      copy.book.author or "",
+                "copy_id":          copy.copy_id,
+                "accession_number": copy.copy_id,
+                "copy_status":      copy.get_status_display(),
+            },
+            status=err_status,
+        )
+
+    copy.refresh_from_db()
+    book = copy.book
+    book.refresh_from_db()
+    active_loans = (
+        Transaction.objects.for_library(library)
+        .filter(member=member, status__in=(Transaction.STATUS_ISSUED, Transaction.STATUS_OVERDUE))
+        .count()
+    )
+    return JsonResponse(
+        {
+            "success":             True,
+            "transaction_pk":      txn.pk,
+            "transaction_id":      txn.transaction_id,
+            "transaction_status":  txn.get_status_display(),
+            "member_id":           member.member_id,
+            "member_name":         member.full_name,
+            "member_role":         member.get_role_display(),
+            "roll_number":         member.roll_number or "",
+            "book_pk":             book.pk,
+            "book_id":             book.pk,
+            "book_title":          book.title,
+            "book_author":         book.author or "",
+            "copy_id":             copy.copy_id,
+            "accession_number":    copy.copy_id,
+            "copy_number":         copy.copy_number,
+            "loan_duration_days":  txn.loan_duration_display,
+            "loan_duration_label": f"{txn.loan_duration_display} days",
+            "issue_date":          txn.issue_date.strftime("%d %b %Y"),
+            "due_display":         txn.due_display,
+            "available_copies":    book.available_copy_count,
+            "total_copies":        book.copy_count,
+            "active_loans":        active_loans,
+            "detail_url":          reverse("transactions:transaction_detail", args=[txn.pk]),
+            "message":             f'"{book.title}" ({copy.copy_id}) issued to {member.full_name} ({member.member_id}) for {txn.loan_duration_display} days. Due: {txn.due_display}.',
+        },
+        status=201,
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 20. Two-Step Barcode Scan to Return + Condition Lists
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _scan_return_list_snapshots(library):
+    """Build tenant-scoped Available, Damaged, Lost copy lists and recent return history."""
+    from books.models import BookCopy
+
+    owner = library.user
+    available_copies = list(
+        BookCopy.objects.select_related("book", "book__category")
+        .filter(book__owner=owner, status=BookCopy.Status.AVAILABLE)
+        .order_by("-updated_at")[:50]
+    )
+    damaged_copies = list(
+        BookCopy.objects.select_related("book", "book__category")
+        .filter(book__owner=owner, status=BookCopy.Status.DAMAGED)
+        .order_by("-updated_at")[:50]
+    )
+    lost_copies = list(
+        BookCopy.objects.select_related("book", "book__category")
+        .filter(book__owner=owner, status=BookCopy.Status.LOST)
+        .order_by("-updated_at")[:50]
+    )
+    counts = {
+        "available": BookCopy.objects.filter(book__owner=owner, status=BookCopy.Status.AVAILABLE).count(),
+        "damaged":   BookCopy.objects.filter(book__owner=owner, status=BookCopy.Status.DAMAGED).count(),
+        "lost":      BookCopy.objects.filter(book__owner=owner, status=BookCopy.Status.LOST).count(),
+    }
+    recent_returns = list(
+        Transaction.objects.for_library(library)
+        .select_related("member", "book", "book_copy")
+        .filter(status__in=(Transaction.STATUS_RETURNED, Transaction.STATUS_LOST))
+        .order_by("-updated_at")[:20]
+    )
+    return available_copies, damaged_copies, lost_copies, counts, recent_returns
+
+
+@login_required
+def scan_to_return(request):
+    """Dedicated Two-Step Barcode Scan to Return workflow (leaves Manual Return untouched)."""
+    library = _get_library_or_404(request)
+    guard = _require_active_subscription(request, library)
+    if guard:
+        return guard
+
+    available_copies, damaged_copies, lost_copies, list_counts, recent_returns = _scan_return_list_snapshots(library)
+    active_list = (request.GET.get("list") or "available").strip().lower()
+    if active_list not in ("available", "damaged", "lost", "history"):
+        active_list = "available"
+
+    return render(
+        request,
+        "transactions/scan_return.html",
+        {
+            "available_copies": available_copies,
+            "damaged_copies":   damaged_copies,
+            "lost_copies":      lost_copies,
+            "list_counts":      list_counts,
+            "recent_returns":   recent_returns,
+            "active_list":      active_list,
+            "today":            date.today(),
+        },
+    )
+
+
+@login_required
+def scan_return_member_api(request):
+    """Step 1: Identify student/member strictly by Student ID Card Barcode."""
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse(
+            {"found": False, "error": "An active subscription is required to process returns."},
+            status=403,
+        )
+
+    from members.models import Member
+
+    raw_code = request.GET.get("barcode") or request.GET.get("member_id") or ""
+    code = "".join(raw_code.split()).upper()
+    if not code:
+        return JsonResponse(
+            {"found": False, "error": "Please scan a valid Student / Member ID barcode."},
+            status=400,
+        )
+
+    member = (
+        Member.objects.select_related("department", "course")
+        .filter(owner=library.user, member_id__iexact=code)
+        .first()
+    )
+    if member is None:
+        return JsonResponse(
+            {"found": False, "error": f'No student / member found for barcode "{code}".'},
+            status=404,
+        )
+
+    active_loans = (
+        Transaction.objects.for_library(library)
+        .filter(
+            member=member,
+            status__in=(
+                Transaction.STATUS_ISSUED,
+                Transaction.STATUS_OVERDUE,
+                Transaction.STATUS_OVERDUE_SETTLED,
+            ),
+        )
+        .count()
+    )
+    photo_url = None
+    if getattr(member, "photo", None):
+        try:
+            photo_url = request.build_absolute_uri(
+                reverse("transactions:member_photo_image", args=[member.pk])
+            )
+        except Exception:
+            pass
+
+    return JsonResponse({
+        "found":          True,
+        "pk":             member.pk,
+        "member_id":      member.member_id,
+        "name":           member.full_name,
+        "role":           member.get_role_display(),
+        "roll_number":    member.roll_number or "",
+        "department":     getattr(getattr(member, "department", None), "name", "") or "",
+        "course":         getattr(getattr(member, "course", None), "name", "") or "",
+        "status":         member.status,
+        "status_display": member.get_status_display(),
+        "active_loans":   active_loans,
+        "photo_url":      photo_url,
+    })
+
+
+def _resolve_scan_return_pair(library, raw_member_code: str, raw_book_code: str):
+    """
+    Validate Student Barcode + Book Barcode + active Transaction ownership.
+    Returns (member, copy, txn, error_message, http_status).
+    """
+    from books.models import BookCopy
+    from members.models import Member
+
+    member_code = "".join(str(raw_member_code or "").split()).upper()
+    book_code = "".join(str(raw_book_code or "").split()).upper()
+    if not member_code:
+        return None, None, None, "Please scan the Student ID Card barcode first.", 400
+    if not book_code:
+        return None, None, None, "Please scan a Book barcode.", 400
+
+    member = Member.objects.filter(owner=library.user, member_id__iexact=member_code).first()
+    if member is None:
+        return None, None, None, f'No student / member found for barcode "{member_code}".', 404
+
+    copy = (
+        BookCopy.objects.select_related("book", "book__category")
+        .filter(book__owner=library.user, copy_id__iexact=book_code)
+        .first()
+    )
+    if copy is None:
+        return member, None, None, f'Book barcode "{book_code}" not found in this library.', 404
+
+    active_statuses = (
+        Transaction.STATUS_ISSUED,
+        Transaction.STATUS_OVERDUE,
+        Transaction.STATUS_OVERDUE_SETTLED,
+    )
+    active_txns = list(
+        Transaction.objects.for_library(library)
+        .select_related("member", "book", "book_copy")
+        .filter(book_copy=copy, status__in=active_statuses)
+        .order_by("-created_at")
+    )
+    if len(active_txns) > 1:
+        return (
+            member,
+            copy,
+            None,
+            f'Book copy "{copy.copy_id}" has conflicting active transactions and requires manual inspection.',
+            409,
+        )
+    if not active_txns:
+        if copy.status == BookCopy.Status.AVAILABLE:
+            return member, copy, None, f'Book copy "{copy.copy_id}" is already Available in stock (not currently issued).', 409
+        if copy.status == BookCopy.Status.DAMAGED:
+            return member, copy, None, f'Book copy "{copy.copy_id}" is already marked as Damaged.', 409
+        if copy.status == BookCopy.Status.LOST:
+            return member, copy, None, f'Book copy "{copy.copy_id}" is already marked as Lost.', 409
+        latest = (
+            Transaction.objects.for_library(library)
+            .filter(book_copy=copy)
+            .order_by("-created_at")
+            .first()
+        )
+        if latest and latest.status == Transaction.STATUS_RETURNED:
+            return member, copy, None, f'Book copy "{copy.copy_id}" has already been returned.', 409
+        if latest and latest.status == Transaction.STATUS_LOST:
+            return member, copy, None, f'Book copy "{copy.copy_id}" is already marked as Lost.', 409
+        return member, copy, None, f'Book copy "{copy.copy_id}" does not have an active issue transaction.', 409
+
+    txn = active_txns[0]
+    if txn.member_id != member.pk:
+        return (
+            member,
+            copy,
+            None,
+            f'This book copy ("{copy.copy_id}") is currently issued to {txn.member.full_name} ({txn.member.member_id}), not {member.full_name} ({member.member_id}).',
+            403,
+        )
+
+    return member, copy, txn, "", 200
+
+
+@login_required
+def scan_return_book_api(request):
+    """Step 2: Validate Book Barcode against Step 1 Student Barcode before enabling condition choice."""
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse(
+            {"valid": False, "error": "An active subscription is required to process returns."},
+            status=403,
+        )
+
+    member_code = request.GET.get("member_barcode") or request.GET.get("member_id") or ""
+    book_code = request.GET.get("book_barcode") or request.GET.get("copy_id") or ""
+    member, copy, txn, err_msg, err_status = _resolve_scan_return_pair(library, member_code, book_code)
+    if txn is None:
+        err_payload = {"valid": False, "error": err_msg}
+        if copy is not None:
+            err_payload.update({
+                "book_id": copy.book.pk,
+                "book_title": copy.book.title,
+                "book_author": copy.book.author or "",
+                "accession_number": copy.copy_id,
+                "copy_id": copy.copy_id,
+                "copy_status": copy.get_status_display(),
+            })
+        return JsonResponse(err_payload, status=err_status)
+
+    grace_period = _get_grace_period(library)
+    raw_overdue_days = txn.compute_overdue_days(
+        reference_date=date.today(),
+        reference_dt=timezone.now(),
+    )
+    overdue_days = max(0, raw_overdue_days - grace_period)
+    fine_rate = _get_fine_rate(library, txn)
+    auto_fine_on = _auto_fine_enabled(library)
+    overdue_fine = (
+        Decimal(overdue_days) * fine_rate
+        if (overdue_days > 0 and auto_fine_on)
+        else Decimal("0.00")
+    )
+    book_price = (
+        Decimal(copy.book.price)
+        if getattr(copy.book, "price", None) is not None
+        else Decimal("0.00")
+    )
+
+    cover_url = None
+    if getattr(copy.book, "cover_image", None):
+        try:
+            cover_url = request.build_absolute_uri(
+                reverse("transactions:book_cover_image", args=[copy.book.pk])
+            )
+        except Exception:
+            pass
+
+    return JsonResponse({
+        "valid":             True,
+        "transaction_pk":    txn.pk,
+        "transaction_id":    txn.transaction_id,
+        "member_id":         member.member_id,
+        "member_name":       member.full_name,
+        "roll_number":       member.roll_number or "",
+        "book_pk":           copy.book.pk,
+        "book_id":           copy.book.pk,
+        "book_title":        copy.book.title,
+        "book_author":       copy.book.author or "",
+        "isbn":              copy.book.isbn or "",
+        "book_price":        f"{book_price:.2f}",
+        "overdue_days":      overdue_days,
+        "overdue_fine":      f"{overdue_fine:.2f}",
+        "auto_fine_enabled": auto_fine_on,
+        "copy_id":           copy.copy_id,
+        "accession_number":  copy.copy_id,
+        "copy_number":       copy.copy_number,
+        "copy_status":       copy.get_status_display(),
+        "issue_date":        txn.issue_date.strftime("%d %b %Y"),
+        "due_display":       txn.due_short_display or txn.due_display,
+        "is_overdue":        txn.is_overdue,
+        "cover_url":         cover_url,
+    })
+
+
+@login_required
+def scan_return_execute_api(request):
+    """
+    Step 3: Execute Return or Lost processing based on selected condition
+    ('good', 'damaged', or 'lost') inside an atomic transaction.
+    Reuses canonical overdue + damaged/lost fine generation so Pay Now / Pay Later
+    payment options match Manual Return while keeping Manual Return completely separate.
+    """
+    import json
+    from decimal import InvalidOperation
+
+    if request.method != "POST":
+        return JsonResponse({"success": False, "error": "POST method required."}, status=405)
+
+    library = _get_library_or_404(request)
+    if not _subscription_is_active(library):
+        return JsonResponse(
+            {"success": False, "error": "An active subscription is required to process returns."},
+            status=403,
+        )
+
+    if "application/json" in (request.content_type or "").lower():
+        try:
+            payload = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            return JsonResponse({"success": False, "error": "Invalid JSON payload."}, status=400)
+    else:
+        payload = request.POST
+
+    member_code = payload.get("member_barcode") or payload.get("member_id") or ""
+    book_code = payload.get("book_barcode") or payload.get("copy_id") or ""
+    condition = str(payload.get("condition") or "").strip().lower()
+    notes = (payload.get("notes") or "").strip()[:500]
+    raw_override_charge = payload.get("damage_charge")
+
+    if condition not in ("good", "damaged", "lost"):
+        return JsonResponse(
+            {"success": False, "error": "Select a valid book condition: Good, Damaged, or Lost."},
+            status=400,
+        )
+
+    member, copy, txn, err_msg, err_status = _resolve_scan_return_pair(library, member_code, book_code)
+    if txn is None:
+        return JsonResponse({"success": False, "error": err_msg}, status=err_status)
+
+    from books.models import BookCopy
+    from portal.models import PortalNotification
+    from portal.services import create_portal_notification, notify_next_prebooking_for_book
+
+    today = date.today()
+    now_ts = timezone.now()
+    librarian_name = request.user.get_full_name() or request.user.username
+    apply_fines = _auto_fine_enabled(library)
+
+    grace_period = _get_grace_period(library)
+    raw_overdue_days = txn.compute_overdue_days(
+        reference_date=today,
+        reference_dt=now_ts,
+    )
+    overdue_days = max(0, raw_overdue_days - grace_period)
+    fine_rate = _get_fine_rate(library, txn)
+    overdue_fine = (
+        Decimal(overdue_days) * fine_rate
+        if (overdue_days > 0 and apply_fines)
+        else Decimal("0.00")
+    )
+
+    with db_transaction.atomic():
+        locked_copy = BookCopy.objects.select_for_update().get(pk=copy.pk, book__owner=library.user)
+        active_statuses = (
+            Transaction.STATUS_ISSUED,
+            Transaction.STATUS_OVERDUE,
+            Transaction.STATUS_OVERDUE_SETTLED,
+        )
+        locked_txns = list(
+            Transaction.objects.select_for_update()
+            .for_library(library)
+            .filter(book_copy=locked_copy, status__in=active_statuses)
+        )
+        if len(locked_txns) != 1 or locked_txns[0].pk != txn.pk:
+            return JsonResponse(
+                {"success": False, "error": f'Book copy "{locked_copy.copy_id}" has already been processed or changed state.'},
+                status=409,
+            )
+        locked_txn = locked_txns[0]
+        if locked_txn.member_id != member.pk:
+            return JsonResponse(
+                {"success": False, "error": "Transaction ownership changed; scan rejected."},
+                status=403,
+            )
+
+        book_price = (
+            Decimal(locked_copy.book.price)
+            if getattr(locked_copy.book, "price", None) is not None
+            else Decimal("0.00")
+        )
+        if condition in ("damaged", "lost"):
+            damage_charge = max(Decimal("0.00"), book_price)
+            if raw_override_charge not in (None, ""):
+                try:
+                    damage_charge = max(Decimal("0.00"), Decimal(str(raw_override_charge)))
+                except (InvalidOperation, ValueError, TypeError):
+                    pass
+        else:
+            damage_charge = Decimal("0.00")
+
+        locked_txn.return_date = today
+        locked_txn.return_condition = condition
+        locked_txn.damage_charge = damage_charge
+        locked_txn.returned_to = librarian_name
+        if notes:
+            locked_txn.return_notes = notes
+
+        if condition == "good":
+            locked_txn.status = Transaction.STATUS_RETURNED
+            locked_txn.save(
+                update_fields=[
+                    "status", "return_date", "return_condition",
+                    "damage_charge", "returned_to", "return_notes", "updated_at",
+                ]
+            )
+            locked_copy.status = BookCopy.Status.AVAILABLE
+            locked_copy.returned_at = now_ts
+            locked_copy.save(update_fields=["status", "returned_at", "updated_at"])
+        elif condition == "damaged":
+            locked_txn.status = Transaction.STATUS_RETURNED
+            locked_txn.save(
+                update_fields=[
+                    "status", "return_date", "return_condition",
+                    "damage_charge", "returned_to", "return_notes", "updated_at",
+                ]
+            )
+            locked_copy.status = BookCopy.Status.DAMAGED
+            locked_copy.returned_at = now_ts
+            locked_copy.save(update_fields=["status", "returned_at", "updated_at"])
+        else:  # condition == "lost"
+            locked_txn.status = Transaction.STATUS_LOST
+            locked_txn.lost_date = today
+            locked_txn.save(
+                update_fields=[
+                    "status", "lost_date", "return_date", "return_condition",
+                    "damage_charge", "returned_to", "return_notes", "updated_at",
+                ]
+            )
+            locked_copy.status = BookCopy.Status.LOST
+            locked_copy.save(update_fields=["status", "updated_at"])
+            MissingBook.objects.update_or_create(
+                transaction=locked_txn,
+                defaults={
+                    "library":        library,
+                    "book":           locked_copy.book,
+                    "status":         MissingBook.STATUS_LOST,
+                    "reported_date":  today,
+                    "reason":         "lost",
+                    "notes":          notes or "Marked Lost via Scan to Return",
+                    "penalty_amount": damage_charge,
+                    "penalty_reason": "lost",
+                    "penalty_paid":   False,
+                },
+            )
+
+        overdue_fine_obj = None
+        if overdue_days > 0 and apply_fines:
+            overdue_fine_obj = _upsert_fine(
+                library=library,
+                txn=locked_txn,
+                fine_type=Fine.TYPE_OVERDUE,
+                amount=overdue_fine,
+                status=Fine.STATUS_UNPAID,
+                paid_date=None,
+            )
+
+        charge_fine_obj = None
+        if condition in ("damaged", "lost") and (apply_fines or damage_charge > Decimal("0.00")):
+            charge_fine_obj = _upsert_fine(
+                library=library,
+                txn=locked_txn,
+                fine_type=(Fine.TYPE_LOST if condition == "lost" else Fine.TYPE_DAMAGE),
+                amount=damage_charge,
+                status=Fine.STATUS_UNPAID,
+                paid_date=None,
+            )
+
+        primary_fine = charge_fine_obj or overdue_fine_obj or (
+            Fine.objects.for_library(library)
+            .filter(transaction=locked_txn, status=Fine.STATUS_UNPAID)
+            .order_by("-created_at")
+            .first()
+        )
+        unpaid_total_for_txn = sum(
+            (
+                f.amount
+                for f in Fine.objects.for_library(library).filter(
+                    transaction=locked_txn, status=Fine.STATUS_UNPAID
+                )
+            ),
+            Decimal("0.00"),
+        )
+
+        if not _member_has_overdue_loan(member, library):
+            if getattr(member, "status", "active") == "blocked":
+                member.status = "active"
+                member.save(update_fields=["status"])
+
+    publish_live_update(
+        library.pk,
+        "transactions",
+        "updated",
+        member_id=member.pk,
+    )
+
+    if condition == "good":
+        try:
+            notify_next_prebooking_for_book(
+                library, locked_copy.book, request=request, returned_copy=locked_copy
+            )
+        except Exception:
+            pass
+
+    if unpaid_total_for_txn > Decimal("0.00") and primary_fine:
+        due_txt = (
+            primary_fine.payment_due_date.strftime("%d %b %Y")
+            if getattr(primary_fine, "payment_due_date", None)
+            else ""
+        )
+        notif_link = reverse("portal:my_fines")
+        fine_notice = (
+            f" An unpaid fine of ₹{unpaid_total_for_txn:.2f} has been added to your account"
+            + (f" (due by {due_txt})." if due_txt else ".")
+            + " Open My Fines to Pay Now via Razorpay."
+        )
+    else:
+        notif_link = (
+            reverse("portal:student_loans")
+            if member.role == "student"
+            else reverse("portal:teacher_loans")
+            if member.role == "teacher"
+            else reverse("portal:member_loans")
+        )
+        fine_notice = ""
+
+    condition_msg = (
+        f'"{locked_copy.book.title}" ({locked_copy.copy_id}) marked as Lost.'
+        if condition == "lost"
+        else f'"{locked_copy.book.title}" ({locked_copy.copy_id}) returned'
+        + (" in Damaged condition." if condition == "damaged" else " in Good condition.")
+    )
+    create_portal_notification(
+        library=library,
+        member=member,
+        title=f"Book {'marked lost' if condition == 'lost' else 'returned'}: {locked_copy.book.title}"[:180],
+        message=condition_msg + fine_notice,
+        notif_type=PortalNotification.TYPE_GENERAL,
+        related_book=locked_copy.book,
+        link_url=notif_link,
+    )
+
+    if _member_emails_on(library) and getattr(member, "email", None):
+        _send_email("send_book_returned_email", member, locked_txn, overdue_fine)
+
+    locked_copy.book.refresh_from_db()
+    _, _, _, list_counts, _ = _scan_return_list_snapshots(library)
+
+    payment_url = (
+        reverse("finance:process_payment") + f"?fine_id={primary_fine.fine_id}"
+        if primary_fine
+        else ""
+    )
+
+    return JsonResponse({
+        "success":            True,
+        "condition":          condition,
+        "selected_condition": condition.title(),
+        "transaction_pk":     locked_txn.pk,
+        "transaction_id":     locked_txn.transaction_id,
+        "transaction_status": locked_txn.get_status_display(),
+        "member_id":          member.member_id,
+        "member_name":        member.full_name,
+        "roll_number":        member.roll_number or "",
+        "book_id":            locked_copy.book_id,
+        "book_title":         locked_copy.book.title,
+        "book_author":        locked_copy.book.author or "",
+        "book_price":         f"{book_price:.2f}",
+        "copy_id":            locked_copy.copy_id,
+        "accession_number":   locked_copy.copy_id,
+        "copy_status":        locked_copy.get_status_display(),
+        "copy_status_code":   locked_copy.status,
+        "return_date":        today.strftime("%d %b %Y"),
+        "processing_date":    today.strftime("%d %b %Y"),
+        "processed_by":       librarian_name,
+        "available_copies":   locked_copy.book.available_copy_count,
+        "total_copies":       locked_copy.book.copy_count,
+        "list_counts":        list_counts,
+        "detail_url":         reverse("transactions:transaction_detail", args=[locked_txn.pk]),
+        "fine_pk":            primary_fine.pk if primary_fine else None,
+        "fine_id":            primary_fine.fine_id if primary_fine else "",
+        "fine_status":        primary_fine.get_status_display() if primary_fine else "No Fine",
+        "fine_due_date":      (
+            primary_fine.payment_due_date.strftime("%d %b %Y")
+            if (primary_fine and getattr(primary_fine, "payment_due_date", None))
+            else ""
+        ),
+        "damage_charge":      f"{damage_charge:.2f}",
+        "overdue_fine":       f"{overdue_fine:.2f}",
+        "total_fine":         f"{unpaid_total_for_txn:.2f}",
+        "requires_payment":   bool(primary_fine),
+        "payment_url":        payment_url,
+        "portal_fines_url":   reverse("portal:my_fines"),
+        "message":            condition_msg,
     })

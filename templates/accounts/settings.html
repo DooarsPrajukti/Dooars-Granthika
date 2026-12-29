@@ -119,7 +119,8 @@
                 <i class="fas fa-upload"></i> Upload Logo
               </label>
               <input type="file" id="avatar-upload" name="library_logo" accept="image/jpeg,image/png,image/webp" class="sr-only" />
-              <button type="submit" class="btn btn-danger-sm" name="remove_logo" value="1" data-form="profile">
+              <button type="submit" class="btn btn-danger-sm" name="remove_logo" value="1" data-form="profile"
+                      data-dg-confirm="Remove the current library logo?" data-dg-confirm-title="Remove Logo" data-dg-confirm-btn="Yes, Remove">
                 <i class="fas fa-trash-alt"></i> Remove Logo
               </button>
             {% endif %}
@@ -286,7 +287,8 @@
             {% else %}
               <button type="submit" class="btn btn-danger-sm"
                       name="revoke_session_id" value="{{ session.id }}"
-                      data-form="revoke_session">Revoke</button>
+                      data-form="revoke_session"
+                      data-dg-confirm="Revoke this active session?" data-dg-confirm-title="Revoke Session" data-dg-confirm-btn="Yes, Revoke">Revoke</button>
             {% endif %}
           </div>
           {% empty %}
@@ -1256,7 +1258,8 @@
             </button>
             <button type="submit" formaction="{% url 'gdrive_disconnect' %}" formmethod="post" class="btn btn-secondary"
                     style="color:#dc2626;"
-                    onclick="sessionStorage.setItem('settings_active_tab','gdrive');return confirm('Disconnect Google Drive backup?');">
+                    onclick="sessionStorage.setItem('settings_active_tab','gdrive');"
+                    data-dg-confirm="Disconnect Google Drive backup?" data-dg-confirm-title="Disconnect Google Drive" data-dg-confirm-btn="Disconnect">
               <i class="fas fa-unlink"></i> Disconnect
             </button>
           </div>

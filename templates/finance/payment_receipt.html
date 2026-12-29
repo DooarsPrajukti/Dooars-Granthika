@@ -5,11 +5,47 @@
 {% block nav_transactions %}active{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/finance/payment_receipt.css' %}">
+<link rel="stylesheet" href="{% static 'css/finance/payment_receipt.css' %}?v=20261228a">
 {% endblock %}
 
 {% block content %}
 <div class="pr-wrapper">
+  <style>
+    @media print {
+      #dg-site-notif-live,
+      .site-notif-bar,
+      .hamburger-open-trigger,
+      .sidebar-overlay,
+      .sidebar,
+      #dgGlobalTopbar,
+      .dg-topbar,
+      .top-bar,
+      .topbar,
+      .messages-container,
+      #pickupApprovalModal,
+      .pickup-approval-modal,
+      .pr-breadcrumb,
+      .pr-actions,
+      .no-print {
+        display: none !important;
+      }
+      .dashboard-wrapper,
+      .dashboard-wrapper .main-content,
+      .dashboard-wrapper .content-area,
+      .main-content,
+      .content-area {
+        display: block !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        margin-left: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+      }
+    }
+  </style>
 
   <!-- Breadcrumb -->
   <nav class="pr-breadcrumb">

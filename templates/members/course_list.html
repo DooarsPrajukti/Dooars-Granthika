@@ -38,7 +38,7 @@
             <td><code>{{ c.code }}</code></td>
             <td>{{ c.duration }} yr(s)</td>
             <td style="text-align:right;">
-              <form method="post" action="{% url 'members:course_delete' c.pk %}" style="display:inline;" onsubmit="return confirm('Delete this course?');">
+              <form method="post" action="{% url 'members:course_delete' c.pk %}" style="display:inline;" data-dg-confirm="Delete course &quot;{{ c.name|escapejs }}&quot;?" data-dg-confirm-title="Delete Course">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;">Delete</button>
               </form>

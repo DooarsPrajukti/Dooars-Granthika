@@ -60,7 +60,7 @@
           Auto-Sync: {% if gdrive_conn.auto_sync_enabled %}ON (Pause){% else %}PAUSED (Enable){% endif %}
         </button>
       </form>
-      <form method="post" action="{% url 'gdrive_disconnect' %}" style="margin:0;" onsubmit="return confirm('Disconnect Google Drive backup?');">
+      <form method="post" action="{% url 'gdrive_disconnect' %}" style="margin:0;" data-dg-confirm="Disconnect Google Drive backup?" data-dg-confirm-title="Disconnect Google Drive" data-dg-confirm-btn="Disconnect">
         {% csrf_token %}
         <button type="submit" class="btn btn-secondary" style="color:#dc2626;">
           <i class="fas fa-unlink"></i> Disconnect

@@ -54,46 +54,12 @@
     });
   });
 
-  /* ── Bulk Mark Paid / Bulk Waive (hide unsupported stubs cleanly) ── */
-  const bulkMarkPaid = document.getElementById('bulkMarkPaidBtn');
-  if (bulkMarkPaid) {
-    bulkMarkPaid.addEventListener('click', function () {
-      showToast('Use the Collect button on each fine row to record payment.', 'info');
-    });
-  }
-
   const bulkWaive = document.getElementById('bulkWaiveBtn');
   if (bulkWaive) {
     bulkWaive.addEventListener('click', function () {
       showToast('Use the Waive button on each fine row to waive a fine.', 'info');
     });
   }
-
-  /* ── Mark Paid Modal ── */
-  const markPaidModal   = document.getElementById('markPaidModal');
-  const markPaidForm    = document.getElementById('markPaidForm');
-  const markPaidFineId  = document.getElementById('markPaidFineId');
-  const markPaidAmount  = document.getElementById('markPaidAmountDisplay');
-  const closeMarkPaid   = document.getElementById('closeMarkPaidModal');
-  const cancelMarkPaid  = document.getElementById('cancelMarkPaid');
-  const markPaidBackdrop = document.getElementById('markPaidBackdrop');
-
-  document.querySelectorAll('.action-btn--pay').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const id     = this.dataset.id;
-      const amount = this.dataset.amount;
-
-      markPaidFineId.value = id;
-      if (markPaidAmount) markPaidAmount.textContent = `₹${parseFloat(amount).toFixed(2)}`;
-      if (markPaidForm)   markPaidForm.action = markPaidForm.action.replace(/\/\d+\/$/, `/${id}/`);
-
-      openModal(markPaidModal);
-    });
-  });
-
-  [closeMarkPaid, cancelMarkPaid, markPaidBackdrop].forEach(el => {
-    el?.addEventListener('click', () => closeModal(markPaidModal));
-  });
 
   /* ── Waive individual fine (let native CSRF form POST handle it) ── */
   document.querySelectorAll('form .action-btn--waive').forEach(btn => {
@@ -102,11 +68,6 @@
         e.preventDefault();
       }
     });
-  });
-
-  /* ── Escape closes modal ── */
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeModal(markPaidModal);
   });
 
   /* ── Animate summary tiles ── */
@@ -128,30 +89,7 @@
     });
   });
 
-  /* ── Form submit loader ── */
-  markPaidForm?.addEventListener('submit', function () {
-    const btn = this.querySelector('[type=submit]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-  });
-
   /* ── Helpers ── */
-  function openModal(modal) {
-    if (!modal) return;
-    modal.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-  }
-
-  function closeModal(modal) {
-    if (!modal) return;
-    modal.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
-  }
-
-  function getCsrf() {
-    const m = document.querySelector('[name=csrfmiddlewaretoken]');
-    return m ? m.value : '';
-  }
-
   function showToast(msg, type = 'info') {
     const t = document.createElement('div');
     Object.assign(t.style, {

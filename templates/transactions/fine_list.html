@@ -180,13 +180,11 @@
               </label>
             </td>
             <td class="td-id">
-              <span class="fine-id">#F{{ fine.id|stringformat:"04d" }}</span>
+              <span class="fine-id">{{ fine.fine_id }}</span>
             </td>
             <td class="td-id">
-              {% if fine.transaction %}
-              <a href="{% url 'transactions:transaction_detail' fine.transaction.id %}" class="txn-id-link">#{{ fine.transaction.id }}</a>
-              {% else %}
-              <span class="txn-id-link">—</span>
+              {% if fine.gateway_txn_id %}
+              <span class="txn-id-link">{{ fine.gateway_txn_id }}</span>
               {% endif %}
             </td>
             <td class="td-member">
@@ -250,15 +248,13 @@
             <td class="td-actions">
               <div class="action-group">
                 {% if fine.status == 'unpaid' %}
-                <button
+                <a
+                  href="{% url 'finance:process_payment' %}?fine_id={{ fine.fine_id }}"
                   class="action-btn action-btn--pay"
-                  type="button"
-                  data-id="{{ fine.id }}"
-                  data-amount="{{ fine.amount|floatformat:2 }}"
-                  title="Mark as paid">
-                  <svg viewBox="0 0 20 20" fill="none"><path d="M4 10l4 4 8-8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  Mark Paid
-                </button>
+                  title="Pay Now (Razorpay / Cash)">
+                  <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="5" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M2 8.5h16" stroke="currentColor" stroke-width="1.5"/></svg>
+                  Pay Now
+                </a>
                 <form method="POST" action="{% url 'transactions:waive_fine' fine.id %}" style="display:inline">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ request.path }}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
@@ -297,7 +293,6 @@
     <div class="table-card__footer">
       <div class="bulk-actions-bar" id="bulkActionsBar" hidden>
         <span class="bulk-selected-count"><span id="selectedCount">0</span> selected</span>
-        <button class="btn btn--sm btn--success" id="bulkMarkPaidBtn" type="button">Mark All Paid</button>
         <button class="btn btn--sm btn--ghost" id="bulkWaiveBtn" type="button">Waive Selected</button>
       </div>
 
@@ -329,55 +324,9 @@
 
   </div><!-- /.table-card -->
 
-  <!-- Mark Paid Confirmation Modal -->
-  <div class="modal" id="markPaidModal" aria-hidden="true" aria-modal="true" role="dialog">
-    <div class="modal__backdrop" id="markPaidBackdrop"></div>
-    <div class="modal__dialog modal__dialog--sm">
-      <div class="modal__header">
-        <h3 class="modal__title">Confirm Fine Payment</h3>
-        <button class="modal__close" id="closeMarkPaidModal" type="button" aria-label="Close">
-          <svg viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-        </button>
-      </div>
-      <form method="POST" action="{% url 'transactions:mark_fine_paid' %}" id="markPaidForm">
-        {% csrf_token %}
-        <input type="hidden" name="fine_id" id="markPaidFineId">
-        <input type="hidden" name="next" value="{{ request.path }}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
-        <div class="modal__body">
-          <div class="payment-confirm-display">
-            <div class="payment-confirm-display__amount" id="markPaidAmountDisplay">₹0</div>
-            <div class="payment-confirm-display__label">Fine Amount to Collect</div>
-          </div>
-          <div class="form-group">
-            <label for="paymentMethod" class="form-label">Payment Method</label>
-            <select name="payment_method" id="paymentMethod" class="form-select">
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="paymentRef" class="form-label">
-              Reference / Receipt No. <span style="font-weight:400">(optional)</span>
-            </label>
-            <input type="text" name="payment_ref" id="paymentRef" class="form-input" placeholder="e.g. UPI transaction ID">
-          </div>
-        </div>
-        <div class="modal__footer">
-          <button type="button" class="btn btn--ghost" id="cancelMarkPaid">Cancel</button>
-          <button type="submit" class="btn btn--success">
-            <svg viewBox="0 0 20 20" fill="none"><path d="M4 10l4 4 8-8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Confirm Payment
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
 </div><!-- /.page-wrapper -->
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/transactions/fine_list.js' %}"></script>
+<script src="{% static 'js/transactions/fine_list.js' %}?v=20261228g"></script>
 {% endblock %}

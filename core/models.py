@@ -50,11 +50,13 @@ class OTPVerification(models.Model):
         (CHANNEL_WHATSAPP, "WhatsApp"),
     ]
 
-    PURPOSE_LOGIN    = "login"
-    PURPOSE_REGISTER = "register"
+    PURPOSE_LOGIN            = "login"
+    PURPOSE_REGISTER         = "register"
+    PURPOSE_CLASSROOM_DELETE = "classroom_delete"
     PURPOSE_CHOICES = [
-        (PURPOSE_LOGIN,    "Login"),
-        (PURPOSE_REGISTER, "Registration"),
+        (PURPOSE_LOGIN,            "Login"),
+        (PURPOSE_REGISTER,         "Registration"),
+        (PURPOSE_CLASSROOM_DELETE, "Classroom Deletion"),
     ]
 
     SCOPE_SUPERUSER = "superuser"

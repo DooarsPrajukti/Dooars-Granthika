@@ -19,6 +19,7 @@
 #     logo BinaryField.  Views read it from `request.user.library`.
 # ─────────────────────────────────────────────────────────────────────────────
 
+import secrets
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -276,43 +277,21 @@ class Fine(models.Model):
 
     def _generate_fine_id(self) -> str:
         """
-        Format: DG<LIB3>FN<MM><YY><SERIAL>
-        Mirrors the transaction ID scheme:  DG<LIB3>TR<MM><YY><SERIAL>
+        Format: DG<LIB3>FINE<6-DIGITS>
 
-        e.g.  DGDOOFN032600001
-              DG    — Dooars Granthika prefix
-              DOO   — first 3 alpha chars of library name
-              FN    — "fine" literal
-              03    — month (zero-padded)
-              26    — 2-digit year
-              00001 — 5-digit serial for this library+month
+        e.g.  DGDOOFINE482913
+              DG     — Dooars Granthika prefix
+              DOO    — first 3 alpha chars of library name
+              FINE   — "FINE" literal
+              482913 — 6-digit unique number
         """
-        today = date.today()
-
         lib_name    = getattr(self.library, "library_name", "") if self.library_id else ""
         alpha_chars = [c.upper() for c in lib_name if c.isalpha()]
         lib_prefix  = "".join(alpha_chars[:3]).ljust(3, "X")
 
-        mm = today.strftime("%m")
-        yy = today.strftime("%y")
-
-        month_start = today.replace(day=1)
-        if today.month == 12:
-            month_end = today.replace(year=today.year + 1, month=1, day=1)
-        else:
-            month_end = today.replace(month=today.month + 1, day=1)
-
-        existing = Fine.objects.filter(
-            library=self.library,
-            created_at__date__gte=month_start,
-            created_at__date__lt=month_end,
-        ).count()
-        serial    = existing + 1
-        candidate = f"DG{lib_prefix}FN{mm}{yy}{serial:05d}"
-
+        candidate = f"DG{lib_prefix}FINE{secrets.randbelow(900000) + 100000:06d}"
         while Fine.objects.filter(fine_id=candidate).exists():
-            serial   += 1
-            candidate = f"DG{lib_prefix}FN{mm}{yy}{serial:05d}"
+            candidate = f"DG{lib_prefix}FINE{secrets.randbelow(900000) + 100000:06d}"
 
         return candidate
 
@@ -515,7 +494,7 @@ class Payment(models.Model):
                     status         = Fine.STATUS_PAID,
                     paid_date      = date.today(),
                     payment_method = self.method,
-                    payment_ref    = self.receipt_number or self.gateway_payment_id,
+                    payment_ref    = self.gateway_payment_id or self.receipt_number,
                 )
                 try:
                     txn = self.fine.transaction

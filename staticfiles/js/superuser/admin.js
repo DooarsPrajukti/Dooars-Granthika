@@ -283,6 +283,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /* ── Safe Confirm Dialogs (no inline JS injection) ──────── */
 document.addEventListener('DOMContentLoaded', () => {
+  if (typeof window.dgConfirmPopup === 'function') return;
   document.querySelectorAll('form[data-confirm-msg]').forEach(form => {
     form.addEventListener('submit', (e) => {
       if (!window.confirm(form.dataset.confirmMsg || 'Are you sure?')) {

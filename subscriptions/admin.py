@@ -1,7 +1,7 @@
 """subscriptions/admin.py"""
 
 from django.contrib import admin
-from .models import LibraryFeatureSetting, Payment, Plan, Subscription
+from .models import LibraryFeatureSetting, Payment, Plan, Subscription, SubscriptionHistory
 
 
 @admin.register(Plan)
@@ -59,7 +59,12 @@ class PaymentAdmin(admin.ModelAdmin):
     readonly_fields = ("payment_id", "created_at", "updated_at", "paid_at", "gateway_response")
 
 
-@admin.register(LibraryFeatureSetting)
+@admin.register(SubscriptionHistory)
+class SubscriptionHistoryAdmin(admin.ModelAdmin):
+    list_display = ("library", "previous_plan_name", "new_plan_name", "event_type", "period_start", "period_end", "created_at")
+    list_filter = ("event_type", "previous_status")
+    search_fields = ("library__library_name", "previous_plan_name", "new_plan_name")
+    readonly_fields = tuple(field.name for field in SubscriptionHistory._meta.fields)
 class LibraryFeatureSettingAdmin(admin.ModelAdmin):
     list_display = ("library", "feature", "is_enabled", "effective_enabled", "plan_eligible", "is_locked", "updated_at")
     list_filter = ("is_enabled", "effective_enabled", "plan_eligible", "is_locked", "feature__group")

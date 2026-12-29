@@ -513,7 +513,14 @@ class Subscription(models.Model):
 
     @property
     def is_non_expiring(self) -> bool:
-        return bool(self.plan and (self.plan.is_free or self.plan.tier == Plan.TIER_FREE))
+        return bool(
+            self.plan
+            and (
+                self.plan.is_free
+                or (self.plan.price is not None and self.plan.price == Decimal("0"))
+                or (self.plan.tier == Plan.TIER_FREE and (self.plan.price is None or self.plan.price == Decimal("0")))
+            )
+        )
 
     @property
     def days_remaining(self) -> int | None:
@@ -568,11 +575,134 @@ class Subscription(models.Model):
         self.save()
         self._sync_accounts_subscription()
 
-    def expire_to_free(self) -> None:
-        """Mark an expired subscription as expired without assigning a fallback plan."""
-        self.status = self.STATUS_EXPIRED
-        self.save(update_fields=["status", "updated_at"])
-        self._sync_accounts_subscription()
+    def expire_to_free(self, *, free_plan: Plan | None = None, reason: str = "") -> bool:
+        """
+        Mark an expired paid/trial subscription as Expired, preserve its history,
+        and automatically demote the library to the active zero-price (₹0) plan.
+        Returns True if downgraded to a ₹0 plan, False otherwise.
+        Idempotent and atomic per library.
+        """
+        import logging
+        from django.db import transaction as db_txn
+
+        logger = logging.getLogger("subscriptions")
+        today = date.today()
+
+        with db_txn.atomic():
+            locked = (
+                Subscription.objects.select_for_update()
+                .select_related("plan", "library")
+                .get(pk=self.pk)
+            )
+            if locked.is_non_expiring:
+                return False
+            if locked.expiry_date >= today and locked.status in (self.STATUS_ACTIVE, self.STATUS_TRIAL):
+                return False
+
+            old_plan = locked.plan
+            old_status = locked.status
+            old_start = locked.start_date
+            old_expiry = locked.expiry_date
+            old_renewals = locked.renewal_count
+
+            # Step 1: Mark expired paid subscription status as Expired first.
+            if locked.status != self.STATUS_EXPIRED:
+                locked.status = self.STATUS_EXPIRED
+                locked.save(update_fields=["status", "updated_at"])
+
+            # Step 2: Locate the existing published ₹0 plan without creating any new plan.
+            target_plan = free_plan or get_default_free_plan()
+            if (
+                target_plan is None
+                or not target_plan.is_active
+                or target_plan.is_draft
+                or not (
+                    target_plan.is_free
+                    or (target_plan.price is not None and Decimal(target_plan.price) == Decimal("0"))
+                )
+            ):
+                logger.error(
+                    "Subscription expiry downgrade skipped for library #%s (%s), subscription #%s (%s): "
+                    "no published active zero-price (₹0) plan exists in database.",
+                    locked.library_id,
+                    locked.library.library_name,
+                    locked.pk,
+                    old_plan.name if old_plan else "Unknown",
+                )
+                locked._sync_accounts_subscription()
+                self.status = locked.status
+                return False
+
+            # Step 3: Preserve expired paid subscription snapshot cleanly without duplicates.
+            history_exists = SubscriptionHistory.objects.filter(
+                subscription=locked,
+                previous_plan=old_plan,
+                period_start=old_start,
+                period_end=old_expiry,
+                event_type=SubscriptionHistory.EVENT_EXPIRED_DOWNGRADE,
+            ).exists()
+            if not history_exists:
+                SubscriptionHistory.objects.create(
+                    library=locked.library,
+                    subscription=locked,
+                    previous_plan=old_plan,
+                    previous_plan_name=(old_plan.name or old_plan.slug or "Paid Plan")[:120],
+                    previous_plan_price=old_plan.price,
+                    new_plan=target_plan,
+                    new_plan_name=(target_plan.name or target_plan.slug or "Zero-Price Plan")[:120],
+                    previous_status=Subscription.STATUS_EXPIRED,
+                    resulting_status=Subscription.STATUS_ACTIVE,
+                    event_type=SubscriptionHistory.EVENT_EXPIRED_DOWNGRADE,
+                    period_start=old_start,
+                    period_end=old_expiry,
+                    renewal_count=old_renewals,
+                    notes=reason or (
+                        f"Paid subscription ({old_plan.name}) expired on {old_expiry.isoformat()} "
+                        f"(prior status: {old_status}); automatically downgraded to {target_plan.name}."
+                    ),
+                )
+
+            # Step 4: Demote current subscription to the ₹0 plan as Active.
+            locked.plan = target_plan
+            locked.status = self.STATUS_ACTIVE
+            locked.start_date = today
+            locked.expiry_date = today + timedelta(days=36500)
+            locked.save(update_fields=["plan", "status", "start_date", "expiry_date", "updated_at"])
+            locked._sync_accounts_subscription()
+
+            self.plan = locked.plan
+            self.status = locked.status
+            self.start_date = locked.start_date
+            self.expiry_date = locked.expiry_date
+
+        # Best-effort audit & tenant notification outside critical lock
+        try:
+            from superuser.models import ActivityLog
+            ActivityLog.log(
+                action="subscription_expired_downgraded",
+                library=locked.library,
+                model_name="Subscription",
+                object_id=locked.pk,
+                notes=f"Expired plan '{old_plan.name}' ({old_expiry}) downgraded automatically to '{target_plan.name}'.",
+            )
+        except Exception:
+            pass
+        try:
+            from dashboards.models import LibraryNotification
+            if not history_exists:
+                LibraryNotification.objects.create(
+                    library=locked.library,
+                    title=f"Subscription Expired — Moved to {target_plan.name}"[:180],
+                    message=(
+                        f"Your paid plan ({old_plan.name}) expired on {old_expiry.strftime('%d %b %Y')}. "
+                        f"Your library has been moved to {target_plan.name}. Upgrade anytime from Subscription Plans."
+                    ),
+                )
+        except Exception:
+            pass
+
+        return True
+
     def activate(self, plan: Plan) -> None:
         """
         User-initiated plan switch: upgrade or same-tier renewal.
@@ -580,15 +710,21 @@ class Subscription(models.Model):
         Rules:
         - Same tier → renewal (always allowed).
         - Higher tier → upgrade (always allowed).
+        - Switching from a ₹0 / free plan to any paid plan is always allowed.
         - Lower tier → raises ValueError (user can never downgrade).
 
-        Note: expiry-driven fallback to free uses expire_to_free(), not this method.
+        Note: expiry-driven fallback to zero-price plan uses expire_to_free(), not this method.
         """
         if not plan.is_active or plan.is_draft:
             raise ValueError("A draft or inactive plan cannot be assigned to a subscription.")
         if plan.duration_days is None or plan.duration_days <= 0:
             raise ValueError("A published plan must have a positive duration.")
-        if plan.tier and self.plan.tier and plan.tier_rank < self.plan.tier_rank:
+        if (
+            not self.is_non_expiring
+            and plan.tier
+            and self.plan.tier
+            and plan.tier_rank < self.plan.tier_rank
+        ):
             raise ValueError(
                 f"Downgrade not allowed: cannot move from "
                 f"'{self.plan.tier}' (rank {self.plan.tier_rank}) "
@@ -602,6 +738,58 @@ class Subscription(models.Model):
         self.last_renewed_at = timezone.now()
         self.save()
         self._sync_accounts_subscription()
+
+
+class SubscriptionHistory(models.Model):
+    """
+    Immutable lifecycle history for Subscription transitions (e.g. automatic
+    downgrade to zero-price plan on expiry, preserving prior paid subscription details).
+    """
+
+    EVENT_EXPIRED_DOWNGRADE = "expired_downgrade"
+    EVENT_UPGRADE = "upgrade"
+    EVENT_RENEWAL = "renewal"
+    EVENT_CHOICES = [
+        (EVENT_EXPIRED_DOWNGRADE, "Expired & Downgraded to Zero-Price Plan"),
+        (EVENT_UPGRADE, "Plan Upgrade"),
+        (EVENT_RENEWAL, "Plan Renewal"),
+    ]
+
+    library = models.ForeignKey(Library, on_delete=models.CASCADE, related_name="subscription_history")
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.SET_NULL, null=True, blank=True, related_name="history_entries"
+    )
+    previous_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="expired_history_entries"
+    )
+    previous_plan_name = models.CharField(max_length=120)
+    previous_plan_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    new_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="downgraded_to_history_entries"
+    )
+    new_plan_name = models.CharField(max_length=120)
+    previous_status = models.CharField(max_length=20, default=Subscription.STATUS_EXPIRED)
+    resulting_status = models.CharField(max_length=20, default=Subscription.STATUS_ACTIVE)
+    event_type = models.CharField(max_length=30, choices=EVENT_CHOICES, default=EVENT_EXPIRED_DOWNGRADE, db_index=True)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    renewal_count = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "Subscription History"
+        verbose_name_plural = "Subscription Histories"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subscription", "previous_plan", "period_start", "period_end", "event_type"],
+                name="uniq_sub_history_expiry_event",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.library} — {self.previous_plan_name} → {self.new_plan_name} ({self.event_type})"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -737,11 +925,15 @@ class Payment(models.Model):
 
 
 def get_default_free_plan() -> Plan | None:
-    """Return the first published active zero-cost/free Plan, or None."""
+    """
+    Return the active published zero-price (₹0) Plan following the existing
+    default free plan configuration, or None if none is configured.
+    Never hardcodes plan names and never matches plans with price > 0.
+    """
     from django.db.models import Q
     return (
         Plan.objects.filter(is_active=True, is_draft=False)
-        .filter(Q(is_free=True) | Q(price=Decimal("0")) | Q(tier=Plan.TIER_FREE))
+        .filter(Q(price=Decimal("0")) | Q(is_free=True, price__isnull=True))
         .order_by("display_order", "id")
         .first()
     )
@@ -752,8 +944,9 @@ def ensure_library_free_subscription(
     free_plan: Plan | None = None,
 ) -> Subscription | None:
     """
-    Assign *library* to the published free/zero-cost plan if it does not
-    already have an active/trial paid subscription. Never assigns a paid plan.
+    Assign *library* to the published zero-price/free plan if it has no
+    Subscription yet, or demote an expired paid subscription to it.
+    Never overrides an active/trial paid subscription.
     """
     if library is None:
         return None
@@ -763,7 +956,6 @@ def ensure_library_free_subscription(
     is_target_free = bool(
         target_plan.is_free
         or (target_plan.price is not None and target_plan.price == Decimal("0"))
-        or target_plan.tier == Plan.TIER_FREE
     )
     if not is_target_free:
         return None
@@ -791,14 +983,16 @@ def ensure_library_free_subscription(
     if has_live_published_plan:
         return sub
 
-    has_paid_history = bool(
-        sub.plan
-        and not sub.plan.is_free
-        and sub.plan.tier != Plan.TIER_FREE
-        and (sub.plan.price is None or sub.plan.price > Decimal("0"))
-        and sub.status == Subscription.STATUS_EXPIRED
-    )
-    if has_paid_history:
+    if not sub.is_non_expiring and sub.expiry_date < today and sub.status in (
+        Subscription.STATUS_ACTIVE,
+        Subscription.STATUS_TRIAL,
+        Subscription.STATUS_EXPIRED,
+    ):
+        sub.expire_to_free(free_plan=target_plan)
+        sub.refresh_from_db()
+        return sub
+
+    if sub.status == Subscription.STATUS_CANCELLED:
         return sub
 
     sub.plan = target_plan
@@ -811,7 +1005,10 @@ def ensure_library_free_subscription(
 
 
 def assign_free_plan_to_unsubscribed_libraries(free_plan: Plan | None = None) -> int:
-    """Auto-enroll all unsubscribed libraries into the newly published free plan."""
+    """
+    Auto-enroll unsubscribed libraries (and downgrade any previously expired
+    paid libraries awaiting a ₹0 plan) into the published ₹0 plan.
+    """
     target_plan = free_plan or get_default_free_plan()
     if target_plan is None or not target_plan.is_active or target_plan.is_draft:
         return 0
@@ -821,3 +1018,47 @@ def assign_free_plan_to_unsubscribed_libraries(free_plan: Plan | None = None) ->
         if sub is not None and sub.plan_id == target_plan.pk:
             assigned += 1
     return assigned
+
+
+def process_expired_subscriptions(library: Library | None = None) -> dict[str, int]:
+    """
+    Evaluate all expired paid/trial subscriptions (or a single library when supplied),
+    mark them Expired, preserve history, and demote them to the ₹0 plan.
+    Each library is processed independently with idempotent atomic locking.
+    """
+    import logging
+
+    logger = logging.getLogger("subscriptions")
+    today = date.today()
+    qs = Subscription.objects.select_related("plan", "library").filter(
+        expiry_date__lt=today,
+        status__in=(
+            Subscription.STATUS_ACTIVE,
+            Subscription.STATUS_TRIAL,
+            Subscription.STATUS_EXPIRED,
+        ),
+    )
+    if library is not None:
+        qs = qs.filter(library=library)
+
+    stats = {"checked": 0, "downgraded": 0, "missing_free_plan": 0, "errors": 0}
+    free_plan = get_default_free_plan()
+
+    for sub in qs.iterator():
+        if sub.is_non_expiring:
+            continue
+        stats["checked"] += 1
+        try:
+            demoted = sub.expire_to_free(free_plan=free_plan)
+            if demoted:
+                stats["downgraded"] += 1
+            elif free_plan is None:
+                stats["missing_free_plan"] += 1
+        except Exception:
+            stats["errors"] += 1
+            logger.exception(
+                "Error processing expired subscription #%s for library #%s",
+                sub.pk,
+                sub.library_id,
+            )
+    return stats

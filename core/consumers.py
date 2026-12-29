@@ -74,7 +74,8 @@ class LiveSyncConsumer(AsyncJsonWebsocketConsumer):
             ]
         else:
             groups = [
-                "dg_member_" + str(identity["member_id"])
+                "dg_member_" + str(identity["member_id"]),
+                "dg_library_portal_" + str(identity["library_id"]),
             ]
 
         try:

@@ -119,7 +119,12 @@ def seconds_until_resend(*, scope: str, purpose: str, identifier: str, cooldown_
 def _deliver_email_otp(otp_record: OTPVerification, raw_code: str, *, context_label: str, ttl_minutes: int) -> bool:
     if not otp_record.recipient_email:
         return False
-    purpose_label = "Registration" if otp_record.purpose == OTPVerification.PURPOSE_REGISTER else "Login"
+    if otp_record.purpose == OTPVerification.PURPOSE_REGISTER:
+        purpose_label = "Registration"
+    elif otp_record.purpose == OTPVerification.PURPOSE_CLASSROOM_DELETE:
+        purpose_label = "Classroom Deletion"
+    else:
+        purpose_label = "Login"
     try:
         return bool(
             email_service.send_otp_email(
@@ -317,7 +322,7 @@ def is_member_portal_login_eligible(member) -> bool:
     user = getattr(member, "user", None)
     if user is None or not getattr(user, "is_active", False):
         return False
-    if getattr(member, "role", None) == "student":
+    if getattr(member, "role", None) not in ("student", "teacher", "general"):
         return False
     if getattr(member, "status", "") != "active":
         return False
@@ -331,7 +336,8 @@ def is_member_portal_login_eligible(member) -> bool:
 def resolve_email_library_memberships(identifier_email: str) -> list:
     """Return deduplicated (per library) portal-eligible Members sharing ``identifier_email``.
 
-    Excludes students and inactive accounts; ordered deterministically by library name and PK.
+    Includes active Student, Teacher, and General Member portal accounts;
+    ordered deterministically by library name and PK.
     """
     from members.models import Member
 
@@ -345,7 +351,6 @@ def resolve_email_library_memberships(identifier_email: str) -> list:
             Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
             user__isnull=False,
         )
-        .exclude(role="student")
         .order_by("owner__library__library_name", "owner__library__id", "id")
     )
 
@@ -362,16 +367,50 @@ def resolve_email_library_memberships(identifier_email: str) -> list:
     return eligible
 
 
+def resolve_email_admin_libraries(identifier_email: str) -> list:
+    """Return deduplicated active Library objects whose admin account matches ``identifier_email``.
+
+    Checks ``Library.institute_email`` and ``Library.user.email`` while excluding
+    superuser/staff users and keeping deterministic ordering.
+    """
+    from accounts.models import Library
+
+    clean_email = (identifier_email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return []
+
+    qs = (
+        Library.objects.select_related("user")
+        .filter(
+            Q(institute_email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+            user__isnull=False,
+            user__is_active=True,
+            user__is_superuser=False,
+        )
+        .filter(user__staff_profile__isnull=True)
+        .order_by("library_name", "id")
+    )
+
+    eligible = []
+    seen_library_ids = set()
+    for lib in qs:
+        if lib.pk in seen_library_ids:
+            continue
+        seen_library_ids.add(lib.pk)
+        eligible.append(lib)
+    return eligible
+
+
 def resolve_library_account(identifier: str, *, admin_only: bool = False):
     """
     Resolve an account for the separated Portal Sign In / Library Admin login flows:
-      - `admin_only=True` (Admin Login): STRICTLY Library Admin User ID (`user.username`),
-        never Email ID or Library Code.
+      - `admin_only=True` (Admin Login): Accepts Library Admin User ID (`user.username`)
+        OR registered Admin/Institute Email ID (`@`), never Library Code or Portal Member accounts.
       - `admin_only=False` (Portal Sign In — Student / Teacher / Member only):
           * User ID (`user.username` / `member_id`): resolves Member (and Library Admin
             so the view can reject Admin logins on this route with a clear message).
-          * Email ID (`@`): allowed only for unique Teacher or General Member accounts
-            (Students must sign in with their Student ID; Admins are blocked here).
+          * Email ID (`@`): allowed for Student, Teacher, and General Member accounts
+            (Library Admins are blocked here and must use Admin Login).
     Returns (user, library, email).
     """
     from accounts.models import Library
@@ -383,11 +422,31 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
 
     User = get_user_model()
 
-    # Email ID lookup (never accepted for Admin-only login, Library Admins, or Students)
+    # Email ID lookup
     if "@" in clean:
-        if admin_only:
-            return None, None, ""
         clean_email = clean.lower()
+        if admin_only:
+            admin_libs = resolve_email_admin_libraries(clean_email)
+            if len(admin_libs) == 1:
+                lib = admin_libs[0]
+                email = (lib.institute_email or lib.user.email or clean_email).strip()
+                return lib.user, lib, email
+            if len(admin_libs) == 0:
+                inactive_libs = list(
+                    Library.objects.select_related("user")
+                    .filter(
+                        Q(institute_email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+                        user__isnull=False,
+                        user__is_superuser=False,
+                    )
+                    .filter(user__staff_profile__isnull=True)
+                    .distinct()[:2]
+                )
+                if len(inactive_libs) == 1:
+                    lib = inactive_libs[0]
+                    email = (lib.institute_email or lib.user.email or clean_email).strip()
+                    return lib.user, lib, email
+            return None, None, ""
 
         eligible_matches = resolve_email_library_memberships(clean_email)
         if len(eligible_matches) == 1:
@@ -406,7 +465,6 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
                     Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
                     user__isnull=False,
                 )
-                .exclude(role="student")
                 .distinct()[:2]
             )
             if len(raw_matches) == 1:
@@ -465,10 +523,8 @@ def resolve_library_account(identifier: str, *, admin_only: bool = False):
 
 def resolve_portal_member(identifier: str, expected_role: str):
     """
-    Find a portal Member:
-      - `student`: strictly by Student ID (`user.username` / `member_id`) + Email OTP
-        (Email ID and Roll Number are not accepted).
-      - `teacher` / `general`: by Member / Teacher ID (`user.username` / `member_id`) OR Email ID.
+    Find a portal Member for ``student``, ``teacher``, or ``general``
+    by Member / Student / Teacher ID (`user.username` / `member_id`) OR Email ID.
     Returns (member, error_message).
     """
     from members.models import Member
@@ -476,9 +532,22 @@ def resolve_portal_member(identifier: str, expected_role: str):
     clean = (identifier or "").strip()
     if expected_role == "student":
         if not clean:
-            return None, "Please enter your Student ID."
+            return None, "Please enter your Student ID or registered Email ID."
         if "@" in clean:
-            return None, "Students must sign in using their Student ID (not Email ID)."
+            clean_email = clean.lower()
+            student_matches = list(
+                Member.objects.select_related("user", "owner", "owner__library")
+                .filter(
+                    Q(email__iexact=clean_email) | Q(user__email__iexact=clean_email),
+                    role="student",
+                )
+                .distinct()[:2]
+            )
+            if len(student_matches) == 1:
+                return student_matches[0], ""
+            if len(student_matches) > 1:
+                return None, "Multiple student accounts share this Email ID. Please select your library or sign in with your Student ID."
+            return None, "No student portal account found for that Email ID."
         member = (
             Member.objects.select_related("user", "owner", "owner__library")
             .filter(user__username__iexact=clean)

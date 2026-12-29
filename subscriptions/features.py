@@ -71,6 +71,14 @@ def get_active_plan(library: Optional[Library]):
     if sub is None:
         return get_default_free_plan()
 
+    if not sub.is_active and not sub.is_non_expiring and sub.status in (
+        Subscription.STATUS_ACTIVE,
+        Subscription.STATUS_TRIAL,
+        Subscription.STATUS_EXPIRED,
+    ):
+        sub.expire_to_free()
+        sub.refresh_from_db()
+
     if sub.is_active and sub.plan and sub.plan.is_active and not sub.plan.is_draft:
         return sub.plan
     return None

@@ -1,0 +1,198 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/transactions/scan_issue.css' %}?v=20261228a">
+{% endblock %}
+
+{% block content %}
+<div class="si-page">
+  <!-- Header -->
+  <div class="si-header">
+    <div>
+      <div class="si-breadcrumb">
+        <span>Library</span>
+        <span>/</span>
+        <a href="{% url 'transactions:transaction_list' %}">Transactions</a>
+        <span>/</span>
+        <strong>Scan to Issue</strong>
+      </div>
+      <h1 class="si-title">Scan to Issue</h1>
+      <p class="si-subtitle">Mobile Camera &amp; Hardware Barcode Scanner &mdash; Step 1: Student ID Card Barcode &rarr; Step 2: Book Barcode</p>
+    </div>
+    <div class="si-header__actions">
+      <a href="{% url 'transactions:transaction_list' %}" class="si-btn si-btn--ghost">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Transactions
+      </a>
+    </div>
+  </div>
+
+  <!-- Device Status Bar -->
+  <div class="si-device-bar" aria-label="Scanning Device Status">
+    <div class="si-device-chip">
+      <span class="si-device-chip__label">Camera Mode</span>
+      <strong class="si-device-chip__val" id="siCamModeVal">Active (Phone / Device Camera)</strong>
+    </div>
+    <div class="si-device-chip">
+      <span class="si-device-chip__label">USB Barcode Scanner</span>
+      <strong class="si-device-chip__val si-device-chip__val--muted" id="siUsbScannerVal">Not Connected</strong>
+    </div>
+  </div>
+
+  <!-- Step Progress Banner -->
+  <div class="si-stepper" id="siStepper">
+    <div class="si-step is-active" id="siStep1Pill">
+      <span class="si-step__num">1</span>
+      <div>
+        <div class="si-step__title">Student ID Barcode</div>
+        <div class="si-step__desc" id="siStep1StatusText">Scanning automatically...</div>
+      </div>
+    </div>
+    <div class="si-step__arrow"><i class="fas fa-chevron-right" aria-hidden="true"></i></div>
+    <div class="si-step is-waiting" id="siStep2Pill">
+      <span class="si-step__num">2</span>
+      <div>
+        <div class="si-step__title">Book Barcode (Auto-Issue)</div>
+        <div class="si-step__desc" id="siStep2StatusText">Starts automatically after Step 1</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Success Result Card -->
+  <section id="siSuccessCard" class="si-success-card is-hidden" role="status" aria-live="polite">
+    <div class="si-success-card__head">
+      <div class="si-success-card__icon"><i class="fas fa-check-circle" aria-hidden="true"></i></div>
+      <div>
+        <h2 id="siSuccessTitle">Book Issued Automatically</h2>
+        <p id="siSuccessMsg">Transaction completed and available stock updated.</p>
+      </div>
+      <span class="si-badge si-badge--success" id="siSuccessStatus">Issued</span>
+    </div>
+    <div class="si-success-grid" id="siSuccessGrid"></div>
+    <div class="si-success-actions">
+      <a href="#" id="siTxnDetailLink" class="si-btn si-btn--ghost">View Transaction</a>
+      <button type="button" id="siNextScanBtn" class="si-btn si-btn--primary">
+        <i class="fas fa-camera" aria-hidden="true"></i> Scan Next Issue
+      </button>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <div class="si-grid" id="siWorkspaceGrid">
+    <!-- Camera Preview Column -->
+    <section class="si-card si-camera-card" aria-label="Live Barcode Camera Scanner">
+      <div class="si-card__head">
+        <div>
+          <h2 class="si-card__title" id="siCamHeading">Step 1: Scan Student ID Card Barcode (Camera or Barcode Scanner)</h2>
+          <p class="si-card__sub" id="siCamSubheading">Mobile rear camera launches automatically. You can also scan directly anytime with a USB / wireless hardware barcode scanner.</p>
+        </div>
+        <span class="si-live-pill" id="siCamStatePill">Starting Camera...</span>
+      </div>
+
+      <div class="si-viewport-wrap" id="siViewportWrap">
+        <video id="siCameraVideo" class="si-camera-video" playsinline muted autoplay></video>
+        <div id="siHtml5QrHost" class="si-html5-host is-hidden"></div>
+        <div class="si-scan-guide" id="siScanGuide">
+          <div class="si-scan-frame"></div>
+          <span class="si-scan-caption" id="siScanGuideLabel">Align Student ID Barcode inside frame</span>
+        </div>
+        <div class="si-camera-error is-hidden" id="siCameraErrorBox" role="alert">
+          <i class="fas fa-video-slash" aria-hidden="true"></i>
+          <p id="siCameraErrorText">Camera could not be started.</p>
+          <button type="button" id="siRetryCameraBtn" class="si-btn si-btn--primary">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i> Retry Camera
+          </button>
+        </div>
+      </div>
+
+      <div class="si-camera-footer">
+        <span id="siFeedbackBar" class="si-feedback" role="status" aria-live="polite">Initializing camera...</span>
+        <div class="si-footer-actions">
+          <button type="button" id="siSwitchCameraBtn" class="si-btn si-btn--primary is-hidden">
+            <i class="fas fa-camera" aria-hidden="true"></i> Use Camera
+          </button>
+          <button type="button" id="siRestartWorkflowBtn" class="si-btn si-btn--ghost">
+            <i class="fas fa-rotate-left" aria-hidden="true"></i> Reset Scan
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Read-Only Verification Details Column -->
+    <aside class="si-details-col">
+      <!-- Read-Only Student Card -->
+      <section class="si-card" id="siStudentCard">
+        <div class="si-card__head">
+          <h3 class="si-card__title">Student Information (Read-Only)</h3>
+          <span class="si-badge" id="siStudentBadge">Pending Scan</span>
+        </div>
+        <p class="si-error-banner is-hidden" id="siStudentError" role="alert"></p>
+        <div class="si-empty" id="siStudentEmpty">Scan a valid Student ID Card barcode first.</div>
+        <div class="si-entity is-hidden" id="siStudentInfo">
+          <div class="si-entity__top">
+            <div class="si-avatar">
+              <img id="siStudentPhoto" src="" alt="" style="display:none;">
+              <span id="siStudentInitial">S</span>
+            </div>
+            <div>
+              <div class="si-entity__name" id="siStudentName">—</div>
+              <div class="si-entity__meta" id="siStudentMeta">—</div>
+            </div>
+          </div>
+          <dl class="si-kv">
+            <div><dt>Student ID</dt><dd id="siStudentId">—</dd></div>
+            <div><dt>Roll Number</dt><dd id="siStudentRoll">—</dd></div>
+            <div><dt>Active Loans</dt><dd id="siStudentLoans">0</dd></div>
+            <div><dt>Available Slots</dt><dd id="siStudentSlots">—</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <!-- Read-Only Book Card -->
+      <section class="si-card" id="siBookCard">
+        <div class="si-card__head">
+          <h3 class="si-card__title">Book Information (Read-Only)</h3>
+          <span class="si-badge" id="siBookBadge">Waiting for Step 1</span>
+        </div>
+        <p class="si-error-banner is-hidden" id="siBookError" role="alert"></p>
+        <div class="si-empty" id="siBookEmpty">Book scanner begins automatically once the student is verified.</div>
+        <div class="si-entity is-hidden" id="siBookInfo">
+          <div class="si-entity__top">
+            <div>
+              <div class="si-entity__name" id="siBookTitle">—</div>
+              <div class="si-entity__meta" id="siBookAuthor">—</div>
+            </div>
+          </div>
+          <dl class="si-kv">
+            <div><dt>Book ID</dt><dd id="siBookId">—</dd></div>
+            <div><dt>Accession / Copy ID</dt><dd id="siBookAccession">—</dd></div>
+          </dl>
+        </div>
+        <div class="si-retry-row is-hidden" id="siBookRetryRow">
+          <button type="button" id="siRetryBookScanBtn" class="si-btn si-btn--primary">
+            <i class="fas fa-barcode" aria-hidden="true"></i> Retry Book Scan
+          </button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Session Issued Log (remains visible below notification card) -->
+  <section class="si-card is-hidden" id="siSessionCard">
+    <div class="si-card__head">
+      <h3 class="si-card__title">Issued in This Session</h3>
+    </div>
+    <div class="si-session-list" id="siSessionList"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  window.SCAN_ISSUE_MEMBER_URL  = "{% url 'transactions:scan_issue_member_api' %}";
+  window.SCAN_ISSUE_EXECUTE_URL = "{% url 'transactions:scan_issue_execute_api' %}";
+  window.SCAN_ISSUE_CSRF_TOKEN  = "{{ csrf_token }}";
+</script>
+<script src="{% static 'js/transactions/usb_scanner_gate.js' %}?v=20261228h"></script>
+<script src="{% static 'js/transactions/scan_issue.js' %}?v=20261228h"></script>
+{% endblock %}

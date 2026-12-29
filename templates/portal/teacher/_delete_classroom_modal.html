@@ -1,0 +1,358 @@
+<style>
+  .dc-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+    z-index: 10050;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+
+  .dc-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .dc-modal {
+    background: #FFFFFF;
+    border-radius: 16px;
+    width: min(460px, 100%);
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+    border: 1px solid #FECACA;
+  }
+
+  .dc-modal__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    background: linear-gradient(135deg, #FEF2F2 0%, #FFF1F2 100%);
+    border-bottom: 1px solid #FECACA;
+  }
+
+  .dc-modal__body {
+    padding: 20px;
+  }
+
+  .dc-warn-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: 12px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #7F1D1D;
+    font-size: 13px;
+    line-height: 1.5;
+    margin-bottom: 16px;
+  }
+
+  .dc-warn-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #FEE2E2;
+    color: #DC2626;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 16px;
+  }
+
+  .dc-info-box {
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: #F0FDFA;
+    border: 1px solid #99F6E4;
+    color: #0F766E;
+    font-size: 13px;
+    margin-bottom: 14px;
+  }
+
+  .dc-error-box {
+    display: none;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #B91C1C;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+
+  .dc-error-box.is-visible {
+    display: block;
+  }
+
+  .dc-otp-input {
+    width: 100%;
+    padding: 11px 14px;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 11px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.32em;
+    text-align: center;
+    background: #F8FAFC;
+    color: #0F172A;
+    font-family: inherit;
+  }
+
+  .dc-otp-input:focus {
+    outline: none;
+    background: #FFFFFF;
+    border-color: #DC2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+  }
+
+  .dc-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+</style>
+
+<div id="dcDeleteClassroomModal" class="dc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dcModalTitle">
+  <div class="dc-modal">
+    <div class="dc-modal__head">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <i class="fas fa-trash-alt" style="color:#DC2626;" aria-hidden="true"></i>
+        <h3 id="dcModalTitle" style="margin:0; font-size:15.5px; font-weight:800; color:#7F1D1D;">Delete Classroom</h3>
+      </div>
+      <button type="button" id="dcCloseModalBtn" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0; font-size:19px; line-height:1;" aria-label="Close Delete Classroom Modal" title="Close">&times;</button>
+    </div>
+
+    <div class="dc-modal__body">
+      <div id="dcErrorBox" class="dc-error-box" role="alert"></div>
+
+      <!-- Step 1: Confirmation (Yes / No) -->
+      <div id="dcStepConfirm">
+        <div class="dc-warn-box">
+          <span class="dc-warn-icon" aria-hidden="true"><i class="fas fa-exclamation-triangle"></i></span>
+          <div>
+            <strong style="display:block; font-size:14px; color:#991B1B; margin-bottom:4px;">
+              Are you sure you want to delete <span id="dcConfirmClsName">this classroom</span>?
+            </strong>
+            This will permanently remove all study materials, schedules, attendance, discussions, and results. Click <strong>Yes</strong> to receive an OTP in your teacher email to verify deletion.
+          </div>
+        </div>
+        <div class="dc-actions">
+          <button type="button" id="dcNoBtn" class="btn btn-secondary btn-sm">No, Keep Classroom</button>
+          <button type="button" id="dcYesBtn" class="btn btn-danger btn-sm" style="background:#DC2626; color:#FFFFFF; border-color:#DC2626; padding:8px 16px;">
+            Yes, Send OTP
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 2: Enter Email OTP to Verify & Delete -->
+      <div id="dcStepOtp" style="display:none;">
+        <div class="dc-info-box" id="dcOtpSentNotice">
+          A 6-digit verification OTP has been sent to your registered email.
+        </div>
+        <form id="dcOtpForm" onsubmit="return false;">
+          {% csrf_token %}
+          <label for="dcOtpInput" style="display:block; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
+            Enter 6-Digit Email OTP
+          </label>
+          <input type="text" id="dcOtpInput" name="otp_code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" class="dc-otp-input" placeholder="••••••" required />
+          <div class="dc-actions" style="justify-content:space-between; align-items:center;">
+            <button type="button" id="dcResendOtpBtn" class="btn btn-ghost btn-sm">Resend OTP</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="dcCancelOtpBtn" class="btn btn-secondary btn-sm">Cancel</button>
+              <button type="submit" id="dcVerifyDeleteBtn" class="btn btn-danger btn-sm" style="background:#DC2626; color:#FFFFFF; border-color:#DC2626; padding:8px 16px;">
+                Verify OTP &amp; Delete
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var modal = document.getElementById('dcDeleteClassroomModal');
+  if (!modal) return;
+  var stepConfirm = document.getElementById('dcStepConfirm');
+  var stepOtp = document.getElementById('dcStepOtp');
+  var confirmNameEl = document.getElementById('dcConfirmClsName');
+  var errBox = document.getElementById('dcErrorBox');
+  var otpNotice = document.getElementById('dcOtpSentNotice');
+  var otpInput = document.getElementById('dcOtpInput');
+  var otpForm = document.getElementById('dcOtpForm');
+  var noBtn = document.getElementById('dcNoBtn');
+  var yesBtn = document.getElementById('dcYesBtn');
+  var closeBtn = document.getElementById('dcCloseModalBtn');
+  var cancelOtpBtn = document.getElementById('dcCancelOtpBtn');
+  var resendBtn = document.getElementById('dcResendOtpBtn');
+  var verifyBtn = document.getElementById('dcVerifyDeleteBtn');
+
+  var currentState = { sendUrl: '', confirmUrl: '', clsName: '' };
+
+  function showError(msg) {
+    if (!errBox) return;
+    if (msg) {
+      errBox.textContent = msg;
+      errBox.classList.add('is-visible');
+    } else {
+      errBox.textContent = '';
+      errBox.classList.remove('is-visible');
+    }
+  }
+
+  function resetToStep1() {
+    showError('');
+    if (stepConfirm) stepConfirm.style.display = '';
+    if (stepOtp) stepOtp.style.display = 'none';
+    if (otpInput) otpInput.value = '';
+    if (yesBtn) {
+      yesBtn.disabled = false;
+      yesBtn.textContent = 'Yes, Send OTP';
+    }
+    if (verifyBtn) {
+      verifyBtn.disabled = false;
+      verifyBtn.textContent = 'Verify OTP & Delete';
+    }
+  }
+
+  function closeModal() {
+    modal.classList.remove('is-open');
+    resetToStep1();
+  }
+
+  function getCsrf() {
+    var el = otpForm ? otpForm.querySelector('input[name="csrfmiddlewaretoken"]') : null;
+    return el ? el.value : '';
+  }
+
+  document.addEventListener('click', function (ev) {
+    var trigger = ev.target && ev.target.closest && ev.target.closest('.js-open-delete-classroom');
+    if (!trigger) return;
+    ev.preventDefault();
+    currentState.sendUrl = trigger.getAttribute('data-send-otp-url') || '';
+    currentState.confirmUrl = trigger.getAttribute('data-confirm-url') || '';
+    currentState.clsName = trigger.getAttribute('data-cls-name') || 'this classroom';
+    if (confirmNameEl) confirmNameEl.textContent = '"' + currentState.clsName + '"';
+    resetToStep1();
+    modal.classList.add('is-open');
+  });
+
+  function requestOtp(isResend) {
+    if (!currentState.sendUrl) return;
+    showError('');
+    var targetBtn = isResend ? resendBtn : yesBtn;
+    if (targetBtn) {
+      targetBtn.disabled = true;
+      targetBtn.textContent = isResend ? 'Resending...' : 'Sending OTP...';
+    }
+    var body = new URLSearchParams();
+    if (isResend) body.set('resend', '1');
+    fetch(currentState.sendUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-CSRFToken': getCsrf()
+      },
+      credentials: 'same-origin',
+      body: body.toString()
+    })
+      .then(function (resp) {
+        return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.success) {
+          throw new Error((res.data && res.data.error) || 'Could not send OTP.');
+        }
+        if (stepConfirm) stepConfirm.style.display = 'none';
+        if (stepOtp) stepOtp.style.display = '';
+        if (otpNotice) {
+          otpNotice.textContent = res.data.message || ('A 6-digit OTP has been sent to ' + (res.data.masked_email || 'your email') + '.');
+        }
+        if (otpInput) {
+          otpInput.value = '';
+          setTimeout(function () { otpInput.focus(); }, 40);
+        }
+      })
+      .catch(function (err) {
+        showError(err.message || 'Could not send OTP.');
+      })
+      .finally(function () {
+        if (yesBtn) {
+          yesBtn.disabled = false;
+          yesBtn.textContent = 'Yes, Send OTP';
+        }
+        if (resendBtn) {
+          resendBtn.disabled = false;
+          resendBtn.textContent = 'Resend OTP';
+        }
+      });
+  }
+
+  if (yesBtn) yesBtn.addEventListener('click', function () { requestOtp(false); });
+  if (resendBtn) resendBtn.addEventListener('click', function () { requestOtp(true); });
+
+  if (otpForm) {
+    otpForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!currentState.confirmUrl) return;
+      var code = (otpInput ? otpInput.value : '').trim();
+      if (!/^\d{6}$/.test(code)) {
+        showError('Please enter the 6-digit numeric OTP.');
+        if (otpInput) otpInput.focus();
+        return;
+      }
+      showError('');
+      if (verifyBtn) {
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = 'Deleting...';
+      }
+      var body = new URLSearchParams();
+      body.set('otp_code', code);
+      fetch(currentState.confirmUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-CSRFToken': getCsrf()
+        },
+        credentials: 'same-origin',
+        body: body.toString()
+      })
+        .then(function (resp) {
+          return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
+        })
+        .then(function (res) {
+          if (!res.ok || !res.data || !res.data.success) {
+            throw new Error((res.data && res.data.error) || 'Invalid OTP.');
+          }
+          window.location.href = res.data.redirect_url || '/portal/teacher/classrooms/';
+        })
+        .catch(function (err) {
+          showError(err.message || 'Verification failed.');
+          if (verifyBtn) {
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = 'Verify OTP & Delete';
+          }
+        });
+    });
+  }
+
+  [noBtn, closeBtn, cancelOtpBtn].forEach(function (btn) {
+    if (btn) btn.addEventListener('click', closeModal);
+  });
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal) closeModal();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('is-open')) closeModal();
+  });
+})();
+</script>

@@ -2763,6 +2763,11 @@ def member_import_bulk(request):
                     skipped += 1
                     continue
                 d = r["data"]
+                if Member.objects.filter(owner=request.user).filter(
+                    Q(email__iexact=d["email"]) | Q(user__email__iexact=d["email"])
+                ).exists():
+                    skipped += 1
+                    continue
                 role = (
                     d["role"]
                     if (institute_type == "Institution" and d["role"] in ("student", "teacher"))

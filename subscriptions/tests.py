@@ -730,3 +730,249 @@ class CentralizedFeatureControlSecurityTests(TestCase):
         ov_page = self.client.get(reverse("superuser:library_feature_controls", args=[self.lib_a.pk]))
         self.assertEqual(ov_page.status_code, 200)
         self.assertIn(self.lib_a.library_name, ov_page.content.decode("utf-8"))
+
+
+class AutomaticPaidExpiryAndZeroPriceDowngradeTests(TestCase):
+    def setUp(self):
+        self.user_a = User.objects.create_user(username="exp_lib_a", email="expa@dooars.test", password="!")
+        self.lib_a = Library.objects.create(
+            user=self.user_a,
+            library_name="Expired College A",
+            institute_type="Institution",
+            institute_email="expa@dooars.test",
+            address="College Road",
+        )
+        self.user_b = User.objects.create_user(username="act_lib_b", email="actb@dooars.test", password="!")
+        self.lib_b = Library.objects.create(
+            user=self.user_b,
+            library_name="Active College B",
+            institute_type="Institution",
+            institute_email="actb@dooars.test",
+            address="Station Road",
+        )
+        # Paid plans
+        self.paid_pro = Plan.objects.create(
+            name="Pro Campus",
+            slug="pro-campus",
+            tier=Plan.TIER_PRO,
+            price=Decimal("1999.00"),
+            billing_cycle=Plan.BILLING_MONTHLY,
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
+            max_members=500,
+            allow_reports=True,
+            allow_export=True,
+        )
+        self.paid_ent = Plan.objects.create(
+            name="Enterprise Campus",
+            slug="enterprise-campus",
+            tier=Plan.TIER_ENTERPRISE,
+            price=Decimal("3999.00"),
+            billing_cycle=Plan.BILLING_MONTHLY,
+            duration_days=30,
+            is_active=True,
+            is_draft=False,
+            max_members=5000,
+            allow_reports=True,
+            allow_export=True,
+        )
+
+    def _create_zero_plan(self, name="Institutional Community Tier", slug="community-zero", tier="", display_order=0):
+        return Plan.objects.create(
+            name=name,
+            slug=slug,
+            tier=tier,
+            price=Decimal("0.00"),
+            billing_cycle=Plan.BILLING_MONTHLY,
+            duration_days=30,
+            display_order=display_order,
+            is_active=True,
+            is_draft=False,
+            max_members=10,
+            allow_reports=True,
+            allow_export=False,
+        )
+
+    def test_active_paid_subscription_is_not_downgraded(self):
+        from subscriptions.expiry_sync import run_expiry_sync_now
+        from subscriptions.models import SubscriptionHistory
+
+        zero_plan = self._create_zero_plan()
+        sub = Subscription.objects.create(
+            library=self.lib_a,
+            plan=self.paid_pro,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today() - timedelta(days=5),
+            expiry_date=date.today() + timedelta(days=25),
+        )
+        stats = run_expiry_sync_now()
+        self.assertEqual(stats["downgraded"], 0)
+        sub.refresh_from_db()
+        self.assertEqual(sub.plan_id, self.paid_pro.pk)
+        self.assertEqual(sub.status, Subscription.STATUS_ACTIVE)
+        self.assertNotEqual(sub.plan_id, zero_plan.pk)
+        self.assertFalse(SubscriptionHistory.objects.filter(library=self.lib_a).exists())
+
+    def test_expired_paid_subscription_downgrades_to_zero_price_plan_and_preserves_history(self):
+        from subscriptions.expiry_sync import run_expiry_sync_now
+        from subscriptions.models import Payment, SubscriptionHistory
+        from superuser.models import BillingTransaction, Invoice
+
+        # Use a custom ₹0 plan name ("Community Starter") so no hardcoded Free/Basic name is needed
+        zero_plan = self._create_zero_plan(name="Community Starter", slug="community-starter", tier="", display_order=1)
+
+        old_start = date.today() - timedelta(days=35)
+        old_expiry = date.today() - timedelta(days=5)
+        sub_a = Subscription.objects.create(
+            library=self.lib_a,
+            plan=self.paid_pro,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=old_start,
+            expiry_date=old_expiry,
+            renewal_count=2,
+        )
+        sub_a._sync_accounts_subscription()
+        acc_sub_a = self.lib_a.subscription
+
+        # Preserve prior Payment, Invoice & BillingTransaction
+        prior_payment = Payment.objects.create(
+            library=self.lib_a,
+            plan=self.paid_pro,
+            subscription=sub_a,
+            amount=Decimal("1999.00"),
+            status=Payment.STATUS_SUCCESS,
+            gateway_payment_id="pay_prior_001",
+        )
+        prior_invoice = Invoice.objects.create(
+            library=self.lib_a,
+            accounts_subscription=acc_sub_a,
+            plan_name=self.paid_pro.slug,
+            status=Invoice.STATUS_PAID,
+            amount=Decimal("1999.00"),
+            period_start=old_start,
+            period_end=old_expiry,
+            due_date=old_start,
+        )
+        prior_tx = BillingTransaction.objects.create(
+            library=self.lib_a,
+            accounts_subscription=acc_sub_a,
+            invoice=prior_invoice,
+            plan_name=self.paid_pro.slug,
+            reference="SUB-PRIOR001",
+            status=BillingTransaction.STATUS_PAID,
+            amount=Decimal("1999.00"),
+        )
+
+        # Library B has an active paid subscription -> must stay untouched (tenant isolation)
+        sub_b = Subscription.objects.create(
+            library=self.lib_b,
+            plan=self.paid_ent,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today() - timedelta(days=3),
+            expiry_date=date.today() + timedelta(days=27),
+        )
+
+        # Run expiry sync twice -> only Library A downgraded, zero duplicate history!
+        first_stats = run_expiry_sync_now()
+        self.assertEqual(first_stats["checked"], 1)
+        self.assertEqual(first_stats["downgraded"], 1)
+
+        second_stats = run_expiry_sync_now()
+        self.assertEqual(second_stats["downgraded"], 0)
+
+        sub_a.refresh_from_db()
+        sub_b.refresh_from_db()
+        self.assertEqual(sub_a.plan_id, zero_plan.pk)
+        self.assertEqual(sub_a.status, Subscription.STATUS_ACTIVE)
+        self.assertTrue(sub_a.is_non_expiring)
+        self.assertEqual(get_active_plan(self.lib_a).pk, zero_plan.pk)
+
+        # Tenant B untouched
+        self.assertEqual(sub_b.plan_id, self.paid_ent.pk)
+        self.assertEqual(sub_b.status, Subscription.STATUS_ACTIVE)
+
+        # Paid feature (export) restricted immediately per ₹0 plan
+        self.assertFalse(library_has_feature(self.lib_a, "export"))
+        self.assertTrue(library_has_feature(self.lib_b, "export"))
+
+        # SubscriptionHistory preserved exactly once
+        histories = list(SubscriptionHistory.objects.filter(library=self.lib_a))
+        self.assertEqual(len(histories), 1)
+        h = histories[0]
+        self.assertEqual(h.previous_plan_id, self.paid_pro.pk)
+        self.assertEqual(h.previous_plan_name, "Pro Campus")
+        self.assertEqual(h.previous_plan_price, Decimal("1999.00"))
+        self.assertEqual(h.new_plan_id, zero_plan.pk)
+        self.assertEqual(h.previous_status, Subscription.STATUS_EXPIRED)
+        self.assertEqual(h.period_start, old_start)
+        self.assertEqual(h.period_end, old_expiry)
+
+        # Prior Payment, Invoice, BillingTransaction preserved untouched
+        self.assertTrue(Payment.objects.filter(pk=prior_payment.pk, status=Payment.STATUS_SUCCESS).exists())
+        self.assertTrue(Invoice.objects.filter(pk=prior_invoice.pk, status=Invoice.STATUS_PAID).exists())
+        self.assertTrue(BillingTransaction.objects.filter(pk=prior_tx.pk, status=BillingTransaction.STATUS_PAID).exists())
+
+        # UI: Plans & My Subscription show ₹0 plan as Current Plan + paid plans selectable + history shown
+        self.client.force_login(self.user_a)
+        plans_resp = self.client.get(reverse("subscriptions:plans"))
+        self.assertEqual(plans_resp.status_code, 200)
+        plans_html = plans_resp.content.decode("utf-8")
+        self.assertIn("Community Starter", plans_html)
+        self.assertIn("Previous Paid Plan Expired", plans_html)
+        self.assertIn("Choose Pro Campus", plans_html)
+        self.assertIn("Choose Enterprise Campus", plans_html)
+
+        my_sub_resp = self.client.get(reverse("subscriptions:my_subscription"))
+        self.assertEqual(my_sub_resp.status_code, 200)
+        my_sub_html = my_sub_resp.content.decode("utf-8")
+        self.assertIn("Community Starter", my_sub_html)
+        self.assertIn("Subscription History", my_sub_html)
+        self.assertIn("Pro Campus", my_sub_html)
+
+        # Future purchase / upgrade to Paid Plan works cleanly from ₹0 plan
+        checkout_get = self.client.get(reverse("subscriptions:checkout", args=[self.paid_pro.slug]))
+        self.assertEqual(checkout_get.status_code, 200)
+        new_pay = Payment.objects.create(
+            library=self.lib_a,
+            plan=self.paid_pro,
+            amount=self.paid_pro.price,
+            status=Payment.STATUS_PENDING,
+        )
+        new_pay.mark_success()
+        sub_a.refresh_from_db()
+        self.assertEqual(sub_a.plan_id, self.paid_pro.pk)
+        self.assertEqual(sub_a.status, Subscription.STATUS_ACTIVE)
+        self.assertTrue(library_has_feature(self.lib_a, "export"))
+
+    def test_multiple_zero_price_plans_follow_default_config_and_missing_zero_plan_logs_error(self):
+        from subscriptions.expiry_sync import run_expiry_sync_now
+
+        # 1. No ₹0 plan exists -> logs ERROR, does NOT create any Plan, sets status Expired
+        sub = Subscription.objects.create(
+            library=self.lib_a,
+            plan=self.paid_pro,
+            status=Subscription.STATUS_ACTIVE,
+            start_date=date.today() - timedelta(days=40),
+            expiry_date=date.today() - timedelta(days=10),
+        )
+        plan_count_before = Plan.objects.count()
+        with self.assertLogs("subscriptions", level="ERROR") as logs:
+            stats = run_expiry_sync_now()
+        self.assertEqual(stats["missing_free_plan"], 1)
+        self.assertEqual(Plan.objects.count(), plan_count_before)
+        self.assertTrue(any("no published active zero-price" in msg.lower() for msg in logs.output))
+        sub.refresh_from_db()
+        self.assertEqual(sub.status, Subscription.STATUS_EXPIRED)
+        self.assertEqual(sub.plan_id, self.paid_pro.pk)
+
+        # 2. Multiple ₹0 plans added -> selects deterministic default by display_order, id (never guesses)
+        zero_secondary = self._create_zero_plan(name="Zero Tier B", slug="zero-b", display_order=5)
+        zero_primary = self._create_zero_plan(name="Zero Tier A", slug="zero-a", display_order=1)
+        stats_after = run_expiry_sync_now()
+        self.assertEqual(stats_after["downgraded"], 1)
+        sub.refresh_from_db()
+        self.assertEqual(sub.plan_id, zero_primary.pk)
+        self.assertNotEqual(sub.plan_id, zero_secondary.pk)
+        self.assertEqual(sub.status, Subscription.STATUS_ACTIVE)
+

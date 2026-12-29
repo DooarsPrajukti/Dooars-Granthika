@@ -38,5 +38,12 @@ urlpatterns = [
     path("api/book-cover/copy/<str:copy_id>/", views.book_cover_by_copy_id, name="book_cover_by_copy_id"),
     path("api/member-photo/<int:pk>/", views.member_photo_image,    name="member_photo_image"),
     path("api/scan-lookup/",           views.scan_lookup_api,       name="scan_lookup_api"),
+    path("scan-issue/",                views.scan_to_issue,           name="scan_to_issue"),
+    path("api/scan-issue/member/",     views.scan_issue_member_api, name="scan_issue_member_api"),
+    path("api/scan-issue/execute/",    views.scan_issue_execute_api, name="scan_issue_execute_api"),
+    path("scan-return/",               views.scan_to_return,           name="scan_to_return"),
+    path("api/scan-return/member/",    views.scan_return_member_api,   name="scan_return_member_api"),
+    path("api/scan-return/book/",      views.scan_return_book_api,     name="scan_return_book_api"),
+    path("api/scan-return/execute/",   views.scan_return_execute_api,  name="scan_return_execute_api"),
     path("export-transactions/", views.export_transactions_excel, name="export_transactions"),
 ]

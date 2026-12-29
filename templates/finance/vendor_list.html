@@ -164,7 +164,8 @@
                 <form method="post"
                       action="{% url 'finance:vendor_delete' v.pk %}"
                       style="display:inline;"
-                      onsubmit="return confirm('Delete vendor {{ v.name|escapejs }}?');">
+                      data-dg-confirm="Delete vendor &quot;{{ v.name|escapejs }}&quot;?"
+                      data-dg-confirm-title="Delete Vendor">
                   {% csrf_token %}
                   <button type="submit"
                           class="fin-action-btn"

@@ -49,7 +49,7 @@
               {% if pb.status == 'ready' %}
               <button type="button" id="prebooking-scan-{{ pb.pk }}" class="btn btn-primary btn-sm" onclick="openIssueScanner({{ pb.pk }})">Scan Book QR</button>
               {% endif %}
-              <form method="post" action="{% url cancel_url_name pb.pk %}">
+              <form method="post" action="{% url cancel_url_name pb.pk %}" data-dg-confirm="Cancel this pre-booking?" data-dg-confirm-title="Cancel Pre-Booking" data-dg-confirm-btn="Yes, Cancel">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-danger btn-sm">Cancel</button>
               </form>

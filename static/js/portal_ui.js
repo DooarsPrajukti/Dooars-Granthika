@@ -2,6 +2,28 @@
   "use strict";
 
   document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".portal-content .alert[data-auto-dismiss]").forEach(function (alertEl) {
+      var ms = parseInt(alertEl.dataset.autoDismiss || "4000", 10);
+      var closeBtn = alertEl.querySelector(".dg-portal-alert-close");
+      var dismissed = false;
+
+      function dismissAlert() {
+        if (dismissed) return;
+        dismissed = true;
+        alertEl.classList.add("is-dismissing");
+        setTimeout(function () {
+          if (alertEl.parentNode) alertEl.parentNode.removeChild(alertEl);
+        }, 260);
+      }
+
+      if (closeBtn) {
+        closeBtn.addEventListener("click", dismissAlert);
+      }
+      if (ms > 0) {
+        setTimeout(dismissAlert, ms);
+      }
+    });
+
     var menuButton = document.getElementById("portalMenuToggle");
     var sidebar = document.getElementById("portalSidebar");
     var overlay = document.getElementById("portalSidebarOverlay");

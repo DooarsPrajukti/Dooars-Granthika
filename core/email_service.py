@@ -694,22 +694,25 @@ def _send_tracked_member_notice(member, *, template_key, subject, heading, detai
     return send_tracked_email(subject, plain, html, recipient, template_key=template_key, dedupe_key=dedupe_key)
 
 
-def send_book_request_email(member, book_request, event, *, detail=""):
+def send_book_request_email(member, book_request, event, *, detail="", link_url=""):
     event_text = {
         "submitted": "Your book request was submitted and is waiting for librarian review.",
         "approved": "Your book request has been approved.",
         "ordered": "Your requested book has been ordered or added to the library collection.",
+        "added": "Good news! Your requested book has been added to the library collection and is now available.",
         "rejected": "Your book request was rejected.",
         "cancelled": "Your book request was cancelled.",
     }.get(event, "Your book request status has changed.")
-    note = f" Librarian note: {detail}" if detail else ""
+    note = f" {detail}" if detail and event == "added" else (f" Librarian note: {detail}" if detail else "")
+    subject_label = "available in library" if event == "added" else event
+    heading_label = "Added to Library" if event == "added" else event.title()
     return _send_tracked_member_notice(
         member,
         template_key=f"book_request_{event}",
-        subject=f"Book request {event}: {book_request.title}",
-        heading=f"Book Request {event.title()}",
+        subject=f"Book request {subject_label}: {book_request.title}",
+        heading=f"Book Request {heading_label}",
         detail=f"{event_text} Title: {book_request.title}.{note}",
-        link_url=reverse("portal:book_requests"),
+        link_url=link_url or reverse("portal:book_requests"),
         dedupe_key=f"book-request:{book_request.pk}:{event}",
     )
 

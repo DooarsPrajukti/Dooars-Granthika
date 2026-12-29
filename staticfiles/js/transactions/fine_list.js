@@ -54,106 +54,20 @@
     });
   });
 
-  /* ── Bulk Mark Paid ── */
-  const bulkMarkPaid = document.getElementById('bulkMarkPaidBtn');
-  if (bulkMarkPaid) {
-    bulkMarkPaid.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      if (!confirm(`Mark ${ids.length} fine(s) as paid?`)) return;
-
-      fetch('/transactions/fines/bulk-mark-paid/', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          showToast(`${ids.length} fine(s) marked as paid.`, 'success');
-          setTimeout(() => window.location.reload(), 1000);
-        } else {
-          showToast(data.error || 'Error occurred.', 'error');
-        }
-      })
-      .catch(() => showToast('Network error.', 'error'));
-    });
-  }
-
-  /* ── Bulk Waive ── */
   const bulkWaive = document.getElementById('bulkWaiveBtn');
   if (bulkWaive) {
     bulkWaive.addEventListener('click', function () {
-      const ids = [...rowChecks].filter(c => c.checked).map(c => c.value);
-      if (!ids.length) return;
-      if (!confirm(`Waive ${ids.length} fine(s)? This cannot be undone.`)) return;
-      showToast(`Waiving ${ids.length} fine(s)…`, 'info');
+      showToast('Use the Waive button on each fine row to waive a fine.', 'info');
     });
   }
 
-  /* ── Mark Paid Modal ── */
-  const markPaidModal   = document.getElementById('markPaidModal');
-  const markPaidForm    = document.getElementById('markPaidForm');
-  const markPaidFineId  = document.getElementById('markPaidFineId');
-  const markPaidAmount  = document.getElementById('markPaidAmountDisplay');
-  const closeMarkPaid   = document.getElementById('closeMarkPaidModal');
-  const cancelMarkPaid  = document.getElementById('cancelMarkPaid');
-  const markPaidBackdrop = document.getElementById('markPaidBackdrop');
-
-  document.querySelectorAll('.action-btn--pay').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const id     = this.dataset.id;
-      const amount = this.dataset.amount;
-
-      markPaidFineId.value = id;
-      if (markPaidAmount) markPaidAmount.textContent = `₹${parseFloat(amount).toFixed(2)}`;
-      if (markPaidForm)   markPaidForm.action = markPaidForm.action.replace(/\/\d+\/$/, `/${id}/`);
-
-      openModal(markPaidModal);
+  /* ── Waive individual fine (let native CSRF form POST handle it) ── */
+  document.querySelectorAll('form .action-btn--waive').forEach(btn => {
+    btn.closest('form')?.addEventListener('submit', function (e) {
+      if (!confirm('Waive this fine? This action cannot be undone.')) {
+        e.preventDefault();
+      }
     });
-  });
-
-  [closeMarkPaid, cancelMarkPaid, markPaidBackdrop].forEach(el => {
-    el?.addEventListener('click', () => closeModal(markPaidModal));
-  });
-
-  /* ── Waive individual fine ── */
-  document.querySelectorAll('.action-btn--waive').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const id = this.dataset.id;
-      if (!confirm('Waive this fine? This action cannot be undone.')) return;
-
-      this.disabled = true;
-      this.textContent = 'Waiving…';
-
-      fetch(`/transactions/fines/${id}/waive/`, {
-        method: 'POST',
-        headers: { 'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json' },
-      })
-      .then(r => r.json())
-      .then(data => {
-        if (data.success) {
-          showToast('Fine waived successfully.', 'success');
-          const row = this.closest('tr');
-          row.style.opacity = '0.4';
-          setTimeout(() => window.location.reload(), 900);
-        } else {
-          showToast(data.error || 'Error.', 'error');
-          this.disabled = false;
-          this.textContent = 'Waive';
-        }
-      })
-      .catch(() => {
-        showToast('Network error.', 'error');
-        this.disabled = false;
-        this.textContent = 'Waive';
-      });
-    });
-  });
-
-  /* ── Escape closes modal ── */
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeModal(markPaidModal);
   });
 
   /* ── Animate summary tiles ── */
@@ -175,30 +89,7 @@
     });
   });
 
-  /* ── Form submit loader ── */
-  markPaidForm?.addEventListener('submit', function () {
-    const btn = this.querySelector('[type=submit]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-  });
-
   /* ── Helpers ── */
-  function openModal(modal) {
-    if (!modal) return;
-    modal.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-  }
-
-  function closeModal(modal) {
-    if (!modal) return;
-    modal.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
-  }
-
-  function getCsrf() {
-    const m = document.querySelector('[name=csrfmiddlewaretoken]');
-    return m ? m.value : '';
-  }
-
   function showToast(msg, type = 'info') {
     const t = document.createElement('div');
     Object.assign(t.style, {

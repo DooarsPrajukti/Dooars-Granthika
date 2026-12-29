@@ -3,39 +3,434 @@
 {% block nav_classrooms %}active{% endblock %}
 {% block page_heading %}My Classrooms{% endblock %}
 
+{% block extra_css %}
+<style>
+  .tc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .tc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+    gap: 18px;
+  }
+
+  .tc-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    border-radius: 16px;
+    border: 1px solid #E2E8F0;
+    border-top: 4px solid #009EAE;
+    background: #FFFFFF;
+    padding: 18px 20px;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+  }
+
+  .tc-teachers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .tc-teacher-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .tc-card.has-open-menu {
+    position: relative;
+    z-index: 50;
+  }
+
+  .tc-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid #F1F5F9;
+  }
+
+  .tc-action-btn--primary {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    background: linear-gradient(135deg, #009EAE 0%, #0E7490 100%);
+    border: 1px solid #009EAE;
+    color: #FFFFFF;
+    transition: all 0.16s ease;
+    text-align: center;
+  }
+
+  .tc-action-btn--primary:hover {
+    background: #0E7490;
+    border-color: #0E7490;
+    color: #FFFFFF;
+    transform: translateY(-1px);
+  }
+
+  .tc-quick-menu {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .tc-quick-trigger {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 1px solid #CBD5E1;
+    background: #F8FAFC;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.16s ease;
+  }
+
+  .tc-quick-trigger::-webkit-details-marker {
+    display: none;
+  }
+
+  .tc-quick-trigger:hover,
+  .tc-quick-menu[open] .tc-quick-trigger {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    color: #0F766E;
+  }
+
+  .tc-quick-caret {
+    font-size: 10px;
+    transition: transform 0.16s ease;
+  }
+
+  .tc-quick-menu[open] .tc-quick-caret {
+    transform: rotate(180deg);
+  }
+
+  .tc-quick-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(320px, 84vw);
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 14px;
+    padding: 10px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    z-index: 60;
+  }
+
+  .tc-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #0F172A;
+    transition: all 0.14s ease;
+    text-align: left;
+  }
+
+  .tc-action-btn:hover {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    color: #0F766E;
+  }
+
+  .tc-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.62);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+
+  .tc-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .tc-modal {
+    background: #FFFFFF;
+    border-radius: 16px;
+    width: min(520px, 100%);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+  }
+
+  .tc-modal__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    background: linear-gradient(135deg, #F8FAFC 0%, #F0FDFA 100%);
+    border-bottom: 1px solid #E2E8F0;
+  }
+
+  .tc-modal__body {
+    padding: 18px 20px;
+    overflow-y: auto;
+  }
+
+  .tc-field {
+    margin-bottom: 14px;
+  }
+
+  .tc-field label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #475569;
+    margin-bottom: 6px;
+  }
+
+  .tc-modal .form-control {
+    width: 100%;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  }
+
+  .tc-modal .form-control:focus {
+    outline: none;
+    background: #FFFFFF;
+    border-color: #009EAE;
+    box-shadow: 0 0 0 3px rgba(0, 158, 174, 0.16);
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="card">
-  <div class="card-title">
-    <span>All Classrooms ({{ classrooms|length }})</span>
-    <a href="{% url 'portal:teacher_classroom_create' %}" class="btn btn-primary btn-sm">+ New Classroom</a>
+<div class="tc-head">
+  <div>
+    <h2 style="margin:0; font-size:18px; font-weight:800; color:#0F172A;">All Classrooms ({{ classrooms|length }})</h2>
+    <p style="margin:3px 0 0; font-size:13px; color:#64748B;">Select a classroom workspace or jump straight to any management page.</p>
   </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Subject / Section</th>
-          <th>Code</th>
-          <th>Students</th>
-          <th>Materials</th>
-          <th>Open</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for c in classrooms %}
-        <tr>
-          <td><strong>{{ c.name }}</strong></td>
-          <td>{{ c.subject|default:"—" }}{% if c.section %} ({{ c.section }}){% endif %}</td>
-          <td><code>{{ c.class_code }}</code></td>
-          <td>{{ c.student_count }}</td>
-          <td>{{ c.material_count }}</td>
-          <td><a href="{% url 'portal:teacher_classroom_detail' c.pk %}" class="btn btn-primary btn-sm">Manage</a></td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="6" style="text-align:center; color:#64748b; padding:24px;">No classrooms created yet.</td></tr>
+  <button type="button" id="tcOpenCreateClassroomBtn" class="btn btn-primary btn-sm">
+    <i class="fas fa-plus" aria-hidden="true"></i> New Classroom
+  </button>
+</div>
+
+<div class="tc-grid">
+  {% for c in classrooms %}
+  <div class="card tc-card" style="margin-bottom:0;">
+    <div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+        <div>
+          <h3 style="font-size:16.5px; font-weight:700; color:var(--text-primary, #0F172A); margin:0 0 2px;">{{ c.name }}</h3>
+          <small style="color:var(--text-secondary, #64748B);">{{ c.subject|default:"General" }}{% if c.section %} &middot; Section {{ c.section }}{% endif %}</small>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+          {% if member and c.teacher_id == member.pk %}
+          <span class="badge badge-green" title="You created this classroom">Creator</span>
+          {% else %}
+          <span class="badge badge-amber" title="Assigned by {{ c.teacher.full_name }}">Assigned Teacher</span>
+          {% endif %}
+          <span class="badge badge-blue">{{ c.class_code }}</span>
+        </div>
+      </div>
+      <div style="font-size:13px; color:var(--text-secondary, #475569);">
+        <div>Creator: <strong>{{ c.teacher.full_name }}</strong> &middot; Students: <strong>{{ c.student_count }}</strong> &middot; Materials: <strong>{{ c.material_count }}</strong></div>
+        {% if c.teacher_assignments.all %}
+        <div class="tc-teachers">
+          {% for ta in c.teacher_assignments.all %}
+          <span class="tc-teacher-pill">{{ ta.teacher.full_name }}{% if ta.subject %} ({{ ta.subject.name }}){% endif %}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="tc-actions">
+      <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=overview" class="tc-action-btn--primary">
+        <i class="fas fa-compass" aria-hidden="true"></i> Open Classroom
+      </a>
+      <details class="tc-quick-menu">
+        <summary class="tc-quick-trigger">
+          <i class="fas fa-th-large" aria-hidden="true"></i> Sections <i class="fas fa-chevron-down tc-quick-caret" aria-hidden="true"></i>
+        </summary>
+        <div class="tc-quick-popover">
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=materials" class="tc-action-btn">
+            <i class="fas fa-book-open" style="color:#0284C7;" aria-hidden="true"></i> Study Materials
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=students" class="tc-action-btn">
+            <i class="fas fa-users" style="color:#2563EB;" aria-hidden="true"></i> Students
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=attendance" class="tc-action-btn">
+            <i class="fas fa-user-check" style="color:#0F766E;" aria-hidden="true"></i> Attendance
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=schedule" class="tc-action-btn">
+            <i class="fas fa-calendar-alt" style="color:#059669;" aria-hidden="true"></i> Class Schedule
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=submissions" class="tc-action-btn">
+            <i class="fas fa-file-signature" style="color:#009EAE;" aria-hidden="true"></i> Submissions
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=announcements" class="tc-action-btn">
+            <i class="fas fa-bullhorn" style="color:#D97706;" aria-hidden="true"></i> Announcements
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=discussions" class="tc-action-btn">
+            <i class="fas fa-comments" style="color:#2563EB;" aria-hidden="true"></i> Discussions
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=results" class="tc-action-btn">
+            <i class="fas fa-award" style="color:#16A34A;" aria-hidden="true"></i> Results
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=access" class="tc-action-btn">
+            <i class="fas fa-sliders-h" style="color:#7C3AED;" aria-hidden="true"></i> Access Control
+          </a>
+          <a href="{% url 'portal:teacher_classroom_detail' c.pk %}?tab=faculty" class="tc-action-btn">
+            <i class="fas fa-chalkboard-teacher" style="color:#0891B2;" aria-hidden="true"></i> Subjects &amp; Faculty
+          </a>
+        </div>
+      </details>
+      {% if not is_admin_classroom_view and member and c.teacher_id == member.pk %}
+      <button
+        type="button"
+        class="btn btn-danger btn-sm js-open-delete-classroom"
+        title="Delete Classroom"
+        aria-label="Delete {{ c.name }}"
+        data-cls-id="{{ c.pk }}"
+        data-cls-name="{{ c.name }}"
+        data-send-otp-url="{% url 'portal:teacher_classroom_delete_send_otp' c.pk %}"
+        data-confirm-url="{% url 'portal:teacher_classroom_delete_confirm' c.pk %}">
+        <i class="fas fa-trash-alt" aria-hidden="true"></i>
+      </button>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <div class="card" style="grid-column: 1 / -1;">
+    <p style="color:#64748b; margin:0;">No classrooms created yet.</p>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Create Classroom Popup Modal -->
+<div id="tcCreateClassroomModal" class="tc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tcCreateModalTitle">
+  <div class="tc-modal">
+    <div class="tc-modal__head">
+      <div>
+        <h3 id="tcCreateModalTitle" style="margin:0; font-size:16px; font-weight:800; color:#0F172A;">
+          <i class="fas fa-chalkboard-teacher" style="color:#009EAE; margin-right:6px;" aria-hidden="true"></i>Create New Classroom
+        </h3>
+        <small style="color:#475569;">Set up a classroom workspace for students &amp; faculty</small>
+      </div>
+      <button type="button" id="tcCloseCreateClassroomModalBtn" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0; font-size:19px; line-height:1;" aria-label="Close Create Classroom Popup" title="Close">&times;</button>
+    </div>
+    <div class="tc-modal__body">
+      <form method="post" action="{% url 'portal:teacher_classroom_create' %}" id="tcCreateClassroomForm">
+        {% csrf_token %}
+        {% for f in create_form %}
+        <div class="tc-field">
+          <label for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} *{% endif %}</label>
+          {{ f }}
+        </div>
         {% endfor %}
-      </tbody>
-    </table>
+        <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:6px;">
+          <button type="button" id="tcCancelCreateClassroomModalBtn" class="btn btn-secondary btn-sm">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm" style="height:40px; padding:0 18px; font-size:13.5px;">
+            <i class="fas fa-check" aria-hidden="true"></i> Create Classroom
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>
+
+{% include "portal/teacher/_delete_classroom_modal.html" %}
+
+<script>
+(function () {
+  var modal = document.getElementById('tcCreateClassroomModal');
+  var openBtn = document.getElementById('tcOpenCreateClassroomBtn');
+  var closeBtn = document.getElementById('tcCloseCreateClassroomModalBtn');
+  var cancelBtn = document.getElementById('tcCancelCreateClassroomModalBtn');
+  if (!modal) return;
+  function openM() {
+    modal.classList.add('is-open');
+    var nameInput = modal.querySelector('[name="name"]');
+    if (nameInput) setTimeout(function () { nameInput.focus(); }, 40);
+  }
+  function closeM() {
+    modal.classList.remove('is-open');
+  }
+  if (openBtn) openBtn.addEventListener('click', openM);
+  if (closeBtn) closeBtn.addEventListener('click', closeM);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeM);
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal) closeM();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('is-open')) closeM();
+    if (ev.key === 'Escape') {
+      document.querySelectorAll('.tc-quick-menu[open]').forEach(function (d) { d.removeAttribute('open'); });
+    }
+  });
+
+  // Keep only one Quick Sections popover open and lift its card above neighbors
+  var menus = document.querySelectorAll('.tc-quick-menu');
+  menus.forEach(function (menu) {
+    menu.addEventListener('toggle', function () {
+      var card = menu.closest('.tc-card');
+      if (menu.open) {
+        menus.forEach(function (other) {
+          if (other !== menu) other.removeAttribute('open');
+        });
+        if (card) card.classList.add('has-open-menu');
+      } else if (card) {
+        card.classList.remove('has-open-menu');
+      }
+    });
+  });
+  document.addEventListener('click', function (ev) {
+    menus.forEach(function (menu) {
+      if (menu.open && !menu.contains(ev.target)) {
+        menu.removeAttribute('open');
+      }
+    });
+  });
+})();
+</script>
 {% endblock %}

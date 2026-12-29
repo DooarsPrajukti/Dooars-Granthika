@@ -372,7 +372,7 @@
             <div class="settings-row-control">
               <form method="post" action="{% url 'superuser:settings_save' 'purge_logs' %}">
                 {% csrf_token %}
-                <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Delete ALL activity logs? This cannot be undone.')">Purge Logs</button>
+                <button type="submit" class="btn btn-danger btn-sm" data-dg-confirm="Delete ALL activity logs? This cannot be undone." data-dg-confirm-title="Purge Activity Logs" data-dg-confirm-btn="Yes, Purge Logs">Purge Logs</button>
               </form>
             </div>
           </div>

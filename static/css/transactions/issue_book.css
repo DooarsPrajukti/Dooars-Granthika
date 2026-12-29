@@ -872,3 +872,226 @@ body { font-family: 'DM Sans', sans-serif; font-size: 14px; color: var(--grey-70
   color: #15803d;
   border: 1px solid #bbf7d0;
 }
+
+/* ── Two-Step Scan to Issue UI ──────────────────────────────── */
+.issue-mode-tabs {
+  display: inline-flex;
+  padding: 4px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  gap: 4px;
+}
+
+.issue-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.issue-mode-tab.is-active {
+  background: #ffffff;
+  color: #0f2240;
+  box-shadow: 0 1px 4px rgba(15, 34, 64, .12);
+}
+
+.scan-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #ecfeff 0%, #eff6ff 100%);
+  border: 1.5px solid #bae6fd;
+  border-radius: var(--radius-xl);
+  margin-bottom: 18px;
+}
+
+.scan-banner__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #0e7490;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.scan-banner__title {
+  font-family: 'Sora', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f2240;
+}
+
+.scan-banner__sub {
+  font-size: 12.5px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.scan-step-card.is-locked {
+  opacity: 0.65;
+  background: #f8fafc;
+}
+
+.scan-step-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #dbeafe;
+  color: #1d4ed8;
+  white-space: nowrap;
+}
+
+.scan-step-pill--ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.scan-step-pill--locked {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.scan-step-pill--ready {
+  background: #cffafe;
+  color: #0e7490;
+}
+
+.scan-verified-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1.5px solid #bbf7d0;
+  border-radius: 12px;
+  background: #f0fdf4;
+}
+
+.scan-verified-box__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scan-verified-box__avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(135deg, #009eae, #2563eb);
+  color: #fff;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scan-verified-box__name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f2240;
+}
+
+.scan-verified-box__meta {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.scan-verified-box__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #bbf7d0;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.scan-auto-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 12.5px;
+}
+
+.scan-alert {
+  padding: 16px 18px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  border: 1.5px solid #bbf7d0;
+  background: #f0fdf4;
+}
+
+.scan-alert__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #15803d;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.scan-alert__msg {
+  font-size: 13.5px;
+  color: #166534;
+  margin-bottom: 8px;
+}
+
+.scan-alert__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #334155;
+  margin-bottom: 12px;
+}
+
+.scan-alert__actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scan-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scan-session-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .page-header { flex-direction: column; }
+  .issue-grid { grid-template-columns: 1fr; }
+}

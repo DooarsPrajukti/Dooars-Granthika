@@ -634,6 +634,43 @@ class Member(models.Model):
             ),
         )
 
+    def clean(self):
+        super().clean()
+        if self.email and self.owner_id:
+            clean_email = self.email.strip().lower()
+            self.email = clean_email
+            qs = Member.objects.filter(owner_id=self.owner_id).filter(
+                models.Q(email__iexact=clean_email) | models.Q(user__email__iexact=clean_email)
+            )
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            existing = qs.first()
+            if existing is not None:
+                from django.core.exceptions import ValidationError as DjangoValidationError
+                raise DjangoValidationError(
+                    {
+                        "email": (
+                            f"This email is already registered to a {existing.get_role_display()} "
+                            f"({existing.member_id}) in this library. Two accounts (such as a Teacher "
+                            f"and a Student) cannot share the same email in one library."
+                        )
+                    }
+                )
+            admin_emails = {
+                (getattr(self.owner, "email", "") or "").strip().lower(),
+            }
+            try:
+                lib = self.owner.library
+                if getattr(lib, "institute_email", None):
+                    admin_emails.add(lib.institute_email.strip().lower())
+            except Exception:
+                pass
+            if clean_email in {e for e in admin_emails if e}:
+                from django.core.exceptions import ValidationError as DjangoValidationError
+                raise DjangoValidationError(
+                    {"email": "This email is already used by your library administrator account."}
+                )
+
     def save(self, *args, **kwargs):
         if self.email:
             self.email = self.email.strip().lower()

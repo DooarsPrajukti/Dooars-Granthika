@@ -1,0 +1,731 @@
+{% extends "portal/teacher/base_teacher.html" %}
+{% load static %}
+
+{% block title %}Overall Attendance Details — {{ classroom.name }}{% endblock %}
+{% block nav_classrooms %}active{% endblock %}
+{% block page_heading %}Overall Attendance Details{% endblock %}
+
+{% block extra_css %}
+<style>
+  .oad-page {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .oad-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    background: var(--card-bg, #FFFFFF);
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-top: 4px solid var(--primary-color, #009EAE);
+    border-radius: 16px;
+    padding: 18px 22px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  }
+
+  .oad-hero__title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--text-primary, #0F172A);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+
+  .oad-hero__title i {
+    color: var(--primary-color, #009EAE);
+  }
+
+  .oad-hero__sub {
+    margin: 5px 0 0;
+    font-size: 13px;
+    color: var(--text-secondary, #64748B);
+    line-height: 1.45;
+  }
+
+  .oad-jump-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .oad-jump-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--surface-subtle, #F8FAFC);
+    border: 1px solid var(--border-color, #CBD5E1);
+    color: var(--text-primary, #334155);
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .oad-jump-pill:hover {
+    border-color: #009EAE;
+    background: #ECFEFF;
+    color: #0E7490;
+  }
+
+  .oad-section {
+    background: var(--card-bg, #FFFFFF);
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .oad-section--sec1 { border-left: 4px solid #009EAE; }
+  .oad-section--sec2 { border-left: 4px solid #2563EB; }
+  .oad-section--sec3 { border-left: 4px solid #16A34A; }
+
+  .oad-sec-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-color, #F1F5F9);
+  }
+
+  .oad-sec-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .oad-sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .oad-sec-num--1 { background: #ECFEFF; color: #0E7490; border: 1px solid #A5F3FC; }
+  .oad-sec-num--2 { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+  .oad-sec-num--3 { background: #DCFCE7; color: #166534; border: 1px solid #BBF7D0; }
+
+  .oad-sec-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text-primary, #0F172A);
+  }
+
+  .oad-sec-sub {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: var(--text-secondary, #64748B);
+  }
+
+  .oad-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+  }
+
+  .oad-kpi {
+    background: var(--surface-subtle, #F8FAFC);
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-radius: 12px;
+    padding: 13px 15px;
+  }
+
+  .oad-kpi__lbl {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary, #64748B);
+  }
+
+  .oad-kpi__val {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text-primary, #0F172A);
+    margin-top: 3px;
+    line-height: 1.2;
+  }
+
+  .oad-kpi__hint {
+    font-size: 11.5px;
+    color: var(--text-secondary, #64748B);
+    margin-top: 3px;
+  }
+
+  .oad-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .oad-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--surface-subtle, #F8FAFC);
+    border: 1px solid var(--border-color, #CBD5E1);
+    color: var(--text-primary, #334155);
+  }
+
+  .oad-filter-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .oad-filter-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .oad-filter-controls .form-control {
+    height: 37px;
+    padding: 6px 11px;
+    font-size: 13px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color, #CBD5E1);
+    background: var(--surface-subtle, #F8FAFC);
+    color: var(--text-primary, #0F172A);
+    width: auto;
+    min-width: 175px;
+  }
+
+  .oad-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  .oad-table th,
+  .oad-table td {
+    padding: 11px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color, #E2E8F0);
+    vertical-align: middle;
+  }
+
+  .oad-table th {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary, #64748B);
+    background: var(--surface-subtle, #F8FAFC);
+  }
+
+  .oad-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .oad-progress__track {
+    width: 72px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--border-color, #E2E8F0);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .oad-progress__fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #009EAE, #0EA5E9);
+  }
+
+  .oad-progress__fill--bad {
+    background: #DC2626;
+  }
+
+  .oad-empty-row {
+    text-align: center;
+    color: var(--text-secondary, #64748B);
+    padding: 20px;
+    font-size: 13px;
+  }
+
+  @media (max-width: 760px) {
+    .oad-section {
+      padding: 16px 14px;
+    }
+    .oad-filter-controls {
+      width: 100%;
+    }
+    .oad-filter-controls .form-control {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+    .oad-table th,
+    .oad-table td {
+      padding: 9px 8px;
+      font-size: 12.5px;
+    }
+    .oad-progress__track {
+      display: none;
+    }
+  }
+
+  [data-theme="dark"] .oad-hero,
+  [data-theme="dark"] .oad-section {
+    background: #1E293B;
+    border-color: #334155;
+  }
+
+  [data-theme="dark"] .oad-kpi,
+  [data-theme="dark"] .oad-chip,
+  [data-theme="dark"] .oad-jump-pill,
+  [data-theme="dark"] .oad-table th {
+    background: #0F172A;
+    border-color: #334155;
+    color: #E2E8F0;
+  }
+
+  [data-theme="dark"] .oad-filter-controls .form-control {
+    background: #0F172A;
+    border-color: #334155;
+    color: #F1F5F9;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="oad-page">
+  <!-- Top Header & Navigation -->
+  <header class="oad-hero">
+    <div>
+      <h1 class="oad-hero__title">
+        <i class="fas fa-chart-bar" aria-hidden="true"></i>
+        <span>Overall Attendance Details &mdash; {{ classroom.name }}</span>
+        <code style="font-size:12.5px;">{{ classroom.class_code }}</code>
+      </h1>
+      <p class="oad-hero__sub">
+        Complete attendance performance for your conducted classes, subject-wise student attendance, and student eligibility status.
+      </p>
+    </div>
+
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <nav class="oad-jump-nav" aria-label="Attendance Report Sections">
+        <a href="#secTeacherClasses" class="oad-jump-pill">01. Teacher Classes</a>
+        <a href="#secSubjectStudent" class="oad-jump-pill">02. Subject-wise Report</a>
+        <a href="#secStudentEligibility" class="oad-jump-pill">03. Student Eligibility</a>
+      </nav>
+      <a href="{% url 'portal:teacher_classroom_detail' classroom.pk %}?tab=attendance" class="btn btn-secondary btn-sm">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Classroom Attendance
+      </a>
+    </div>
+  </header>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       SECTION 01: TEACHER-WISE CLASS ATTENDANCE REPORT
+       ═══════════════════════════════════════════════════════════════════ -->
+  <section id="secTeacherClasses" class="oad-section oad-section--sec1" aria-labelledby="sec1Title">
+    <div class="oad-sec-head">
+      <div class="oad-sec-title-wrap">
+        <span class="oad-sec-num oad-sec-num--1">01</span>
+        <div>
+          <h2 class="oad-sec-title" id="sec1Title">Teacher-wise Class Attendance Report</h2>
+          <p class="oad-sec-sub">
+            Subject-wise overall attendance across all Conducted &amp; Attendance Completed classes taken by <strong>{{ member.full_name }}</strong> in {{ classroom.name }}.
+            Calculated as Total Present Student Attendance &divide; Total Possible Student Attendance &times; 100.
+          </p>
+        </div>
+      </div>
+      <span class="badge badge-blue">{{ teacher_total_classes }} Class{{ teacher_total_classes|pluralize:"es" }} Conducted</span>
+    </div>
+
+    <div class="oad-kpis">
+      <div class="oad-kpi">
+        <div class="oad-kpi__lbl">Total Classes Conducted</div>
+        <div class="oad-kpi__val">{{ teacher_total_classes }}</div>
+        <div class="oad-kpi__hint">Conducted &amp; completed by you</div>
+      </div>
+      <div class="oad-kpi">
+        <div class="oad-kpi__lbl">Present Student Attendance</div>
+        <div class="oad-kpi__val" style="color:#047857;">{{ teacher_total_present }}</div>
+        <div class="oad-kpi__hint">Out of {{ teacher_total_possible }} possible entries</div>
+      </div>
+      <div class="oad-kpi">
+        <div class="oad-kpi__lbl">Overall Class Attendance %</div>
+        <div class="oad-kpi__val" style="color:#0E7490;">
+          {% if teacher_overall_pct != None %}{{ teacher_overall_pct }}%{% else %}&mdash;{% endif %}
+        </div>
+        <div class="oad-kpi__hint">Across all classes you conducted</div>
+      </div>
+    </div>
+
+    {% if teacher_subject_breakdown %}
+    <div class="oad-filter-row">
+      <div class="oad-filter-controls">
+        <select id="sec1SubjFilter" class="form-control" aria-label="Filter teacher subject summary by subject">
+          <option value="">All Subjects</option>
+          {% for sb in teacher_subject_breakdown %}
+          <option value="{{ sb.subject_name|lower }}">{{ sb.subject_name }}</option>
+          {% endfor %}
+        </select>
+        <input type="search" id="sec1SearchInput" class="form-control" placeholder="Search subject or topic..." aria-label="Search teacher subjects">
+      </div>
+      <small style="color:var(--text-secondary, #64748B); font-weight:600;" id="sec1CountLbl">{{ teacher_subject_breakdown|length }} subject{{ teacher_subject_breakdown|length|pluralize }} shown</small>
+    </div>
+
+    <div class="table-wrap">
+      <table class="oad-table" id="sec1Table">
+        <thead>
+          <tr>
+            <th>Subject &amp; Topics Covered</th>
+            <th>Total Classes Taken</th>
+            <th>Total Possible Attendance</th>
+            <th>Present Students</th>
+            <th>Absent Students</th>
+            <th>Subject Attendance %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sb in teacher_subject_breakdown %}
+          <tr data-subj="{{ sb.subject_name|lower }}" data-search="{{ sb.subject_name|lower }} {{ sb.topics_display|lower }}">
+            <td>
+              <strong>{{ sb.subject_name }}</strong>
+              {% if sb.topics_display %}
+              <div style="font-size:12px; color:#0E7490; margin-top:2px;">Topics: {{ sb.topics_display }}</div>
+              {% endif %}
+            </td>
+            <td><strong>{{ sb.classes_taken }}</strong></td>
+            <td><strong>{{ sb.possible_total }}</strong></td>
+            <td><span style="color:#047857; font-weight:700;">{{ sb.present_total }}</span></td>
+            <td><span style="color:#B91C1C; font-weight:700;">{{ sb.absent_total }}</span></td>
+            <td>
+              {% if sb.attendance_percentage != None %}
+              <div class="oad-progress">
+                <div class="oad-progress__track">
+                  <div class="oad-progress__fill" style="width:{{ sb.attendance_percentage }}%;"></div>
+                </div>
+                <strong>{{ sb.attendance_percentage }}%</strong>
+              </div>
+              {% else %}
+              &mdash;
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="oad-empty-row">
+      You have not completed any conducted class attendance sessions in this classroom yet.
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       SECTION 02: SUBJECT-WISE STUDENT ATTENDANCE REPORT
+       ═══════════════════════════════════════════════════════════════════ -->
+  <section id="secSubjectStudent" class="oad-section oad-section--sec2" aria-labelledby="sec2Title">
+    <div class="oad-sec-head">
+      <div class="oad-sec-title-wrap">
+        <span class="oad-sec-num oad-sec-num--2">02</span>
+        <div>
+          <h2 class="oad-sec-title" id="sec2Title">Subject-wise Student Attendance Report</h2>
+          <p class="oad-sec-sub">
+            Per-student attendance breakdown across every subject from batch start (Present Sessions &divide; Total Sessions &times; 100).
+          </p>
+        </div>
+      </div>
+      {% if subject_reports %}
+      <div class="oad-chips">
+        {% for srpt in subject_reports %}
+        <span class="badge badge-blue">{{ srpt.subject_name }}: {{ srpt.sessions_conducted }} session{{ srpt.sessions_conducted|pluralize }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if student_subject_report_rows %}
+    <div class="oad-filter-row">
+      <div class="oad-filter-controls">
+        <select id="sec2SubjFilter" class="form-control" aria-label="Filter subject-wise report by subject">
+          <option value="">All Subjects</option>
+          {% for srpt in subject_reports %}
+          <option value="{{ srpt.subject_name|lower }}">{{ srpt.subject_name }}</option>
+          {% endfor %}
+        </select>
+        <select id="sec2StatusFilter" class="form-control" aria-label="Filter subject-wise report by status">
+          <option value="">All Statuses</option>
+          <option value="met">Met</option>
+          <option value="not_met">Not Met</option>
+        </select>
+        <input type="search" id="sec2SearchInput" class="form-control" placeholder="Search student name, ID or roll..." aria-label="Search student in subject report">
+      </div>
+      <small style="color:var(--text-secondary, #64748B); font-weight:600;" id="sec2CountLbl">{{ student_subject_report_rows|length }} record{{ student_subject_report_rows|length|pluralize }} shown</small>
+    </div>
+
+    <div class="table-wrap">
+      <table class="oad-table" id="sec2Table">
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Subject</th>
+            <th>Conducted Classes</th>
+            <th>Present / Absent</th>
+            <th>Attendance %</th>
+            <th>Min Required</th>
+            <th>Eligibility Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in student_subject_report_rows %}
+          <tr
+            data-subj="{{ row.subject_name|lower }}"
+            data-status="{% if row.metrics.requirement_met == True %}met{% elif row.metrics.requirement_met == False %}not_met{% else %}none{% endif %}"
+            data-student="{{ row.student.full_name|lower }} {{ row.student.member_id|lower }} {{ row.student.roll_number|default:''|lower }}"
+          >
+            <td>
+              <strong>{{ row.student.full_name }}</strong><br>
+              <small style="color:var(--text-secondary, #64748B);">
+                <code>{{ row.student.member_id }}</code>
+                {% if row.student.roll_number %} &middot; Roll {{ row.student.roll_number }}{% endif %}
+              </small>
+            </td>
+            <td><strong>{{ row.subject_name }}</strong></td>
+            <td>{{ row.metrics.total_recorded }}</td>
+            <td>
+              <span style="color:#047857; font-weight:700;">{{ row.metrics.present }}</span>
+              /
+              <span style="color:#B91C1C; font-weight:700;">{{ row.metrics.absent }}</span>
+            </td>
+            <td>
+              {% if row.metrics.attendance_percentage != None %}
+              <div class="oad-progress">
+                <div class="oad-progress__track">
+                  <div class="oad-progress__fill {% if row.metrics.requirement_met == False %}oad-progress__fill--bad{% endif %}" style="width:{{ row.metrics.attendance_percentage }}%;"></div>
+                </div>
+                <strong>{{ row.metrics.attendance_percentage }}%</strong>
+              </div>
+              {% else %}
+              &mdash;
+              {% endif %}
+            </td>
+            <td><strong>{{ row.metrics.min_required_percentage }}%</strong></td>
+            <td>
+              {% if row.metrics.requirement_met == True %}
+                <span class="badge badge-green">Met</span>
+              {% elif row.metrics.requirement_met == False %}
+                <span class="badge badge-red">Not Met</span>
+              {% else %}
+                <span class="badge badge-gray">&mdash;</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="oad-empty-row">No conducted subject attendance recorded for enrolled students yet.</div>
+    {% endif %}
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       SECTION 03: STUDENT ELIGIBILITY REPORT
+       ═══════════════════════════════════════════════════════════════════ -->
+  <section id="secStudentEligibility" class="oad-section oad-section--sec3" aria-labelledby="sec3Title">
+    <div class="oad-sec-head">
+      <div class="oad-sec-title-wrap">
+        <span class="oad-sec-num oad-sec-num--3">03</span>
+        <div>
+          <h2 class="oad-sec-title" id="sec3Title">Student Eligibility Report (Min {{ policy_overall_min }}%)</h2>
+          <p class="oad-sec-sub">
+            Final eligibility considering both Overall Attendance and individual Subject-wise Minimum Requirements.
+          </p>
+        </div>
+      </div>
+      <div class="oad-chips">
+        <span class="badge badge-green">Eligible: {{ eligible_count }}</span>
+        <span class="badge badge-red">Not Eligible: {{ not_eligible_count }}</span>
+        {% if no_records_count > 0 %}
+        <span class="badge badge-gray">No Records: {{ no_records_count }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if student_summaries %}
+    <div class="oad-filter-row">
+      <div class="oad-filter-controls">
+        <select id="sec3EligFilter" class="form-control" aria-label="Filter student eligibility status">
+          <option value="">All Students</option>
+          <option value="eligible">Eligible Only</option>
+          <option value="not_eligible">Not Eligible Only</option>
+          <option value="overall_not_met">Overall Not Met</option>
+          <option value="subject_not_met">Subject Not Met</option>
+        </select>
+        <input type="search" id="sec3SearchInput" class="form-control" placeholder="Search student name, ID or roll..." aria-label="Search student eligibility">
+      </div>
+      <small style="color:var(--text-secondary, #64748B); font-weight:600;" id="sec3CountLbl">{{ student_summaries|length }} student{{ student_summaries|length|pluralize }} shown</small>
+    </div>
+
+    <div class="table-wrap">
+      <table class="oad-table" id="sec3Table">
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Subject-wise Breakdown</th>
+            <th>Present / Total Sessions</th>
+            <th>Overall %</th>
+            <th>Eligibility</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ss in student_summaries %}
+          <tr
+            data-elig="{% if ss.metrics.total_recorded == 0 %}none{% elif ss.fully_eligible %}eligible{% else %}not_eligible{% endif %}"
+            data-reason="{% if ss.metrics.total_recorded == 0 %}none{% elif ss.fully_eligible %}eligible{% elif ss.metrics.requirement_met == False %}overall_not_met{% else %}subject_not_met{% endif %}"
+            data-student="{{ ss.student.full_name|lower }} {{ ss.student.member_id|lower }} {{ ss.student.roll_number|default:''|lower }}"
+          >
+            <td>
+              <strong>{{ ss.student.full_name }}</strong><br>
+              <small style="color:var(--text-secondary, #64748B);">
+                <code>{{ ss.student.member_id }}</code>
+                {% if ss.student.roll_number %} &middot; Roll {{ ss.student.roll_number }}{% endif %}
+              </small>
+            </td>
+            <td>
+              {% if ss.subject_rows %}
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                {% for subr in ss.subject_rows %}
+                <span class="badge {% if subr.metrics.requirement_met == False %}badge-red{% else %}badge-green{% endif %}" style="font-size:11px;">
+                  {{ subr.subject_name }}: {{ subr.metrics.attendance_percentage }}%
+                </span>
+                {% endfor %}
+              </div>
+              {% else %}
+              <span style="color:var(--text-secondary, #64748B);">&mdash;</span>
+              {% endif %}
+            </td>
+            <td>{{ ss.metrics.present }} / {{ ss.metrics.total_recorded }}</td>
+            <td>
+              <strong>{% if ss.metrics.attendance_percentage != None %}{{ ss.metrics.attendance_percentage }}%{% else %}&mdash;{% endif %}</strong>
+            </td>
+            <td>
+              {% if ss.metrics.total_recorded == 0 %}
+                <span class="badge badge-gray">No Records</span>
+              {% elif ss.fully_eligible %}
+                <span class="badge badge-green">Eligible</span>
+              {% elif ss.metrics.requirement_met == False %}
+                <span class="badge badge-red">Not Eligible (Overall Below Min)</span>
+              {% else %}
+                <span class="badge badge-amber">Not Eligible (Subject Below Min)</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="oad-empty-row">No enrolled students found in this classroom.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    "use strict";
+
+    // Section 01 filter & search
+    var sec1Subj = document.getElementById("sec1SubjFilter");
+    var sec1Search = document.getElementById("sec1SearchInput");
+    var sec1Count = document.getElementById("sec1CountLbl");
+    function filterSec1() {
+      var sv = sec1Subj ? (sec1Subj.value || "").trim().toLowerCase() : "";
+      var qv = sec1Search ? (sec1Search.value || "").trim().toLowerCase() : "";
+      var shown = 0;
+      document.querySelectorAll("#sec1Table tbody tr").forEach(function (tr) {
+        var rSubj = (tr.getAttribute("data-subj") || "").toLowerCase();
+        var rSearch = (tr.getAttribute("data-search") || "").toLowerCase();
+        var ok = (!sv || rSubj === sv) && (!qv || rSearch.indexOf(qv) !== -1);
+        tr.style.display = ok ? "" : "none";
+        if (ok) shown += 1;
+      });
+      if (sec1Count) sec1Count.textContent = shown + (shown === 1 ? " subject shown" : " subjects shown");
+    }
+    if (sec1Subj) sec1Subj.addEventListener("change", filterSec1);
+    if (sec1Search) sec1Search.addEventListener("input", filterSec1);
+
+    // Section 02 filter & search
+    var sec2Subj = document.getElementById("sec2SubjFilter");
+    var sec2Status = document.getElementById("sec2StatusFilter");
+    var sec2Search = document.getElementById("sec2SearchInput");
+    var sec2Count = document.getElementById("sec2CountLbl");
+    function filterSec2() {
+      var sv = sec2Subj ? (sec2Subj.value || "").trim().toLowerCase() : "";
+      var stv = sec2Status ? (sec2Status.value || "").trim().toLowerCase() : "";
+      var qv = sec2Search ? (sec2Search.value || "").trim().toLowerCase() : "";
+      var shown = 0;
+      document.querySelectorAll("#sec2Table tbody tr").forEach(function (tr) {
+        var rSubj = (tr.getAttribute("data-subj") || "").toLowerCase();
+        var rSt = (tr.getAttribute("data-status") || "").toLowerCase();
+        var rStu = (tr.getAttribute("data-student") || "").toLowerCase();
+        var ok = (!sv || rSubj === sv) && (!stv || rSt === stv) && (!qv || rStu.indexOf(qv) !== -1);
+        tr.style.display = ok ? "" : "none";
+        if (ok) shown += 1;
+      });
+      if (sec2Count) sec2Count.textContent = shown + (shown === 1 ? " record shown" : " records shown");
+    }
+    if (sec2Subj) sec2Subj.addEventListener("change", filterSec2);
+    if (sec2Status) sec2Status.addEventListener("change", filterSec2);
+    if (sec2Search) sec2Search.addEventListener("input", filterSec2);
+
+    // Section 03 filter & search
+    var sec3Elig = document.getElementById("sec3EligFilter");
+    var sec3Search = document.getElementById("sec3SearchInput");
+    var sec3Count = document.getElementById("sec3CountLbl");
+    function filterSec3() {
+      var evVal = sec3Elig ? (sec3Elig.value || "").trim().toLowerCase() : "";
+      var qv = sec3Search ? (sec3Search.value || "").trim().toLowerCase() : "";
+      var shown = 0;
+      document.querySelectorAll("#sec3Table tbody tr").forEach(function (tr) {
+        var rElig = (tr.getAttribute("data-elig") || "").toLowerCase();
+        var rReason = (tr.getAttribute("data-reason") || "").toLowerCase();
+        var rStu = (tr.getAttribute("data-student") || "").toLowerCase();
+        var matchElig = !evVal || (evVal === "eligible" || evVal === "not_eligible" ? rElig === evVal : rReason === evVal);
+        var ok = matchElig && (!qv || rStu.indexOf(qv) !== -1);
+        tr.style.display = ok ? "" : "none";
+        if (ok) shown += 1;
+      });
+      if (sec3Count) sec3Count.textContent = shown + (shown === 1 ? " student shown" : " students shown");
+    }
+    if (sec3Elig) sec3Elig.addEventListener("change", filterSec3);
+    if (sec3Search) sec3Search.addEventListener("input", filterSec3);
+  })();
+</script>
+{% endblock %}

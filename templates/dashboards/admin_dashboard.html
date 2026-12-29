@@ -135,9 +135,13 @@
         <i class="fas fa-user-plus"></i>
         <span>Add Member</span>
       </a>{% endif %}
-      {% if admin_feature_access.book_issue %}<a href="{% url 'transactions:issue_book' %}" class="action-btn action-btn-accent">
-        <i class="fas fa-hand-holding"></i>
-        <span>Issue Book</span>
+      {% if admin_feature_access.book_issue %}<a href="{% url 'transactions:scan_to_issue' %}" class="action-btn action-btn-accent">
+        <i class="fas fa-barcode"></i>
+        <span>Scan to Issue</span>
+      </a>{% endif %}
+      {% if admin_feature_access.circulation_history or admin_feature_access.book_issue %}<a href="{% url 'transactions:scan_to_return' %}" class="action-btn">
+        <i class="fas fa-undo-alt"></i>
+        <span>Scan to Return</span>
       </a>{% endif %}
       {% if admin_feature_access.clearance_certificates %}<a href="{% url 'members:clearance_check' %}" class="action-btn">
         <i class="fas fa-clipboard-check"></i>

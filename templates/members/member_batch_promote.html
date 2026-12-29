@@ -4,96 +4,398 @@
 {% block title %}Batch Promote &amp; Pass Out - Dooars Granthika{% endblock %}
 {% block nav_members %}active{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/members/members_list.css' %}?v=20261226d" />
+<style>
+  .bp-page {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .bp-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #009EAE;
+    border-radius: 14px;
+    padding: 18px 22px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .bp-header__title {
+    margin: 0;
+    font-size: 1.45rem;
+    font-weight: 700;
+    color: #0F172A;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .bp-header__title i {
+    color: #009EAE;
+  }
+
+  .bp-header__sub {
+    margin: 4px 0 0;
+    font-size: 0.9rem;
+    color: #64748B;
+  }
+
+  .bp-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #1E293B;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .bp-back-btn:hover {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    color: #0E7490;
+  }
+
+  .bp-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .bp-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(150px, 1fr)) auto;
+    gap: 14px;
+    align-items: end;
+  }
+
+  .bp-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: end;
+    justify-content: space-between;
+  }
+
+  .bp-action-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: end;
+    flex: 1 1 auto;
+  }
+
+  .bp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 170px;
+    flex: 1 1 170px;
+    max-width: 240px;
+  }
+
+  .bp-field label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #475569;
+    margin: 0;
+  }
+
+  .bp-select {
+    height: 40px;
+    width: 100%;
+    padding: 0 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 9px;
+    background: #F8FAFC;
+    color: #0F172A;
+    font-size: 0.875rem;
+    font-weight: 500;
+    font-family: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  }
+
+  .bp-select:focus {
+    outline: none;
+    background: #FFFFFF;
+    border-color: #009EAE;
+    box-shadow: 0 0 0 3px rgba(0, 158, 174, 0.16);
+  }
+
+  .bp-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .bp-btn-filter {
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 16px;
+    border-radius: 9px;
+    border: 1px solid #009EAE;
+    background: #ECFEFF;
+    color: #0E7490;
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+  }
+
+  .bp-btn-filter:hover {
+    background: #009EAE;
+    color: #FFFFFF;
+  }
+
+  .bp-btn-clear {
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 13px;
+    border-radius: 9px;
+    border: 1px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #475569;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .bp-btn-clear:hover {
+    background: #F8FAFC;
+    color: #0F172A;
+  }
+
+  .bp-promote-targets {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    flex: 2 1 340px;
+  }
+
+  .bp-nodues-check {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: #334155;
+    cursor: pointer;
+  }
+
+  .bp-apply-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .bp-selected-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+
+  .bp-btn-apply {
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px;
+    border-radius: 9px;
+    border: 1px solid #009EAE;
+    background: #009EAE;
+    color: #FFFFFF;
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 158, 174, 0.22);
+    transition: background-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .bp-btn-apply:hover {
+    background: #088190;
+    border-color: #088190;
+  }
+
+  .bp-id-code {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  .bp-year-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  @media (max-width: 960px) {
+    .bp-filter-grid {
+      grid-template-columns: repeat(2, minmax(150px, 1fr));
+    }
+    .bp-filter-actions {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .bp-filter-grid {
+      grid-template-columns: 1fr;
+    }
+    .bp-field {
+      max-width: none;
+    }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="members-list-page" style="max-width:1100px;margin:0 auto;">
-  <div class="page-header" style="margin-bottom:1.5rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;">
+<div class="members-list-page bp-page">
+  <div class="bp-header">
     <div>
-      <h1 style="font-size:1.75rem;font-weight:700;color:#1f2937;margin:0;">
-        <i class="fas fa-user-graduate" style="color:#6366f1;"></i> Batch Student Promotion &amp; Pass Out
+      <h1 class="bp-header__title">
+        <i class="fas fa-user-graduate" aria-hidden="true"></i>
+        <span>Batch Student Promotion &amp; Pass Out</span>
       </h1>
-      <p style="color:#6b7280;margin:.35rem 0 0;">Promote active students to the next year/semester or mark graduating batches as Pass Out.</p>
+      <p class="bp-header__sub">Promote active students to the next year/semester or mark graduating batches as Pass Out.</p>
     </div>
-    <a href="{% url 'members:members_list' %}" class="btn btn-secondary">
-      <i class="fas fa-arrow-left"></i> Back to Members
+    <a href="{% url 'members:members_list' %}" class="bp-back-btn">
+      <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Members
     </a>
   </div>
 
-  <div class="filters-section" style="margin-bottom:1.25rem;">
-    <form method="get" class="filters-grid">
-      <div class="filter-group">
-        <label>Department</label>
-        <select name="department" class="filter-select">
+  <div class="bp-card">
+    <form method="get" class="bp-filter-grid">
+      <div class="bp-field" style="max-width:none;">
+        <label for="filterDept">Department</label>
+        <select id="filterDept" name="department" class="bp-select">
           <option value="">All Departments</option>
           {% for d in departments %}
             <option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="filter-group">
-        <label>Course</label>
-        <select name="course" class="filter-select">
+      <div class="bp-field" style="max-width:none;">
+        <label for="filterCourse">Course</label>
+        <select id="filterCourse" name="course" class="bp-select">
           <option value="">All Courses</option>
           {% for c in courses %}
             <option value="{{ c.pk }}" {% if request.GET.course == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="filter-group">
-        <label>Academic Year</label>
-        <select name="year" class="filter-select">
+      <div class="bp-field" style="max-width:none;">
+        <label for="filterYear">Academic Year</label>
+        <select id="filterYear" name="year" class="bp-select">
           <option value="">All Years</option>
           {% for y in academic_years %}
             <option value="{{ y.pk }}" {% if request.GET.year == y.pk|stringformat:"s" %}selected{% endif %}>{{ y.name }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="filter-group">
-        <label>Semester</label>
-        <select name="semester" class="filter-select">
+      <div class="bp-field" style="max-width:none;">
+        <label for="filterSem">Semester</label>
+        <select id="filterSem" name="semester" class="bp-select">
           <option value="">All Semesters</option>
           {% for s in semesters %}
             <option value="{{ s.pk }}" {% if request.GET.semester == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="filter-actions">
-        <button type="submit" class="btn-filter"><i class="fas fa-filter"></i> Filter</button>
+      <div class="bp-filter-actions">
+        <button type="submit" class="bp-btn-filter">
+          <i class="fas fa-filter" aria-hidden="true"></i> Filter
+        </button>
+        {% if request.GET.department or request.GET.course or request.GET.year or request.GET.semester %}
+        <a href="{% url 'members:member_batch_promote' %}" class="bp-btn-clear">Reset</a>
+        {% endif %}
       </div>
     </form>
   </div>
 
-  <form method="post">
+  <form method="post" style="display:flex;flex-direction:column;gap:18px;">
     {% csrf_token %}
-    <div style="background:#fff;border-radius:12px;padding:1.25rem;box-shadow:0 2px 8px rgba(0,0,0,.07);margin-bottom:1.25rem;display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
-      <div>
-        <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">Action</label>
-        <select name="batch_action" id="batchActionSel" class="filter-select">
-          <option value="promote">Promote Year / Semester</option>
-          <option value="passout">Mark Batch Pass Out</option>
-        </select>
-      </div>
-      <div id="promoteTargets" style="display:flex;gap:.75rem;flex-wrap:wrap;">
-        <div>
-          <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">New Academic Year</label>
-          <select name="target_year" class="filter-select">
-            <option value="">— Unchanged —</option>
-            {% for y in academic_years %}<option value="{{ y.pk }}">{{ y.name }}</option>{% endfor %}
+    <div class="bp-card bp-action-bar">
+      <div class="bp-action-fields">
+        <div class="bp-field">
+          <label for="batchActionSel">Action</label>
+          <select name="batch_action" id="batchActionSel" class="bp-select">
+            <option value="promote">Promote Year / Semester</option>
+            <option value="passout">Mark Batch Pass Out</option>
           </select>
         </div>
-        <div>
-          <label style="display:block;font-size:.82rem;font-weight:600;margin-bottom:4px;">New Semester</label>
-          <select name="target_semester" class="filter-select">
-            <option value="">— Unchanged —</option>
-            {% for s in semesters %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
-          </select>
+
+        <div id="promoteTargets" class="bp-promote-targets">
+          <div class="bp-field">
+            <label for="targetYearSel">New Academic Year</label>
+            <select id="targetYearSel" name="target_year" class="bp-select">
+              <option value="">— Unchanged —</option>
+              {% for y in academic_years %}<option value="{{ y.pk }}">{{ y.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="bp-field">
+            <label for="targetSemSel">New Semester</label>
+            <select id="targetSemSel" name="target_semester" class="bp-select">
+              <option value="">— Unchanged —</option>
+              {% for s in semesters %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+            </select>
+          </div>
         </div>
+
+        <label id="passoutNoDuesWrap" class="bp-nodues-check">
+          <input type="checkbox" name="only_no_dues" value="1" checked />
+          <span>Skip students with pending books/fines</span>
+        </label>
       </div>
-      <label id="passoutNoDuesWrap" style="display:none;align-items:center;gap:6px;font-size:.88rem;">
-        <input type="checkbox" name="only_no_dues" value="1" checked /> Skip students with pending books/fines
-      </label>
-      <button type="submit" class="btn btn-primary">
-        <i class="fas fa-check-double"></i> Apply to Selected
-      </button>
+
+      <div class="bp-apply-wrap">
+        <span class="bp-selected-pill" id="bpSelectedCount">{{ students|length }} selected</span>
+        <button type="submit" class="bp-btn-apply">
+          <i class="fas fa-check-double" aria-hidden="true"></i> Apply to Selected
+        </button>
+      </div>
     </div>
 
     <div class="members-table-container">
@@ -101,7 +403,9 @@
         <table class="members-table">
           <thead>
             <tr>
-              <th><input type="checkbox" id="selectAllStudents" checked /></th>
+              <th style="width:44px;text-align:center;">
+                <input type="checkbox" id="selectAllStudents" checked aria-label="Select all students" />
+              </th>
               <th>Member ID</th>
               <th>Name</th>
               <th>Department / Course</th>
@@ -111,14 +415,20 @@
           <tbody>
             {% for s in students %}
             <tr>
-              <td><input type="checkbox" class="stu-chk" name="member_ids" value="{{ s.pk }}" checked /></td>
-              <td><strong>{{ s.member_id }}</strong></td>
-              <td>{{ s.full_name }}</td>
+              <td class="td-check" style="text-align:center;">
+                <input type="checkbox" class="stu-chk" name="member_ids" value="{{ s.pk }}" checked aria-label="Select {{ s.full_name }}" />
+              </td>
+              <td><span class="bp-id-code">{{ s.member_id }}</span></td>
+              <td><strong>{{ s.full_name }}</strong></td>
               <td>{{ s.department.name|default:"—" }} / {{ s.course.name|default:"—" }}</td>
-              <td>{{ s.year.name|default:"—" }} · {{ s.semester.name|default:"—" }}</td>
+              <td><span class="bp-year-badge">{{ s.year.name|default:"—" }} &middot; {{ s.semester.name|default:"—" }}</span></td>
             </tr>
             {% empty %}
-            <tr><td colspan="5" style="text-align:center;padding:24px;color:#64748b;">No active students found for this filter.</td></tr>
+            <tr>
+              <td colspan="5" style="text-align:center;padding:28px;color:#64748B;">
+                No active students found for this filter.
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -126,15 +436,41 @@
     </div>
   </form>
 </div>
+{% endblock %}
 
+{% block extra_js %}
 <script>
-document.getElementById('selectAllStudents')?.addEventListener('change', function () {
-  document.querySelectorAll('.stu-chk').forEach(c => { c.checked = this.checked; });
-});
-document.getElementById('batchActionSel')?.addEventListener('change', function () {
-  const isPassout = this.value === 'passout';
-  document.getElementById('promoteTargets').style.display = isPassout ? 'none' : 'flex';
-  document.getElementById('passoutNoDuesWrap').style.display = isPassout ? 'flex' : 'none';
-});
+(function () {
+  function updateCount() {
+    var countEl = document.getElementById('bpSelectedCount');
+    if (!countEl) return;
+    var checked = document.querySelectorAll('.stu-chk:checked').length;
+    countEl.textContent = checked + ' selected';
+  }
+
+  document.addEventListener('change', function (e) {
+    if (!e.target) return;
+    if (e.target.id === 'selectAllStudents') {
+      document.querySelectorAll('.stu-chk').forEach(function (c) {
+        c.checked = e.target.checked;
+        var row = c.closest('tr');
+        if (row) row.classList.toggle('dg-row-selected', c.checked);
+      });
+      updateCount();
+    } else if (e.target.classList && e.target.classList.contains('stu-chk')) {
+      var all = document.querySelectorAll('.stu-chk');
+      var checked = document.querySelectorAll('.stu-chk:checked');
+      var master = document.getElementById('selectAllStudents');
+      if (master) master.checked = all.length > 0 && checked.length === all.length;
+      updateCount();
+    } else if (e.target.id === 'batchActionSel') {
+      var isPassout = e.target.value === 'passout';
+      var targets = document.getElementById('promoteTargets');
+      var noDues = document.getElementById('passoutNoDuesWrap');
+      if (targets) targets.style.display = isPassout ? 'none' : 'flex';
+      if (noDues) noDues.style.display = isPassout ? 'flex' : 'none';
+    }
+  });
+})();
 </script>
 {% endblock %}

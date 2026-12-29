@@ -347,44 +347,61 @@ function initDeleteButtons() {
       if (!deleteUrl) return;
 
       const isGeneralMember = this.dataset.memberRole === 'general';
+      const confirmTitle = isGeneralMember ? 'Close Membership' : 'Delete Member';
+      const confirmBtn = isGeneralMember ? 'Yes, Close Membership' : 'Yes, Delete';
       const confirmMessage = isGeneralMember
-        ? `Close the membership of ${name}?\n\nThe Member ID, transaction history and portal login will be retained. The member will lose library access until renewal is approved.`
-        : `Are you sure you want to delete ${name}?\nThis action cannot be undone.`;
+        ? `Close the membership of ${name}?`
+        : `Are you sure you want to delete ${name}?`;
+      const confirmSubtext = isGeneralMember
+        ? 'The Member ID, transaction history and portal login will be retained. The member will lose library access until renewal is approved.'
+        : 'This action cannot be undone.';
 
-      if (!confirm(confirmMessage)) return;
+      const ask = typeof window.dgConfirmPopup === 'function'
+        ? window.dgConfirmPopup({
+            title: confirmTitle,
+            message: confirmMessage,
+            subtext: confirmSubtext,
+            confirmText: confirmBtn,
+            cancelText: 'Cancel',
+          })
+        : Promise.resolve(confirm(`${confirmMessage}\n\n${confirmSubtext}`));
 
-      this.disabled  = true;
-      const origHtml = this.innerHTML;
-      this.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+      ask.then((confirmed) => {
+        if (!confirmed) return;
 
-      fetch(deleteUrl, {
-        method:  'POST',
-        headers: {
-          'Accept':      'application/json',
-          'X-CSRFToken': getCsrfToken(),
-        },
-      })
-        .then((resp) => resp.json().then((data) => ({ ok: resp.ok, data })))
-        .then(({ ok, data }) => {
-          if (ok && data.success) {
-            showToast(
-              data.message || (isGeneralMember ? 'Membership closed.' : 'Member deleted.'),
-              'success'
-            );
-            setTimeout(() => {
-              window.location.href = data.redirect_url || '/members/';
-            }, 800);
-          } else {
-            showToast(data.message || 'Could not delete member.', 'error');
+        this.disabled  = true;
+        const origHtml = this.innerHTML;
+        this.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+
+        fetch(deleteUrl, {
+          method:  'POST',
+          headers: {
+            'Accept':      'application/json',
+            'X-CSRFToken': getCsrfToken(),
+          },
+        })
+          .then((resp) => resp.json().then((data) => ({ ok: resp.ok, data })))
+          .then(({ ok, data }) => {
+            if (ok && data.success) {
+              showToast(
+                data.message || (isGeneralMember ? 'Membership closed.' : 'Member deleted.'),
+                'success'
+              );
+              setTimeout(() => {
+                window.location.href = data.redirect_url || '/members/';
+              }, 800);
+            } else {
+              showToast(data.message || 'Could not delete member.', 'error');
+              this.disabled  = false;
+              this.innerHTML = origHtml;
+            }
+          })
+          .catch(() => {
+            showToast('Network error. Please try again.', 'error');
             this.disabled  = false;
             this.innerHTML = origHtml;
-          }
-        })
-        .catch(() => {
-          showToast('Network error. Please try again.', 'error');
-          this.disabled  = false;
-          this.innerHTML = origHtml;
-        });
+          });
+      });
     });
   });
 }

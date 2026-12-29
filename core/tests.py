@@ -217,3 +217,123 @@ class GoogleDriveBackupTests(TestCase):
 
         self.client.post(reverse("gdrive_disconnect"))
         self.assertFalse(GoogleDriveBackupConnection.objects.filter(user=self.t_user).exists())
+
+
+class RealtimeLiveSyncTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username="rt_adm", password=None)
+        self.library = Library.objects.create(
+            user=self.admin,
+            library_name="Realtime Central Library",
+            institute_name="Realtime College",
+            institute_type="college_library",
+            institute_email="rt.adm@example.com",
+            address="Station Rd",
+            district="Alipurduar",
+            state="WB",
+            country="India",
+        )
+        self.library.rules.is_setup_complete = True
+        self.library.rules.save()
+
+        self.teacher = Member.objects.create(
+            owner=self.admin,
+            role="teacher",
+            member_id="RT-TCH-01",
+            first_name="Mira",
+            last_name="Sen",
+            email="mira.rt@example.com",
+            phone="9876543222",
+            date_of_birth=date(1986, 4, 12),
+            gender="F",
+        )
+        self.t_user, self.t_pw, _ = provision_portal_account(
+            self.teacher, library=self.library, send_email=False
+        )
+
+    def test_realtime_channel_groups_and_base_template_roots(self):
+        from asgiref.sync import async_to_sync
+        from core.consumers import resolve_live_identity
+
+        admin_id = async_to_sync(resolve_live_identity)(self.admin.pk)
+        member_id = async_to_sync(resolve_live_identity)(self.t_user.pk)
+        self.assertEqual(admin_id, {"kind": "admin", "library_id": self.library.pk})
+        self.assertEqual(
+            member_id,
+            {"kind": "member", "library_id": self.library.pk, "member_id": self.teacher.pk},
+        )
+
+        # Admin page includes #dg-live-page-root and live_sync.js
+        self.client.force_login(self.admin)
+        adm_html = self.client.get(reverse("books:book_list")).content.decode("utf-8")
+        self.assertIn('id="dg-live-page-root"', adm_html)
+        self.assertIn("live_sync.js", adm_html)
+
+        # Portal page includes #dg-portal-page-root and live_sync.js
+        self.client.logout()
+        self.client.login(username=self.t_user.username, password=self.t_pw)
+        portal_html = self.client.get(reverse("portal:teacher_books")).content.decode("utf-8")
+        self.assertIn('id="dg-portal-page-root"', portal_html)
+        self.assertIn("live_sync.js", portal_html)
+
+    def test_publish_live_update_portal_broadcast_and_universal_signals(self):
+        from decimal import Decimal
+        from finance.models import Fine
+        from portal.models import BookAcquisitionRequest
+
+        sent_events = []
+
+        class _FakeLayer:
+            async def group_send(self, group, event):
+                sent_events.append((group, event["resource"], event["action"]))
+
+        # Verify model signals broadcast appropriate library + member + portal-wide groups
+        with patch("core.realtime.get_channel_layer", return_value=_FakeLayer()), \
+             self.captureOnCommitCallbacks(execute=True):
+            book = Book.objects.create(
+                owner=self.admin,
+                title="Live Systems",
+                author="Martin Kleppmann",
+                isbn="9781449373329",
+                total_copies=1,
+                available_copies=1,
+            )
+            txn = Transaction.objects.create(
+                library=self.library,
+                member=self.teacher,
+                book=book,
+                issue_date=date.today(),
+                due_date=date.today() + timedelta(days=7),
+                status=Transaction.STATUS_ISSUED,
+            )
+            Fine.objects.create(
+                library=self.library,
+                transaction=txn,
+                fine_type=Fine.TYPE_OVERDUE,
+                amount=Decimal("20.00"),
+            )
+            BookAcquisitionRequest.objects.create(
+                library=self.library,
+                member=self.teacher,
+                title="Domain-Driven Design",
+                author="Eric Evans",
+                reason="Reference",
+            )
+
+        lib_group = f"dg_library_{self.library.pk}"
+        portal_group = f"dg_library_portal_{self.library.pk}"
+        member_group = f"dg_member_{self.teacher.pk}"
+
+        self.assertIn((lib_group, "books", "created"), sent_events)
+        self.assertIn((portal_group, "books", "created"), sent_events)
+        self.assertIn((lib_group, "transactions", "created"), sent_events)
+        self.assertIn((member_group, "transactions", "created"), sent_events)
+        self.assertIn((lib_group, "finance", "created"), sent_events)
+        self.assertIn((member_group, "finance", "created"), sent_events)
+        self.assertIn((lib_group, "acquisitions", "created"), sent_events)
+        self.assertIn((member_group, "acquisitions", "created"), sent_events)
+        # Private acquisition/finance/transaction updates must NOT leak onto shared portal group
+        self.assertNotIn((portal_group, "transactions", "created"), sent_events)
+        self.assertNotIn((portal_group, "finance", "created"), sent_events)
+        self.assertNotIn((portal_group, "acquisitions", "created"), sent_events)
+

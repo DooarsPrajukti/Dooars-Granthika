@@ -177,6 +177,36 @@
       </div>
     </div>
 
+    {% if subscription_history %}
+    <!-- Subscription Lifecycle History -->
+    <div class="ms-card">
+      <div class="ms-card-head">
+        <h2><i class="fas fa-clock-rotate-left"></i> Subscription History</h2>
+      </div>
+      <div class="pay-list">
+        {% for h in subscription_history %}
+        <div class="pay-row">
+          <div class="pay-icon pay-failed">
+            <i class="fas fa-arrow-down-short-wide"></i>
+          </div>
+          <div class="pay-info">
+            <div class="pay-plan">{{ h.previous_plan_name }} &rarr; {{ h.new_plan_name }}</div>
+            <div class="pay-meta">
+              {{ h.get_event_type_display }} &middot; Period: {{ h.period_start|date:"d M Y" }} &ndash; {{ h.period_end|date:"d M Y" }}
+            </div>
+          </div>
+          <div class="pay-right">
+            <div class="pay-amount">
+              {% if h.previous_plan_price %}₹{{ h.previous_plan_price }}{% else %}—{% endif %}
+            </div>
+            <div class="pay-badge pay-badge-failed">{{ h.previous_status|title }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
   </div><!-- /ms-col-main -->
 
   <!-- Right col: Payment history -->

@@ -1,0 +1,203 @@
+{% extends base_template %}
+{% block title %}{{ assessment.exam_name }} — Result Management{% endblock %}
+{% block page_heading %}{{ assessment.exam_name }} ({{ assessment.academic_session }}){% endblock %}
+
+{% block extra_css %}
+<style>
+  .rd-wrap {
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .rd-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+
+  .rd-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .rd-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #E2E8F0;
+    color: #0F172A;
+  }
+
+  .rd-badge--draft {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+
+  .rd-badge--published {
+    background: #DCFCE7;
+    color: #166534;
+  }
+
+  .rd-table-wrap {
+    overflow-x: auto;
+  }
+
+  .rd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .rd-table th,
+  .rd-table td {
+    padding: 9px 11px;
+    border-bottom: 1px solid #E2E8F0;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .rd-table th {
+    background: #F8FAFC;
+    color: #475569;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .rd-missing {
+    background: #FFFBEB;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="rd-wrap">
+  <div class="rd-card rd-head">
+    <div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+        <span class="rd-badge">{{ classroom.name }} ({{ classroom.class_code }})</span>
+        <span class="rd-badge">{{ assessment.result_type_label }}</span>
+        {% if assessment.term_or_semester %}<span class="rd-badge">{{ assessment.term_or_semester }}</span>{% endif %}
+        <span class="rd-badge {% if assessment.status == 'published' %}rd-badge--published{% else %}rd-badge--draft{% endif %}">
+          {{ assessment.get_status_display }}
+        </span>
+      </div>
+      <h2 style="margin:0; font-size:19px; color:#0F172A;">{{ assessment.exam_name }} &mdash; {{ assessment.academic_session }}</h2>
+      <small style="color:#64748B;">
+        Publication Date: {{ assessment.publication_date|default:"On Publish"|date:"d M Y" }}
+        &middot; Missing Marks Cells: <strong>{{ missing_cells }}</strong>
+      </small>
+    </div>
+
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="{% if is_admin_classroom_view %}{% url 'portal:admin_classroom_detail' classroom.pk %}{% else %}{% url 'portal:teacher_classroom_detail' classroom.pk %}{% endif %}?tab=results" class="btn btn-secondary">
+        &larr; Back to Results
+      </a>
+      {% if assessment.status == 'draft' %}
+        {% if is_full_manager or is_admin_classroom_view or member and assessment.created_by_member_id == member.pk %}
+        <form method="post" action="{% url 'portal:teacher_result_delete' assessment.pk %}" style="display:inline;" data-dg-confirm="Delete draft result &quot;{{ assessment.exam_name|escapejs }}&quot;? Once published, results cannot be deleted." data-dg-confirm-title="Delete Draft Result">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger">
+            <i class="fas fa-trash-alt" aria-hidden="true"></i> Delete Draft
+          </button>
+        </form>
+        {% endif %}
+      {% endif %}
+      {% if is_full_manager and assessment.status != 'published' %}
+      <form method="post" action="{% url 'portal:teacher_result_publish' assessment.pk %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary" style="background:#059669; border-color:#059669;">
+          <i class="fas fa-check-circle" aria-hidden="true"></i> Publish Result to Students
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Subject-Scoped Marks Matrix -->
+  <div class="rd-card">
+    <h3 style="margin:0 0 12px; font-size:16px; color:#0F172A;">Marks Entry Matrix</h3>
+    <form method="post" action="{% url 'portal:teacher_result_manual_save' assessment.pk %}">
+      {% csrf_token %}
+      <div class="rd-table-wrap">
+        <table class="rd-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Member ID</th>
+              {% for rs in res_subjects %}
+              <th>{{ rs.classroom_subject.name }}<br><small>Max {{ rs.max_marks }} (Pass {{ rs.passing_marks }})</small></th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in student_matrix %}
+            <tr>
+              <td><strong>{{ row.student.full_name }}</strong></td>
+              <td><code>{{ row.student.member_id }}</code></td>
+              {% for cell in row.cells %}
+              <td class="{% if cell.mark == None %}rd-missing{% endif %}">
+                {% if cell.can_edit %}
+                <input type="number" step="0.01" min="0" max="{{ cell.rs.max_marks }}"
+                  name="mark_{{ row.student.pk }}_{{ cell.rs.pk }}"
+                  value="{% if cell.mark != None %}{{ cell.mark }}{% endif %}"
+                  placeholder="Blank" class="form-control" style="max-width:105px; padding:5px 8px;">
+                {% else %}
+                <span style="color:#64748B;">{% if cell.mark != None %}{{ cell.mark }}{% else %}Blank{% endif %} (Locked)</span>
+                {% endif %}
+              </td>
+              {% endfor %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="10" style="text-align:center; color:#64748B; padding:18px;">No students enrolled in this classroom yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px;">
+        <input type="text" name="correction_reason" maxlength="300" class="form-control" style="max-width:420px;" placeholder="Optional audit note / correction reason…">
+        <button type="submit" class="btn btn-primary">Save Marks</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Audit History -->
+  <div class="rd-card">
+    <h3 style="margin:0 0 12px; font-size:16px; color:#0F172A;">Result Audit History</h3>
+    <div class="rd-table-wrap">
+      <table class="rd-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Summary</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in audit_logs %}
+          <tr>
+            <td>{{ log.created_at|date:"d M Y, h:i A" }}</td>
+            <td><strong>{{ log.actor_label }}</strong></td>
+            <td><span class="rd-badge">{{ log.action|title }}</span></td>
+            <td>{{ log.summary }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" style="text-align:center; color:#64748B;">No audit events recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -294,6 +294,7 @@
   }
 
   .no-print,
+  #dg-site-notif-live,
   .site-notif-bar,
   .messages-container,
   .sidebar,
@@ -302,27 +303,36 @@
   .hamburger-open-trigger,
   .portal-sidebar,
   .portal-topbar,
+  #dgGlobalTopbar,
+  .dg-topbar,
+  .top-bar,
   .topbar,
   .notification-panel,
   .notification-drawer,
+  #pickupApprovalModal,
+  .pickup-approval-modal,
   #scrollTopBtn {
     display: none !important;
   }
 
   .dashboard-wrapper,
+  .dashboard-wrapper .main-content,
+  .dashboard-wrapper .content-area,
   .portal-shell,
   .portal-main,
   .main-content,
   .content-area {
     display: block !important;
-    width: auto !important;
+    width: 100% !important;
     max-width: none !important;
     min-width: 0 !important;
     min-height: 0 !important;
     margin: 0 !important;
+    margin-left: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
     box-shadow: none !important;
+    background: #ffffff !important;
   }
 
   .pr-wrapper {

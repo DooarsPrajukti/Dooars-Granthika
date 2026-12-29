@@ -5,9 +5,6 @@
   </a>{% endif %}
   {% if portal_feature_access.teacher_classrooms %}<a href="{% url 'portal:teacher_classrooms' %}" class="{% block nav_classrooms %}{% endblock %}">
     <i class="fas fa-chalkboard-teacher"></i> My Classrooms
-  </a>
-  <a href="{% url 'portal:teacher_classroom_create' %}" class="{% block nav_create_cls %}{% endblock %}">
-    <i class="fas fa-plus-circle"></i> Create Classroom
   </a>{% endif %}
   {% if portal_feature_access.teacher_book_catalog %}<a href="{% url 'portal:teacher_books' %}" class="{% block nav_books %}{% endblock %}">
     <i class="fas fa-book"></i> Library Books

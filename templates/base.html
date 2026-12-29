@@ -92,6 +92,13 @@
 
   <!-- Main Content -->
   <main class="main-content">
+    {% if messages and request.resolver_match.url_name != 'contact' %}
+      <div id="dgPublicMessageQueue" hidden aria-hidden="true">
+        {% for message in messages %}
+          <span data-dg-toast-message="{{ message }}" data-dg-toast-level="{% if 'error' in message.tags %}error{% elif 'warning' in message.tags %}warning{% elif 'success' in message.tags %}success{% else %}info{% endif %}"></span>
+        {% endfor %}
+      </div>
+    {% endif %}
     {% block content %}
     {% endblock %}
   </main>
@@ -146,7 +153,8 @@
   {% endblock %}
 
   <!-- Base JavaScript -->
-  <script src="{% static 'js/base.js' %}"></script>
+  <script src="{% static 'js/delete_confirm_modal.js' %}?v=20261228b"></script>
+  <script src="{% static 'js/base.js' %}?v=20261227a"></script>
   
   <!-- Page-specific JavaScript (loaded after base JS) -->
   {% block extra_js %}{% endblock %}

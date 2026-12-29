@@ -106,6 +106,30 @@ class PaymentReceiptDownloadViewTests(TestCase):
         )
         self.assertEqual(isolated.status_code, 404)
 
+    def test_print_preview_hides_admin_topbar_search_logo_and_sidebar(self):
+        from pathlib import Path
+        from django.conf import settings
+
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("finance:payment_receipt", args=[self.payment.pk]),
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode("utf-8")
+        self.assertIn('class="pr-receipt"', html)
+        self.assertIn("#dgGlobalTopbar", html)
+        self.assertIn(".dg-topbar", html)
+
+        base_dir = Path(settings.BASE_DIR)
+        for css_rel in ("static/css/finance/payment_receipt.css", "static/css/dashboard_base.css"):
+            css_text = (base_dir / css_rel).read_text(encoding="utf-8")
+            print_section = css_text.split("@media print", 1)[1]
+            self.assertIn("#dgGlobalTopbar", print_section)
+            self.assertIn(".dg-topbar", print_section)
+            self.assertIn("#dg-site-notif-live", print_section)
+            self.assertIn(".sidebar", print_section)
+
 
 class VendorModalAndFinanceUiTests(TestCase):
     def setUp(self):

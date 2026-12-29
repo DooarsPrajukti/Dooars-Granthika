@@ -80,7 +80,29 @@
     table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--surface-alt); }
-    .alert { padding: 11px 14px; border-radius: 10px; font-size: 13.5px; margin-bottom: 14px; border: 1px solid var(--border); background: #FFFFFF; }
+    .alert { padding: 11px 14px; border-radius: 10px; font-size: 13.5px; margin-bottom: 14px; border: 1px solid var(--border); background: #FFFFFF; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; transition: opacity 0.25s ease, transform 0.25s ease; }
+    .alert.is-dismissing { opacity: 0; transform: translateY(-4px); }
+    .dg-portal-alert-close { background: transparent; border: none; color: currentColor; opacity: 0.65; font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; flex-shrink: 0; }
+    @media print {
+      .portal-sidebar,
+      .portal-sidebar-overlay,
+      .portal-topbar,
+      .portal-content > .alert,
+      .no-print { display: none !important; }
+      .portal-shell,
+      .portal-main,
+      .portal-content {
+        display: block !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #FFFFFF !important;
+      }
+    }
+    .dg-portal-alert-close:hover { opacity: 1; }
     .alert-success { background: var(--green-soft); color: #166534; border-color: #BBF7D0; }
     .alert-error, .alert-danger { background: var(--red-soft); color: #991B1B; border-color: #FECACA; }
     .alert-info { background: var(--blue-soft); color: #1E40AF; border-color: #BFDBFE; }
@@ -227,16 +249,23 @@
     <main class="portal-content">
       {% if messages %}
         {% for message in messages %}
-          <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+          <div class="alert alert-{{ message.tags|default:'info' }}" role="status" data-auto-dismiss="4000">
+            <span>{{ message }}</span>
+            <button type="button" class="dg-portal-alert-close" aria-label="Dismiss notification">&times;</button>
+          </div>
         {% endfor %}
       {% endif %}
 
-      {% block content %}{% endblock %}
+      <div id="dg-portal-page-root">
+        {% block content %}{% endblock %}
+      </div>
     </main>
   </div>
 </div>
-<script src="{% static 'js/portal_ui.js' %}?v=20261227a"></script>
-<script src="{% static 'js/live_sync.js' %}?v=20261226h"></script>
+<script src="{% static 'js/delete_confirm_modal.js' %}?v=20261228b"></script>
+<script src="{% static 'js/portal_ui.js' %}?v=20261227b"></script>
+<script src="{% static 'js/live_sync.js' %}?v=20261227a"></script>
 <script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
+{% block extra_js %}{% endblock %}
 </body>
 </html>

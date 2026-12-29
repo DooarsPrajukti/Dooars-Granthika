@@ -7,6 +7,5 @@ class BooksConfig(AppConfig):
     verbose_name       = "Library Books"
 
     def ready(self):
-        # Import signals here when needed, e.g.:
-        # import books.signals  # noqa: F401
-        pass
+        from .signals import connect_book_signals
+        connect_book_signals()

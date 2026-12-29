@@ -16,6 +16,29 @@
     return (bytes / (1024 * 1024)).toFixed(2) + " MB";
   }
 
+  // ── Auto-dismiss transient auth alerts ───────────────────────────────────
+  document.querySelectorAll(".auth-alert[data-auto-dismiss]").forEach(function (alertEl) {
+    var ms = parseInt(alertEl.dataset.autoDismiss || "4000", 10);
+    var closeBtn = alertEl.querySelector(".auth-alert__close");
+    var dismissed = false;
+
+    function dismissAlert() {
+      if (dismissed) return;
+      dismissed = true;
+      alertEl.classList.add("is-dismissing");
+      setTimeout(function () {
+        if (alertEl.parentNode) alertEl.parentNode.removeChild(alertEl);
+      }, 260);
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener("click", dismissAlert);
+    }
+    if (ms > 0) {
+      setTimeout(dismissAlert, ms);
+    }
+  });
+
   // ── OTP input numeric filter ─────────────────────────────────────────────
   document.querySelectorAll('input[name="otp_code"]').forEach(function (input) {
     input.addEventListener("input", function () {

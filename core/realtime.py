@@ -25,6 +25,7 @@ def publish_live_update(
     action="changed",
     member_id=None,
     member_ids=None,
+    broadcast_portal=False,
 ):
     """Publish minimal events after the current database transaction commits."""
 
@@ -68,6 +69,20 @@ def publish_live_update(
         "action": action,
     }
 
+    conn = transaction.get_connection()
+    dedupe_key = (
+        library_id,
+        resource,
+        action,
+        tuple(sorted(normalized_ids)),
+        bool(broadcast_portal),
+    )
+    if conn.in_atomic_block:
+        for entry in conn.run_on_commit:
+            fn = entry[1] if len(entry) >= 2 else None
+            if getattr(fn, "_dg_key", None) == dedupe_key:
+                return True
+
     def dispatch():
         layer = get_channel_layer()
 
@@ -77,6 +92,10 @@ def publish_live_update(
 
         # One event for all connected administrators of this library.
         groups = ["dg_library_" + str(library_id)]
+
+        # Shared library-wide catalog/settings events also notify connected portal users.
+        if broadcast_portal:
+            groups.append("dg_library_portal_" + str(library_id))
 
         # Individual members receive only their own targeted event.
         groups.extend(
@@ -93,5 +112,6 @@ def publish_live_update(
                     group_name,
                 )
 
+    dispatch._dg_key = dedupe_key
     transaction.on_commit(dispatch)
     return True

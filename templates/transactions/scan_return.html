@@ -1,0 +1,270 @@
+{% extends "dashboard_base.html" %}
+{% load static %}
+
+{% block nav_transactions %}active{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/transactions/scan_return.css' %}?v=20261228b">
+{% endblock %}
+
+{% block content %}
+<div class="sr-page">
+  <!-- Header -->
+  <div class="sr-header">
+    <div>
+      <div class="sr-breadcrumb">
+        <span>Library</span>
+        <span>/</span>
+        <a href="{% url 'transactions:transaction_list' %}">Transactions</a>
+        <span>/</span>
+        <strong>Scan to Return</strong>
+      </div>
+      <h1 class="sr-title">Scan to Return</h1>
+      <p class="sr-subtitle">Scan Book QR Code or Barcode (Camera or USB Scanner) &mdash; Search &amp; Open Return Page</p>
+    </div>
+    <div>
+      <a href="{% url 'transactions:transaction_list' %}" class="sr-btn sr-btn--ghost">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> All Transactions
+      </a>
+    </div>
+  </div>
+
+  <!-- Scanning Device Status Panel -->
+  <section class="sr-device-bar" aria-label="Scanning Device Status">
+    <div class="sr-device-chip">
+      <span class="sr-device-chip__label">Camera</span>
+      <strong class="sr-device-chip__val" id="srCamAvailVal">Checking...</strong>
+    </div>
+    <div class="sr-device-chip">
+      <span class="sr-device-chip__label">Camera Permission</span>
+      <strong class="sr-device-chip__val" id="srCamPermVal">Requesting...</strong>
+    </div>
+    <div class="sr-device-chip">
+      <span class="sr-device-chip__label">USB Barcode Scanner</span>
+      <strong class="sr-device-chip__val sr-device-chip__val--muted" id="srExtScannerVal">Not Connected</strong>
+    </div>
+    <div class="sr-device-chip">
+      <span class="sr-device-chip__label">Scan Action</span>
+      <strong class="sr-device-chip__val" id="srCurrentStepVal">Book QR / Barcode Search</strong>
+    </div>
+  </section>
+
+  <!-- Main Single-Scan Lookup Workspace -->
+  <div class="sr-grid">
+    <!-- Camera Preview + Device Instructions -->
+    <section class="sr-card sr-camera-card" aria-label="Book QR and Barcode Search Scanner">
+      <div class="sr-card__head">
+        <div>
+          <h2 class="sr-card__title" id="srCamHeading">Scan Book QR Code or Barcode</h2>
+          <p class="sr-card__sub" id="srCamSubheading">Camera scans automatically. When a USB barcode scanner is inserted, scanning switches to USB &mdash; opens Return Page immediately.</p>
+        </div>
+        <span class="sr-pill sr-pill--live" id="srCamStatePill">Starting Camera...</span>
+      </div>
+
+      <div class="sr-viewport" id="srViewportWrap">
+        <video id="srCameraVideo" class="sr-camera-video" playsinline muted autoplay></video>
+        <div id="srHtml5QrHost" class="sr-html5-host is-hidden"></div>
+        <div class="sr-scan-guide" id="srScanGuide">
+          <div class="sr-scan-frame"></div>
+          <span class="sr-scan-caption" id="srScanGuideLabel">Align Book QR Code or Barcode inside frame</span>
+        </div>
+        <div class="sr-camera-error is-hidden" id="srCameraErrorBox" role="alert">
+          <i class="fas fa-video-slash" aria-hidden="true"></i>
+          <p id="srCameraErrorText">Camera could not be started.</p>
+          <button type="button" id="srRetryCameraBtn" class="sr-btn sr-btn--primary">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i> Retry Camera
+          </button>
+        </div>
+      </div>
+
+      <div class="sr-camera-footer">
+        <span id="srFeedbackBar" class="sr-feedback" role="status" aria-live="polite">Initializing camera...</span>
+        <div class="sr-footer-actions">
+          <button type="button" id="srSwitchCameraBtn" class="sr-btn sr-btn--primary is-hidden">
+            <i class="fas fa-camera" aria-hidden="true"></i> Use Camera
+          </button>
+          <button type="button" id="srResetBtn" class="sr-btn sr-btn--ghost">
+            <i class="fas fa-rotate-left" aria-hidden="true"></i> Reset Scan
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Read-Only Search Result & Instructions -->
+    <aside class="sr-details-col">
+      <section class="sr-card" id="srLookupCard">
+        <div class="sr-card__head">
+          <h3 class="sr-card__title">Book Search Status (Scan-Only)</h3>
+          <span class="sr-pill sr-pill--live" id="srLookupBadge">Ready to Scan</span>
+        </div>
+        <p class="sr-error-banner is-hidden" id="srLookupError" role="alert"></p>
+        <div class="sr-empty" id="srLookupEmpty">
+          Scan only the <strong>Book QR Code / Barcode</strong>. As soon as an active issued book matches, the <strong>Return Page</strong> opens automatically so you can select Good / Fair / Damaged / Lost, Pay Now / Pay Later, and click <strong>Confirm Return</strong>.
+        </div>
+        <div class="sr-entity is-hidden" id="srLookupResult">
+          <div class="sr-entity__top">
+            <div>
+              <div class="sr-entity__name" id="srLookupTitle">—</div>
+              <div class="sr-entity__meta" id="srLookupMeta">—</div>
+            </div>
+          </div>
+          <dl class="sr-kv">
+            <div><dt>Copy / Accession ID</dt><dd id="srLookupCopyVal">—</dd></div>
+            <div><dt>Borrower</dt><dd id="srLookupMemberVal">—</dd></div>
+            <div><dt>Transaction ID</dt><dd id="srLookupTxnVal">—</dd></div>
+            <div><dt>Next Step</dt><dd>Opening Return Page...</dd></div>
+          </dl>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Three Mutually Exclusive Book Lists + Return History -->
+  <section class="sr-lists-card" id="srListsContainer" aria-label="Book Condition Lists">
+    <div class="sr-lists-head">
+      <div class="sr-list-tabs" role="tablist">
+        <button type="button" class="sr-list-tab {% if active_list == 'available' %}is-active{% endif %}" data-list-tab="available">
+          Available Books List <span class="sr-list-count" id="srCountAvailable">{{ list_counts.available }}</span>
+        </button>
+        <button type="button" class="sr-list-tab {% if active_list == 'damaged' %}is-active{% endif %}" data-list-tab="damaged">
+          Damage List <span class="sr-list-count sr-list-count--warn" id="srCountDamaged">{{ list_counts.damaged }}</span>
+        </button>
+        <button type="button" class="sr-list-tab {% if active_list == 'lost' %}is-active{% endif %}" data-list-tab="lost">
+          Lost List <span class="sr-list-count sr-list-count--danger" id="srCountLost">{{ list_counts.lost }}</span>
+        </button>
+        <button type="button" class="sr-list-tab {% if active_list == 'history' %}is-active{% endif %}" data-list-tab="history">
+          Return History <span class="sr-list-count">{{ recent_returns|length }}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="sr-list-panel {% if active_list != 'available' %}is-hidden{% endif %}" data-list-panel="available">
+      <div class="table-responsive">
+        <table class="sr-table">
+          <thead>
+            <tr>
+              <th>Copy / Accession ID</th>
+              <th>Book Title</th>
+              <th>Author</th>
+              <th>Shelf</th>
+              <th>Copy Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cp in available_copies %}
+            <tr>
+              <td><code>{{ cp.copy_id }}</code></td>
+              <td><strong>{{ cp.book.title }}</strong></td>
+              <td>{{ cp.book.author|default:"—" }}</td>
+              <td>{{ cp.book.shelf_location|default:"—" }}</td>
+              <td><span class="sr-badge sr-badge--good">Available</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No available copies right now.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sr-list-panel {% if active_list != 'damaged' %}is-hidden{% endif %}" data-list-panel="damaged">
+      <div class="table-responsive">
+        <table class="sr-table">
+          <thead>
+            <tr>
+              <th>Copy / Accession ID</th>
+              <th>Book Title</th>
+              <th>Author</th>
+              <th>Updated</th>
+              <th>Copy Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cp in damaged_copies %}
+            <tr>
+              <td><code>{{ cp.copy_id }}</code></td>
+              <td><strong>{{ cp.book.title }}</strong></td>
+              <td>{{ cp.book.author|default:"—" }}</td>
+              <td>{{ cp.updated_at|date:"d M Y, H:i" }}</td>
+              <td><span class="sr-badge sr-badge--damaged">Damaged</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No damaged book copies recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sr-list-panel {% if active_list != 'lost' %}is-hidden{% endif %}" data-list-panel="lost">
+      <div class="table-responsive">
+        <table class="sr-table">
+          <thead>
+            <tr>
+              <th>Copy / Accession ID</th>
+              <th>Book Title</th>
+              <th>Author</th>
+              <th>Updated</th>
+              <th>Copy Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cp in lost_copies %}
+            <tr>
+              <td><code>{{ cp.copy_id }}</code></td>
+              <td><strong>{{ cp.book.title }}</strong></td>
+              <td>{{ cp.book.author|default:"—" }}</td>
+              <td>{{ cp.updated_at|date:"d M Y, H:i" }}</td>
+              <td><span class="sr-badge sr-badge--lost">Lost</span></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">No lost book copies recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sr-list-panel {% if active_list != 'history' %}is-hidden{% endif %}" data-list-panel="history">
+      <div class="table-responsive">
+        <table class="sr-table">
+          <thead>
+            <tr>
+              <th>Transaction</th>
+              <th>Student</th>
+              <th>Book &amp; Copy</th>
+              <th>Return Date</th>
+              <th>Condition</th>
+              <th>Status</th>
+              <th>Processed By</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in recent_returns %}
+            <tr>
+              <td><a href="{% url 'transactions:transaction_detail' t.pk %}"><code>{{ t.transaction_id }}</code></a></td>
+              <td>{{ t.member.full_name }} <small style="color:#64748b;">({{ t.member.member_id }})</small></td>
+              <td><strong>{{ t.book.title }}</strong> {% if t.book_copy %}<code>{{ t.book_copy.copy_id }}</code>{% endif %}</td>
+              <td>{{ t.return_date|date:"d M Y"|default:"—" }}</td>
+              <td>{{ t.return_condition|title|default:"—" }}</td>
+              <td><span class="sr-badge sr-badge--{{ t.return_condition|default:'good' }}">{{ t.get_status_display }}</span></td>
+              <td>{{ t.returned_to|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">No returns processed yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  window.SCAN_RETURN_LOOKUP_URL = "{% url 'transactions:scan_lookup_api' %}";
+</script>
+<script src="{% static 'js/transactions/usb_scanner_gate.js' %}?v=20261228h"></script>
+<script src="{% static 'js/transactions/scan_return.js' %}?v=20261228h"></script>
+{% endblock %}

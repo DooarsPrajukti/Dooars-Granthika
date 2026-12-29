@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% if is_admin_mode %}Admin Sign In{% else %}Member Sign In{% endif %} — {{ site_cfg.site_name }}</title>
   <link rel="icon" type="image/png" href="{% url 'site_logo' %}" />
-  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261225a" />
+  <link rel="stylesheet" href="{% static 'css/auth/auth_system.css' %}?v=20261227a" />
 </head>
 <body>
   <div class="auth-split-page">
@@ -34,9 +34,9 @@
           </h2>
           <p class="auth-card-subtitle">
             {% if is_admin_mode %}
-              Enter your Library Administrator ID to receive a 6-digit Email OTP.
+              Enter your Admin User ID or Registered Email to receive a 6-digit Email OTP.
             {% else %}
-              Enter your Member, Student, or Teacher ID (or registered email for Teachers &amp; General Members).
+              Enter your Student ID, Teacher ID, Member ID, or Registered Email.
             {% endif %}
           </p>
         </div>
@@ -46,7 +46,17 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0; margin-top:1px;" aria-hidden="true">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
-            <span><strong>Secure Admin Access:</strong> Only Library Administrator IDs are permitted here. Student and member accounts must use Member Sign In.</span>
+            <span><strong>Secure Admin Access:</strong> Library Administrators can sign in using either their <strong>Admin User ID</strong> or <strong>Registered Email</strong>. Student and member accounts must use Member Sign In.</span>
+          </div>
+        {% else %}
+          <div class="auth-admin-notice" role="note">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0; margin-top:1px;" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+            </svg>
+            <span>
+              <strong>Sign-In Instructions:</strong>
+              <strong>Students</strong>, <strong>Teachers</strong>, and <strong>Members</strong> can sign in using either their <strong>Registered Email</strong> or their ID (<strong>Student ID</strong> for Students, <strong>Teacher ID</strong> for Teachers, and <strong>Member ID</strong> for Members). Student and Teacher accounts are created by your library.
+            </span>
           </div>
         {% endif %}
 
@@ -54,10 +64,14 @@
         <div id="status-msg" class="auth-alert is-hidden" role="status"></div>
 
         {% if pending %}
-          <div class="auth-alert" role="status">
+          <div class="auth-alert success" role="status">
             <span>
-              We sent a 6-digit OTP to <strong>{{ pending.masked_email }}</strong> for
-              <strong>{% if pending.display_identifier %}{{ pending.display_identifier }}{% else %}{{ pending.identifier|default:'' }}{% endif %}</strong>.
+              {% if otp_resent %}
+                A fresh 6-digit OTP has been sent to the registered email of
+              {% else %}
+                We sent a 6-digit OTP to the registered email of
+              {% endif %}
+              <strong>{{ pending.account_name|default:pending.display_identifier }}</strong>.
             </span>
           </div>
 
@@ -104,7 +118,7 @@
 
             <div class="auth-actions-row" style="margin-top:14px;">
               <button type="submit" name="action" value="reset" formnovalidate class="auth-btn auth-btn-ghost">
-                ← Change {% if is_admin_mode %}Admin ID{% else %}ID{% endif %}
+                ← Change {% if is_admin_mode %}Admin ID / Email{% else %}ID{% endif %}
               </button>
               <button type="submit" name="action" value="resend_otp" formnovalidate class="auth-btn auth-btn-secondary">
                 Resend OTP
@@ -118,7 +132,7 @@
 
             <div class="auth-field" style="margin-bottom:18px;">
               <label class="auth-label" for="username">
-                {% if is_admin_mode %}Admin User ID{% else %}Member ID / Registered Email{% endif %}
+                {% if is_admin_mode %}Admin User ID / Registered Email{% else %}Member ID / Registered Email{% endif %}
                 <span class="auth-required">*</span>
               </label>
               <div class="auth-input-wrap">
@@ -130,7 +144,7 @@
                   id="username"
                   name="username"
                   class="auth-input has-icon"
-                  placeholder="{% if is_admin_mode %}e.g. DGABCAD12261234{% else %}e.g. DGABCMEM12261234 or email{% endif %}"
+                  placeholder="{% if is_admin_mode %}e.g. DGABCAD12261234 or email{% else %}e.g. DGABCMEM12261234 or email{% endif %}"
                   required
                   autofocus
                   autocomplete="username"
@@ -138,13 +152,13 @@
               </div>
               <span class="auth-hint">
                 {% if is_admin_mode %}
-                  Passwordless OTP login is sent to your official library email.
+                  Sign in with your Admin User ID or registered library email (OTP sent to your official library email).
                 {% else %}
-                  Students sign in with their Student ID; Teachers and General Members may use ID or Email.
+                  Use your Registered Email or your Student ID, Teacher ID, or Member ID.
                 {% endif %}
               </span>
               <span class="auth-field-error">
-                {% if is_admin_mode %}Please enter your Admin User ID.{% else %}Please enter your Member ID or Email.{% endif %}
+                {% if is_admin_mode %}Please enter your Admin User ID or Email.{% else %}Please enter your Member ID or Email.{% endif %}
               </span>
             </div>
 
@@ -189,7 +203,7 @@
     </main>
   </div>
 
-  <script src="{% static 'js/auth/auth_system.js' %}?v=20261225b"></script>
+  <script src="{% static 'js/auth/auth_system.js' %}?v=20261227a"></script>
   <script src="{% static 'js/accounts/sign_in.js' %}?v=20261225a"></script>
 </body>
 </html>

@@ -59,7 +59,7 @@
           <i class="fas fa-arrow-left"></i> {% if has_transaction_history %}Back to Book{% else %}Cancel{% endif %}
         </a>
         {% if not has_transaction_history %}
-        <form method="POST" class="delete-form">
+        <form method="POST" class="delete-form" data-dg-confirm-skip="1">
           {% csrf_token %}
           <button type="submit" class="btn btn-danger btn-delete-confirm">
             <i class="fas fa-trash"></i> Yes, Delete Book

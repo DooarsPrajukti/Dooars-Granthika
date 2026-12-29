@@ -14,7 +14,7 @@
 
   <!-- Base dashboard layout & component styles -->
   <link rel="stylesheet" href="{% static 'css/design_tokens.css' %}?v=20261226b" />
-  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261226c" />
+  <link rel="stylesheet" href="{% static 'css/dashboard_base.css' %}?v=20261228a" />
 
   <!-- Admin-specific styles (stats, charts, overdue, members table, etc.) -->
   {% block page_css %}{% endblock %}
@@ -285,7 +285,7 @@
     {% endif %}
 
     <!-- Page content -->
-    <div class="content-area">
+    <div id="dg-live-page-root" class="content-area">
       {% block content %}{% endblock %}
     </div>
 
@@ -338,11 +338,12 @@
      SCRIPTS
 ════════════════════════════════════════ -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/delete_confirm_modal.js' %}?v=20261228b"></script>
 <script src="{% static 'js/notifications.js' %}?v=20261226d"></script>
 <script src="{% static 'js/dashboard_base.js' %}?v=20261226c"></script>
 {% block extra_js %}{% endblock %}
 
-<script src="{% static 'js/live_sync.js' %}?v=20261226h"></script>
+<script src="{% static 'js/live_sync.js' %}?v=20261227a"></script>
 <script src="{% static 'js/table_overflow.js' %}?v=20261226c"></script>
 </body>
 </html>

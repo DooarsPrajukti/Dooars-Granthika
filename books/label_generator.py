@@ -1,4 +1,4 @@
-"""A4 PDF generator for paired copy-number and book-information stickers."""
+"""A4 Landscape PDF generator for paired copy-number and large book-information stickers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 import tempfile
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
@@ -20,15 +20,20 @@ from core.code_images import make_code128_png_bytes
 from core.security import sanitize_filename
 
 
-PAGE_W, PAGE_H = A4
-PAGE_MARGIN = 8 * mm
-LABEL_GAP = 2 * mm
-PAIR_GAP = 2 * mm
-COPY_STICKER_SIZE_MM = (28.0, 25.0)
-BOOK_STICKER_SIZE_MM = (65.0, 25.0)
+PAGE_W, PAGE_H = landscape(A4)  # 297 x 210 mm
+PAGE_MARGIN_X = 7.5 * mm
+PAGE_MARGIN_Y = 5.5 * mm
+COL_GAP = 6 * mm
+ROW_GAP = 3.5 * mm
+PAIR_GAP = 2.5 * mm
+COPY_STICKER_SIZE_MM = (27.0, 37.0)
+BOOK_STICKER_SIZE_MM = (108.0, 37.0)
 
 NAVY = colors.HexColor("#17365d")
 TEAL = colors.HexColor("#1496a5")
+TEAL_DARK = colors.HexColor("#0e7490")
+TEAL_TINT = colors.HexColor("#ecfeff")
+BORDER_LIGHT = colors.HexColor("#cbd5e1")
 MUTED = colors.HexColor("#526579")
 
 
@@ -69,19 +74,19 @@ def _register_unicode_font() -> str:
 
 
 def calculate_label_layout(copy_count: int) -> dict:
-    """Return fixed-size paired sticker positions for A4 without scaling."""
+    """Return fixed-size paired sticker positions for A4 Landscape (max 10 pairs per page)."""
     if copy_count < 1:
         raise ValueError("Select at least one physical book to generate labels.")
-    available_width = PAGE_W - 2 * PAGE_MARGIN
-    available_height = PAGE_H - 2 * PAGE_MARGIN
+    available_width = PAGE_W - 2 * PAGE_MARGIN_X
+    available_height = PAGE_H - 2 * PAGE_MARGIN_Y
     copy_width, copy_height = (value * mm for value in COPY_STICKER_SIZE_MM)
     book_width = BOOK_STICKER_SIZE_MM[0] * mm
     pair_width = copy_width + PAIR_GAP + book_width
-    columns = int((available_width + LABEL_GAP) // (pair_width + LABEL_GAP))
-    rows = int((available_height + LABEL_GAP) // (copy_height + LABEL_GAP))
-    capacity = columns * rows
-    grid_width = columns * pair_width + (columns - 1) * LABEL_GAP
-    grid_height = rows * copy_height + (rows - 1) * LABEL_GAP
+    columns = int((available_width + COL_GAP) // (pair_width + COL_GAP))
+    rows = int((available_height + ROW_GAP) // (copy_height + ROW_GAP))
+    capacity = min(10, columns * rows)
+    grid_width = columns * pair_width + (columns - 1) * COL_GAP
+    grid_height = rows * copy_height + (rows - 1) * ROW_GAP
     return {
         "copy_count": copy_count,
         "page_capacity": capacity,
@@ -103,13 +108,13 @@ def _pair_positions(layout, sticker_height):
     pair_width = layout["pair_size_mm"][0] * mm
     for index in range(layout["page_capacity"]):
         row, column = divmod(index, layout["columns"])
-        x = grid_left + column * (pair_width + LABEL_GAP)
-        y = grid_top - sticker_height - row * (sticker_height + LABEL_GAP)
+        x = grid_left + column * (pair_width + COL_GAP)
+        y = grid_top - sticker_height - row * (sticker_height + ROW_GAP)
         positions.append((x, y))
     return positions
 
 
-def _fit_text(pdf, text, x, y, max_width, *, font, size, minimum=4.5, color=NAVY):
+def _fit_text(pdf, text, x, y, max_width, *, font, size, minimum=5.0, color=NAVY):
     value = " ".join(str(text or "").split())
     pdf.setFillColor(color)
     pdf.setFont(font, size)
@@ -124,16 +129,35 @@ def _fit_text(pdf, text, x, y, max_width, *, font, size, minimum=4.5, color=NAVY
     pdf.drawString(x, y, value)
 
 
-def _draw_image(pdf, image_bytes, x, y, box_width, box_height):
+def _draw_top_band(pdf, x, y, width, height, band_height, radius):
+    """Draw a cleanly rounded top accent strip without bottom-corner artifacts."""
+    pdf.saveState()
+    path = pdf.beginPath()
+    path.roundRect(x, y, width, height, radius)
+    pdf.clipPath(path, stroke=0, fill=0)
+    pdf.setFillColor(TEAL)
+    pdf.rect(x, y + height - band_height, width, band_height, stroke=0, fill=1)
+    pdf.restoreState()
+
+
+def _draw_image(pdf, image_bytes, x, y, box_width, box_height, *, preserve_aspect: bool = True):
     image = ImageReader(io.BytesIO(image_bytes))
     source_width, source_height = image.getSize()
-    scale = min(box_width / source_width, box_height / source_height)
-    width = source_width * scale
-    height = source_height * scale
+    if preserve_aspect:
+        scale = min(box_width / source_width, box_height / source_height)
+        width = source_width * scale
+        height = source_height * scale
+        draw_x = x + (box_width - width) / 2
+        draw_y = y + (box_height - height) / 2
+    else:
+        width = box_width
+        height = box_height
+        draw_x = x
+        draw_y = y
     pdf.drawImage(
         image,
-        x + (box_width - width) / 2,
-        y + (box_height - height) / 2,
+        draw_x,
+        draw_y,
         width=width,
         height=height,
         mask="auto",
@@ -149,10 +173,10 @@ def _draw_logo(pdf, logo, x, y, size, font):
             pass
     pdf.setLineWidth(0.55)
     pdf.setStrokeColor(TEAL)
-    pdf.setFillColor(colors.white)
-    pdf.circle(x + size / 2, y + size / 2, size / 2 - 0.4, stroke=1, fill=1)
-    pdf.setFillColor(NAVY)
-    pdf.setFont("Helvetica-Bold", max(4.0, size / mm * 0.65))
+    pdf.setFillColor(TEAL_TINT)
+    pdf.circle(x + size / 2, y + size / 2, size / 2 - 0.3, stroke=1, fill=1)
+    pdf.setFillColor(TEAL_DARK)
+    pdf.setFont("Helvetica-Bold", max(4.5, size / mm * 0.85))
     pdf.drawCentredString(x + size / 2, y + size * 0.34, "DG")
 
 
@@ -182,63 +206,149 @@ def _subject_code(subject):
 
 def _draw_copy_sticker(pdf, copy_obj, x, y, width, height, *, font):
     values = _copy_values(copy_obj)
-    pdf.setLineWidth(0.6)
+    radius = 1.8 * mm
+    pdf.setLineWidth(0.75)
     pdf.setStrokeColor(TEAL)
     pdf.setFillColor(colors.white)
-    pdf.roundRect(x, y, width, height, 1.8 * mm, stroke=1, fill=1)
-    pdf.setFillColor(TEAL)
-    pdf.roundRect(x, y + height - 2.2 * mm, width, 2.2 * mm, 1.8 * mm, stroke=0, fill=1)
-    pdf.setFillColor(NAVY)
-    pdf.setFont(font, 8)
-    pdf.drawCentredString(x + width / 2, y + height - 8.5 * mm, "COPY NO.")
+    pdf.roundRect(x, y, width, height, radius, stroke=1, fill=1)
+    _draw_top_band(pdf, x, y, width, height, 2.0 * mm, radius)
+
+    # Header label
+    pdf.setFillColor(TEAL_DARK)
+    pdf.setFont("Helvetica-Bold", 7.2)
+    pdf.drawCentredString(x + width / 2, y + height - 6.8 * mm, "COPY NO.")
+
+    pdf.setStrokeColor(BORDER_LIGHT)
+    pdf.setLineWidth(0.4)
+    pdf.line(x + 2.5 * mm, y + height - 8.6 * mm, x + width - 2.5 * mm, y + height - 8.6 * mm)
+
+    # Prominent copy number in the middle
     number = f"{values['copy_number']:03d}"
-    pdf.setFont("Helvetica-Bold", 21)
-    number_size = 21
-    while pdfmetrics.stringWidth(number, "Helvetica-Bold", number_size) > width - 4 * mm:
+    number_size = 20
+    pdf.setFillColor(NAVY)
+    pdf.setFont("Helvetica-Bold", number_size)
+    while pdfmetrics.stringWidth(number, "Helvetica-Bold", number_size) > width - 4 * mm and number_size > 11:
         number_size -= 1
         pdf.setFont("Helvetica-Bold", number_size)
-    pdf.drawCentredString(x + width / 2, y + 5.0 * mm, number)
+    pdf.drawCentredString(x + width / 2, y + 16.0 * mm, number)
+
+    # Subject code pill
+    pill_w = width - 5.0 * mm
+    pill_h = 4.6 * mm
+    pill_x = x + 2.5 * mm
+    pill_y = y + 7.2 * mm
+    pdf.setFillColor(TEAL_TINT)
+    pdf.setStrokeColor(TEAL)
+    pdf.setLineWidth(0.45)
+    pdf.roundRect(pill_x, pill_y, pill_w, pill_h, 1.2 * mm, stroke=1, fill=1)
+    pdf.setFillColor(TEAL_DARK)
+    pdf.setFont("Helvetica-Bold", 6.5)
+    pdf.drawCentredString(x + width / 2, pill_y + 1.4 * mm, values["subject_code"])
+
+    # Short copy ID tail at bottom
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica", 5.2)
+    pdf.drawCentredString(x + width / 2, y + 2.6 * mm, values["copy_id"][-8:])
 
 
 def _draw_book_sticker(pdf, copy_obj, x, y, width, height, *, library_name, library_logo, font):
     values = _copy_values(copy_obj)
-    pdf.setLineWidth(0.6)
+    radius = 1.8 * mm
+    pdf.setLineWidth(0.75)
     pdf.setStrokeColor(TEAL)
     pdf.setFillColor(colors.white)
-    pdf.roundRect(x, y, width, height, 1.8 * mm, stroke=1, fill=1)
-    pad = 2.2 * mm
-    content_width = width - 2 * pad
-    logo_size = 4.5 * mm
-    logo_x = x + pad + 5.5 * mm
-    _draw_logo(pdf, library_logo, logo_x, y + height - 5.3 * mm, logo_size, font)
-    pdf.setFillColor(TEAL)
-    pdf.setFont("Helvetica", 3.5)
-    pdf.drawCentredString(logo_x + logo_size / 2, y + height - 6.8 * mm,
-                          "Powered by Dooars Granthika")
-    _fit_text(pdf, library_name or "Dooars Granthika", logo_x + logo_size + 1.2 * mm,
-              y + height - 3.8 * mm,
-              content_width - (logo_x - (x + pad)) - logo_size - 1.2 * mm,
-              font=font, size=7.0, minimum=5.0, color=NAVY)
-    pdf.setStrokeColor(TEAL)
-    pdf.setLineWidth(0.35)
-    pdf.line(x + pad, y + height - 5.0 * mm, x + width - pad, y + height - 5.0 * mm)
-    for index, (label, value) in enumerate((
-        ("TITLE", values["title"]),
-        ("AUTHOR", values["author"]),
-        ("SUBJECT", values["subject"]),
-        ("SHELF / COPY ID", f"{values['shelf']} · {values['copy_id']}"),
-    )):
-        _fit_text(pdf, f"{label}: {value}", x + pad, y + height - (9.3 + index * 2.0) * mm,
-                  content_width, font=font, size=6.0 if index == 0 else 5.6,
-                  minimum=4.2, color=NAVY if index == 0 else MUTED)
+    pdf.roundRect(x, y, width, height, radius, stroke=1, fill=1)
+    _draw_top_band(pdf, x, y, width, height, 2.0 * mm, radius)
+
+    pad = 2.0 * mm
+    content_width = width - 2 * pad  # 104.0 mm wide
+
+    # Header band: Logo on left, Library Name beside it, Powered by tagline on far right
+    logo_size = 5.0 * mm
+    logo_x = x + pad
+    logo_y = y + height - 7.3 * mm
+    _draw_logo(pdf, library_logo, logo_x, logo_y, logo_size, font)
+
+    tagline = "Powered by Dooars Granthika"
+    tagline_font = "Helvetica"
+    tagline_size = 5.2
+    tagline_w = pdfmetrics.stringWidth(tagline, tagline_font, tagline_size)
+    pdf.setFillColor(TEAL_DARK)
+    pdf.setFont(tagline_font, tagline_size)
+    pdf.drawRightString(x + width - pad, y + height - 5.6 * mm, tagline)
+
+    lib_text_x = logo_x + logo_size + 1.8 * mm
+    lib_max_w = max(25 * mm, content_width - logo_size - 1.8 * mm - tagline_w - 3.0 * mm)
+    _fit_text(
+        pdf,
+        library_name or "Dooars Granthika",
+        lib_text_x,
+        y + height - 5.7 * mm,
+        lib_max_w,
+        font=font,
+        size=8.0,
+        minimum=5.8,
+        color=NAVY,
+    )
+
+    pdf.setStrokeColor(BORDER_LIGHT)
+    pdf.setLineWidth(0.45)
+    pdf.line(x + pad, y + height - 8.0 * mm, x + width - pad, y + height - 8.0 * mm)
+
+    # Metadata rows: 104.0 mm span with clean 2.85 mm spacing
+    rows = (
+        ("TITLE", values["title"], 7.2, 5.2, NAVY),
+        ("AUTHOR", values["author"], 6.5, 5.0, MUTED),
+        ("SUBJECT", values["subject"], 6.3, 4.9, MUTED),
+        ("SHELF / ID", f"{values['shelf']}   |   {values['copy_id']}", 6.3, 4.9, NAVY),
+    )
+    first_row_y = y + height - 10.7 * mm
+    for index, (label, val, size, minimum, color) in enumerate(rows):
+        row_y = first_row_y - index * 2.85 * mm
+        _fit_text(
+            pdf,
+            f"{label}: {val}",
+            x + pad,
+            row_y,
+            content_width,
+            font=font,
+            size=size,
+            minimum=minimum,
+            color=color,
+        )
+
+    # Full-width, tall, wide-bar Code 128 barcode for reliable distance scanning
+    box_x = x + pad
+    box_y = y + 1.2 * mm
+    box_h = 15.6 * mm
+    pdf.setFillColor(colors.white)
+    pdf.setStrokeColor(BORDER_LIGHT)
+    pdf.setLineWidth(0.45)
+    pdf.roundRect(box_x, box_y, content_width, box_h, 1.2 * mm, stroke=1, fill=1)
 
     barcode = make_code128_png_bytes(
-        values["copy_id"], module_height=6.5, module_width=0.28,
-        quiet_zone=1.0,
+        values["copy_id"],
+        module_height=11.5,
+        module_width=0.60,
+        quiet_zone=2.5,
     )
-    barcode_y = y + 0.45 * mm
-    barcode_h = 8.8 * mm
-    _draw_image(pdf, barcode, x + pad, barcode_y, content_width, barcode_h)
+    barcode_pad_x = 0.8 * mm
+    barcode_img_y = box_y + 4.1 * mm
+    barcode_img_h = box_h - 4.7 * mm
+    _draw_image(
+        pdf,
+        barcode,
+        box_x + barcode_pad_x,
+        barcode_img_y,
+        content_width - 2 * barcode_pad_x,
+        barcode_img_h,
+        preserve_aspect=False,
+    )
+
+    # Crisp human-readable Copy ID beneath the barcode
+    pdf.setFillColor(NAVY)
+    pdf.setFont("Helvetica-Bold", 7.4)
+    pdf.drawCentredString(x + width / 2, box_y + 1.2 * mm, values["copy_id"])
 
 
 def build_book_labels_pdf(
@@ -248,7 +358,7 @@ def build_book_labels_pdf(
     library_logo=None,
     filename_hint: str = "book_labels",
 ) -> tuple[bytes, str]:
-    """Build an A4 PDF with paired copy-number and information stickers per copy."""
+    """Build an A4 Landscape PDF with paired copy-number and large information stickers (up to 10/page)."""
     copies_list = list(copies)
     if not copies_list:
         raise ValueError("No physical copies found to generate labels.")
@@ -259,10 +369,10 @@ def build_book_labels_pdf(
     font = _register_unicode_font()
 
     buffer = io.BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=A4, pageCompression=1)
+    pdf = canvas.Canvas(buffer, pagesize=(PAGE_W, PAGE_H), pageCompression=1)
     pdf.setTitle("Dooars Granthika Paired Book Stickers")
     pdf.setSubject(
-        f"A4 portrait; {layout['page_capacity']} sticker pairs per page; "
+        f"A4 landscape; {layout['page_capacity']} sticker pairs per page; "
         f"copy {COPY_STICKER_SIZE_MM[0]:g}x{COPY_STICKER_SIZE_MM[1]:g} mm; "
         f"book {BOOK_STICKER_SIZE_MM[0]:g}x{BOOK_STICKER_SIZE_MM[1]:g} mm; print at 100%."
     )

@@ -29,6 +29,7 @@ are defined at the bottom of this file (previously a separate role_forms.py).
 import io
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from .models import Member, Department, Course, AcademicYear, Semester
 
@@ -59,15 +60,23 @@ def _email(placeholder="", **kw):
 
 def _validate_library_member_email(user, email: str, instance=None) -> str:
     """
-    Enforce single-account-per-email within a single library, while allowing
-    the same email to be reused across different libraries.
+    Enforce single-account-per-email within a single library (across Student,
+    Teacher, and General Member roles), while allowing the same email across
+    different libraries.
     """
     clean = (email or "").strip().lower()
-    qs = Member.objects.filter(owner=user, email__iexact=clean)
+    qs = Member.objects.filter(owner=user).filter(
+        Q(email__iexact=clean) | Q(user__email__iexact=clean)
+    )
     if instance is not None and getattr(instance, "pk", None):
         qs = qs.exclude(pk=instance.pk)
-    if qs.exists():
-        raise ValidationError("A member with this email already exists in your library.")
+    existing = qs.first()
+    if existing is not None:
+        raise ValidationError(
+            f"This email is already registered to a {existing.get_role_display()} "
+            f"({existing.member_id}) in your library. A Teacher and a Student (or two accounts) "
+            f"cannot share the same email in one library."
+        )
     lib_emails = {
         (getattr(user, "email", "") or "").strip().lower(),
         (getattr(getattr(user, "library", None), "institute_email", "") or "").strip().lower(),
@@ -1512,8 +1521,15 @@ def parse_member_import_rows(
         if key:
             col_map[ci] = key
 
-    existing_emails = set(
-        e.lower() for e in Member.objects.filter(owner=user).values_list("email", flat=True)
+    existing_emails = {
+        e.strip().lower()
+        for e in Member.objects.filter(owner=user).values_list("email", flat=True)
+        if e
+    }
+    existing_emails.update(
+        e.strip().lower()
+        for e in Member.objects.filter(owner=user, user__isnull=False).values_list("user__email", flat=True)
+        if e
     )
     if getattr(user, "email", None):
         existing_emails.add(user.email.strip().lower())

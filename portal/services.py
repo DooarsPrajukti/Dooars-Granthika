@@ -542,3 +542,154 @@ def fulfill_prebooking_on_issue(library, book, member, book_copy=None) -> None:
         "status_changed",
         member_id=member.pk,
     )
+
+
+def _norm_catalog_text(value: str) -> str:
+    """Normalize book titles and author names for punctuation-tolerant matching."""
+    import re
+    cleaned = re.sub(r"[^\w\u0980-\u09ff\s]", " ", (value or "").strip().lower())
+    return " ".join(cleaned.split())
+
+
+def _norm_isbn(value: str) -> str:
+    import re
+    return re.sub(r"[\s-]", "", (value or "").strip()).upper()
+
+
+def _book_matches_acquisition_request(book, req) -> bool:
+    """Return True if *book* satisfies *req* (normalized Title + Author, or exact ISBN)."""
+    req_title = _norm_catalog_text(getattr(req, "title", ""))
+    book_title = _norm_catalog_text(getattr(book, "title", ""))
+    req_author = _norm_catalog_text(getattr(req, "author", ""))
+    book_author = _norm_catalog_text(getattr(book, "author", ""))
+    req_isbn = _norm_isbn(getattr(req, "isbn", ""))
+    book_isbn = _norm_isbn(getattr(book, "isbn", ""))
+
+    # Author check: whenever request specified an author, it must match the catalog author
+    author_ok = True
+    if req_author:
+        if not book_author:
+            author_ok = False
+        elif req_author == book_author:
+            author_ok = True
+        else:
+            req_tokens = set(req_author.split())
+            book_tokens = set(book_author.split())
+            author_ok = bool(req_tokens) and (
+                req_tokens.issubset(book_tokens) or book_tokens.issubset(req_tokens)
+            )
+
+    if req_isbn and book_isbn and req_isbn == book_isbn and author_ok:
+        return True
+
+    if not req_title or not book_title:
+        return False
+    if req_title != book_title:
+        return False
+    return author_ok
+
+
+def fulfill_acquisition_requests_for_book(book) -> int:
+    """Auto-update matching open BookAcquisitionRequests when a Book is added to a library.
+
+    Transitions matching pending/approved requests for the book's library to
+    ``STATUS_ORDERED`` ("Ordered / Added"), records an automatic note, and
+    sends direct in-app + email notifications to every requesting member.
+    Uses an atomic status claim so concurrent or duplicate saves never notify twice.
+    """
+    if book is None or not getattr(book, "owner_id", None):
+        return 0
+
+    from accounts.models import Library
+    from .models import BookAcquisitionRequest
+
+    library = Library.objects.filter(user_id=book.owner_id).first()
+    if library is None:
+        return 0
+
+    open_statuses = (
+        BookAcquisitionRequest.STATUS_PENDING,
+        BookAcquisitionRequest.STATUS_APPROVED,
+    )
+    candidates = list(
+        BookAcquisitionRequest.objects.select_related("member", "member__user")
+        .filter(library=library, status__in=open_statuses)
+        .order_by("created_at")
+    )
+    if not candidates:
+        return 0
+
+    now = timezone.now()
+    fulfilled_count = 0
+    fulfilled_member_ids = []
+
+    for req in candidates:
+        if not _book_matches_acquisition_request(book, req):
+            continue
+
+        auto_note = f'Auto-updated: "{book.title}" by {book.author} is now in the library catalog.'
+        if req.admin_note and req.admin_note.strip():
+            new_note = f"{req.admin_note.strip()}\n{auto_note}"[:500]
+        else:
+            new_note = auto_note[:500]
+
+        claimed = BookAcquisitionRequest.objects.filter(
+            pk=req.pk,
+            status__in=open_statuses,
+        ).update(
+            status=BookAcquisitionRequest.STATUS_ORDERED,
+            admin_note=new_note,
+            updated_at=now,
+        )
+        if not claimed:
+            continue
+
+        fulfilled_count += 1
+        fulfilled_member_ids.append(req.member_id)
+        req.status = BookAcquisitionRequest.STATUS_ORDERED
+        req.admin_note = new_note
+
+        member = req.member
+        if member.role == "student":
+            books_url = reverse("portal:student_books")
+        elif member.role == "teacher":
+            books_url = reverse("portal:teacher_books")
+        else:
+            books_url = reverse("portal:member_books")
+
+        try:
+            create_portal_notification(
+                library=library,
+                member=member,
+                title=f"Requested Book Added: {book.title}"[:180],
+                message=(
+                    f'Your requested book "{book.title}" by {book.author} has been added to '
+                    f"{library.library_name} and is now available in the catalog."
+                ),
+                notif_type=PortalNotification.TYPE_GENERAL,
+                related_book=book,
+                link_url=books_url,
+            )
+        except Exception:
+            pass
+
+        try:
+            email_service.send_book_request_email(
+                member,
+                req,
+                "added",
+                detail=f'Author: {book.author}. Library: {library.library_name}.',
+                link_url=books_url,
+            )
+        except Exception:
+            pass
+
+    if fulfilled_count:
+        publish_live_update(
+            library.pk,
+            "acquisitions",
+            "status_changed",
+            member_ids=fulfilled_member_ids,
+        )
+
+    return fulfilled_count

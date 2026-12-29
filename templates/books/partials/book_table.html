@@ -62,7 +62,10 @@
             <a href="{% url 'books:book_update' book.pk %}" class="action-btn action-btn-edit" data-tooltip="Edit">
               <i class="fas fa-pen"></i>
             </a>
-            <a href="{% url 'books:book_delete' book.pk %}" class="action-btn action-btn-delete" data-tooltip="Delete">
+            <a href="{% url 'books:book_delete' book.pk %}" class="action-btn action-btn-delete" data-tooltip="Delete"
+               data-dg-confirm="Delete book &quot;{{ book.title|escapejs }}&quot; and its registered copies?"
+               data-dg-confirm-title="Delete Book"
+               data-dg-confirm-post="1">
               <i class="fas fa-trash"></i>
             </a>
           </div>

@@ -36,7 +36,7 @@
           <tr>
             <td><strong>{{ yr.name }}</strong></td>
             <td style="text-align:right;">
-              <form method="post" action="{% url 'members:academic_year_delete' yr.pk %}" style="display:inline;" onsubmit="return confirm('Delete this academic year?');">
+              <form method="post" action="{% url 'members:academic_year_delete' yr.pk %}" style="display:inline;" data-dg-confirm="Delete academic year &quot;{{ yr.name|escapejs }}&quot;?" data-dg-confirm-title="Delete Academic Year">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;">Delete</button>
               </form>

@@ -425,15 +425,6 @@
                 {% if form.specialization.errors %}<span class="error-message">{{ form.specialization.errors.0 }}</span>{% endif %}
               </div>
 
-              <div class="form-group">
-                <label for="status" class="required">Status</label>
-                <select id="status" name="status" class="form-control" required>
-                  <option value="active" selected>Active</option>
-                </select>
-                <small class="form-hint">New members always start as Active.</small>
-                {% if form.status.errors %}<span class="error-message">{{ form.status.errors.0 }}</span>{% endif %}
-              </div>
-
               {% if institute_type != "Institution" %}
               <div class="form-group full-width" id="govt-id-upload-wrapper">
                 <label for="govtIdUpload" class="required">Government ID Card Photo / PDF</label>

@@ -43,7 +43,7 @@
     </div>
     {% endif %}
 
-    <form method="post">
+    <form method="post" data-dg-confirm-skip="1">
       {% csrf_token %}
       <div class="confirm-actions">
         <a href="{% url 'superuser:plan_edit' plan.pk %}" class="btn btn-secondary">Cancel</a>

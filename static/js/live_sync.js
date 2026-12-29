@@ -353,6 +353,30 @@
         })();
     }
 
+    function refreshNotificationsPageLive() {
+        var container = document.getElementById("dg-notifications-page-live");
+        if (!container) return Promise.resolve();
+        var refreshUrl = container.getAttribute("data-refresh-url") || window.location.href;
+        return (async function () {
+            try {
+                var response = await fetch(refreshUrl, {
+                    method: "GET",
+                    credentials: "same-origin",
+                    headers: { "X-DG-Live-Sync": "1" },
+                    cache: "no-store"
+                });
+                if (!response.ok || response.redirected) return;
+                var html = await response.text();
+                var parsed = new DOMParser().parseFromString(html, "text/html");
+                var fresh = parsed.getElementById("dg-notifications-page-live");
+                var current = document.getElementById("dg-notifications-page-live");
+                if (fresh && current) {
+                    current.innerHTML = fresh.innerHTML;
+                }
+            } catch (_err) {}
+        })();
+    }
+
     function refreshAdminLiveSections() {
         refreshAdminFragment("dg-admin-prebookings-live");
         refreshAdminFragment("dg-admin-notification-badge");
@@ -361,6 +385,7 @@
             window.dispatchEvent(new CustomEvent("dg:site-notif-refreshed"));
         });
         refreshTopbarNotifications();
+        refreshNotificationsPageLive();
     }
 
     window.addEventListener("dg:live-update", function (event) {
@@ -369,7 +394,10 @@
             (
                 event.detail.resource === "prebookings" ||
                 event.detail.resource === "notifications" ||
-                event.detail.resource === "registrations"
+                event.detail.resource === "registrations" ||
+                event.detail.resource === "acquisitions" ||
+                event.detail.resource === "transactions" ||
+                event.detail.resource === "finance"
             )
         ) {
             refreshAdminLiveSections();
@@ -579,7 +607,12 @@
             refreshPortalLoans();
         }
 
-        if (event.detail.resource === "notifications") {
+        if (
+            event.detail.resource === "notifications" ||
+            event.detail.resource === "acquisitions" ||
+            event.detail.resource === "prebookings" ||
+            event.detail.resource === "finance"
+        ) {
             refreshPortalNotifications();
         }
     });
@@ -590,6 +623,242 @@
             refreshPortalNotifications();
             refreshPortalLoans();
             refreshTransactionList();
+        }
+    });
+
+    // --------------------------------------------------
+    // UNIVERSAL SMART REAL-TIME PAGE SYNC (Admin & Portal)
+    // Keeps every page synchronized without manual refresh
+    // while preserving active form inputs, modals & charts.
+    // --------------------------------------------------
+
+    var universalSyncTimer = null;
+    var universalSyncRunning = false;
+    var universalSyncQueued = false;
+    var deferredPageSync = false;
+    var isSubmittingForm = false;
+    var dirtyPostForms = new WeakSet();
+    var hiddenAt = 0;
+
+    function getLivePageRoot() {
+        return (
+            document.getElementById("dg-portal-page-root") ||
+            document.getElementById("dg-live-page-root")
+        );
+    }
+
+    document.addEventListener("input", function (event) {
+        var form = event.target && event.target.form;
+        if (form && String(form.method || "").toLowerCase() === "post") {
+            dirtyPostForms.add(form);
+        }
+    }, true);
+
+    document.addEventListener("change", function (event) {
+        var form = event.target && event.target.form;
+        if (form && String(form.method || "").toLowerCase() === "post") {
+            dirtyPostForms.add(form);
+        }
+    }, true);
+
+    document.addEventListener("submit", function () {
+        isSubmittingForm = true;
+    }, true);
+
+    function hasDirtyPostForm(scope) {
+        if (!scope) return false;
+        var forms = scope.querySelectorAll('form[method="post"], form[method="POST"]');
+        for (var i = 0; i < forms.length; i++) {
+            if (dirtyPostForms.has(forms[i])) return true;
+        }
+        return false;
+    }
+
+    function hasOpenModal() {
+        var candidates = document.querySelectorAll(
+            '[role="dialog"], .modal, .pickup-approval-modal, [data-modal]'
+        );
+        for (var i = 0; i < candidates.length; i++) {
+            var el = candidates[i];
+            if (el.hidden || el.classList.contains("is-hidden")) continue;
+            var style = window.getComputedStyle(el);
+            if (style.display !== "none" && style.visibility !== "hidden" && el.offsetParent !== null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function isInputFocusedInside(scope) {
+        var active = document.activeElement;
+        if (!active || !scope || !scope.contains(active)) return false;
+        var tag = (active.tagName || "").toUpperCase();
+        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active.isContentEditable;
+    }
+
+    function isSafeRegionElement(el) {
+        if (!el) return false;
+        if (el.querySelector("canvas, script")) return false;
+        if (isInputFocusedInside(el)) return false;
+        if (hasDirtyPostForm(el)) return false;
+        return true;
+    }
+
+    function patchSafeRegions(freshDoc, currentRoot) {
+        var patchedAny = false;
+        var selectors = [
+            "[data-live-sync]",
+            "#dg-notifications-page-live",
+            "#dg-registrations-live",
+            "#dg-admin-transactions-live",
+            "#dg-portal-loans-live",
+            "#dg-prebookings-live",
+            "#dg-admin-prebookings-live",
+            ".kpi-grid",
+            ".metrics-grid",
+            ".stats-grid",
+            ".notif-strip",
+            ".table-wrap",
+            ".table-responsive",
+            ".books-table-wrap",
+            ".members-table-wrapper",
+            ".fin-table-wrap",
+            ".al-table-responsive",
+            ".overdue-table-wrapper",
+            ".pb-table-wrap",
+            ".data-table-wrap"
+        ];
+
+        for (var s = 0; s < selectors.length; s++) {
+            var sel = selectors[s];
+            var curList = currentRoot.querySelectorAll(sel);
+            var freshList = freshDoc.querySelectorAll(sel);
+            if (!curList.length || curList.length !== freshList.length) continue;
+
+            for (var i = 0; i < curList.length; i++) {
+                var curEl = curList[i];
+                var freshEl = freshList[i];
+                if (!curEl || !freshEl) continue;
+                if (!isSafeRegionElement(curEl) || freshEl.querySelector("canvas, script")) continue;
+                if (curEl.innerHTML !== freshEl.innerHTML) {
+                    curEl.innerHTML = freshEl.innerHTML;
+                    patchedAny = true;
+                }
+            }
+        }
+        return patchedAny;
+    }
+
+    async function runUniversalSync() {
+        var currentRoot = getLivePageRoot();
+        if (!currentRoot || isSubmittingForm) return;
+
+        if (hasOpenModal()) {
+            deferredPageSync = true;
+            return;
+        }
+
+        if (universalSyncRunning) {
+            universalSyncQueued = true;
+            return;
+        }
+
+        universalSyncRunning = true;
+        try {
+            var response = await fetch(window.location.href, {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {
+                    "X-DG-Live-Sync": "1"
+                },
+                cache: "no-store"
+            });
+
+            if (!response.ok || response.redirected) return;
+            var ctype = (response.headers.get("Content-Type") || "").toLowerCase();
+            if (ctype.indexOf("text/html") === -1) return;
+
+            var html = await response.text();
+            var parsed = new DOMParser().parseFromString(html, "text/html");
+            var freshRoot = parsed.getElementById(currentRoot.id);
+            if (!freshRoot) return;
+
+            var liveRoot = getLivePageRoot();
+            if (!liveRoot || liveRoot.id !== currentRoot.id) return;
+
+            var editing = isInputFocusedInside(liveRoot) || hasDirtyPostForm(liveRoot) || hasOpenModal();
+            var hasComplexNodes = Boolean(
+                liveRoot.querySelector("canvas, script") || freshRoot.querySelector("canvas, script")
+            );
+
+            if (!editing && !hasComplexNodes) {
+                if (liveRoot.innerHTML !== freshRoot.innerHTML) {
+                    var prevX = window.scrollX;
+                    var prevY = window.scrollY;
+                    liveRoot.innerHTML = freshRoot.innerHTML;
+                    window.scrollTo(prevX, prevY);
+                    dispatch("dg:live-page-updated", { rootId: liveRoot.id });
+                }
+                deferredPageSync = false;
+            } else {
+                var patched = patchSafeRegions(parsed, liveRoot);
+                if (patched) {
+                    dispatch("dg:live-page-updated", { rootId: liveRoot.id, partial: true });
+                }
+                if (editing) {
+                    deferredPageSync = true;
+                }
+            }
+        } catch (_err) {
+            // Silent ignore on transient network interruption
+        } finally {
+            universalSyncRunning = false;
+            if (universalSyncQueued) {
+                universalSyncQueued = false;
+                scheduleUniversalSync("queued");
+            }
+        }
+    }
+
+    function scheduleUniversalSync() {
+        if (stopped || isSubmittingForm || !getLivePageRoot()) return;
+        if (universalSyncTimer !== null) {
+            window.clearTimeout(universalSyncTimer);
+        }
+        universalSyncTimer = window.setTimeout(function () {
+            universalSyncTimer = null;
+            runUniversalSync();
+        }, 140);
+    }
+
+    window.addEventListener("dg:live-update", function (event) {
+        if (!event.detail || !event.detail.resource) return;
+        scheduleUniversalSync(event.detail.resource);
+    });
+
+    window.addEventListener("dg:live-connection", function (event) {
+        if (event.detail && event.detail.status === "connected" && event.detail.reconnected) {
+            scheduleUniversalSync("reconnect");
+        }
+    });
+
+    document.addEventListener("focusout", function () {
+        if (deferredPageSync) {
+            deferredPageSync = false;
+            scheduleUniversalSync("blur");
+        }
+    });
+
+    document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") {
+            hiddenAt = Date.now();
+            return;
+        }
+        if (document.visibilityState === "visible" && hiddenAt && (Date.now() - hiddenAt) >= 2000) {
+            hiddenAt = 0;
+            refreshAdminLiveSections();
+            refreshPortalNotifications();
+            scheduleUniversalSync("visibility");
         }
     });
 

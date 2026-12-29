@@ -1,32 +1,10 @@
 from django.contrib import admin
 from .models import (
-    Classroom,
-    ClassroomEnrollment,
-    StudyMaterial,
     BookPreBooking,
+    ClassroomAttendanceHistory,
+    ClassroomAttendancePolicy,
     PortalNotification,
 )
-
-
-@admin.register(Classroom)
-class ClassroomAdmin(admin.ModelAdmin):
-    list_display = ("name", "class_code", "teacher", "library", "is_active", "created_at")
-    search_fields = ("name", "class_code", "subject", "teacher__first_name", "teacher__last_name")
-    list_filter = ("is_active", "library")
-
-
-@admin.register(ClassroomEnrollment)
-class ClassroomEnrollmentAdmin(admin.ModelAdmin):
-    list_display = ("classroom", "student", "enrolled_at")
-    search_fields = ("classroom__name", "student__member_id", "student__first_name")
-
-
-@admin.register(StudyMaterial)
-class StudyMaterialAdmin(admin.ModelAdmin):
-    list_display = ("title", "material_type", "classroom", "teacher", "file_name", "created_at")
-    list_filter = ("material_type",)
-    search_fields = ("title", "classroom__name", "file_name")
-
 
 @admin.register(BookPreBooking)
 class BookPreBookingAdmin(admin.ModelAdmin):
@@ -40,3 +18,18 @@ class PortalNotificationAdmin(admin.ModelAdmin):
     list_display = ("title", "member", "notif_type", "is_read", "created_at")
     list_filter = ("notif_type", "is_read")
     search_fields = ("title", "message", "member__member_id")
+
+
+@admin.register(ClassroomAttendanceHistory)
+class ClassroomAttendanceHistoryAdmin(admin.ModelAdmin):
+    list_display = ("student", "classroom", "session", "old_status", "new_status", "changed_by_label", "changed_at")
+    list_filter = ("action", "new_status", "library")
+    search_fields = ("student__member_id", "student__first_name", "changed_by_label")
+
+
+@admin.register(ClassroomAttendancePolicy)
+class ClassroomAttendancePolicyAdmin(admin.ModelAdmin):
+    list_display = ("library", "classroom", "subject", "minimum_percentage", "updated_at")
+    list_filter = ("library",)
+
+

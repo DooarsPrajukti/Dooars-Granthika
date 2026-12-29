@@ -71,7 +71,7 @@ def _resolve_subscription(library):
     if sub is None:
         return ensure_library_free_subscription(library)
 
-    if not sub.is_active:
+    if not sub.is_active and sub.status != Subscription.STATUS_CANCELLED:
         sub.expire_to_free()
         sub.refresh_from_db()
 
@@ -104,22 +104,37 @@ class PlansView(LoginRequiredMixin, View):
     template_name = "subscriptions/plans.html"
 
     def get(self, request):
+        from .models import SubscriptionHistory
+
         library      = _get_library(request)
         subscription = _resolve_subscription(library)
         current_plan = subscription.plan if subscription else None
         plans        = Plan.objects.filter(is_active=True, is_draft=False).exclude(slug__isnull=True).order_by("display_order", "price")
 
         # Annotate each plan: can the library still select it?
-        # Free plan is always shown but never user-selectable (system-only).
-        # A paid plan is selectable only if tier >= current tier.
+        # Zero-price/free plans are system-managed fallbacks; paid plans above or equal tier are selectable.
         for plan in plans:
             plan.is_free_tier   = plan.is_free
             plan.is_downgrade   = bool(
-                current_plan and plan.tier and current_plan.tier
+                current_plan
+                and not current_plan.is_free
+                and plan.tier and current_plan.tier
                 and plan.tier_rank < current_plan.tier_rank
             )
             plan.is_selectable  = (not plan.is_free) and not plan.is_downgrade
-            plan.is_current     = current_plan and plan.pk == current_plan.pk
+            plan.is_current     = bool(current_plan and plan.pk == current_plan.pk)
+
+        recent_downgrade = (
+            SubscriptionHistory.objects.filter(
+                library=library,
+                event_type=SubscriptionHistory.EVENT_EXPIRED_DOWNGRADE,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        # Only highlight the recent downgrade banner while still on the fallback zero-price plan
+        if recent_downgrade and current_plan and not current_plan.is_free:
+            recent_downgrade = None
 
         from .features import company_plans_configured
         unrestricted_mode = not company_plans_configured()
@@ -128,6 +143,7 @@ class PlansView(LoginRequiredMixin, View):
             "plans":             plans,
             "subscription":      subscription,
             "current_plan":      current_plan,
+            "recent_downgrade":  recent_downgrade,
             "unrestricted_mode": unrestricted_mode,
             "on_trial":          subscription.is_on_trial if subscription else False,
             "trial_days":        subscription.days_remaining if (subscription and subscription.is_on_trial) else 0,
@@ -142,9 +158,16 @@ class MySubscriptionView(LoginRequiredMixin, View):
     template_name = "subscriptions/my_subscription.html"
 
     def get(self, request):
+        from .models import SubscriptionHistory
+
         library      = _get_library(request)
         subscription = _get_or_create_subscription(library)
         payments     = Payment.objects.filter(library=library).order_by("-created_at")[:10]
+        subscription_history = list(
+            SubscriptionHistory.objects.filter(library=library)
+            .select_related("previous_plan", "new_plan")
+            .order_by("-created_at")[:10]
+        )
 
         # Usage stats (best-effort — gracefully skip missing apps)
         usage = {}
@@ -169,9 +192,10 @@ class MySubscriptionView(LoginRequiredMixin, View):
         invoices = list(Invoice.objects.filter(library=library).order_by("-issued_date")[:10])
         creds = get_razorpay_credentials(library, platform_only=True)
         return render(request, self.template_name, {
-            "subscription":      subscription,
-            "payments":          payments,
-            "invoices":          invoices,
+            "subscription":         subscription,
+            "payments":             payments,
+            "subscription_history": subscription_history,
+            "invoices":             invoices,
             "gateway_ready":     creds.is_configured(),
             "usage":             usage,
             "plan":              subscription.plan if subscription else None,
@@ -254,7 +278,12 @@ class CheckoutView(LoginRequiredMixin, View):
             return redirect("subscriptions:plans")
 
         is_downgrade = bool(
-            sub and plan.tier and sub.plan.tier and plan.tier_rank < sub.plan.tier_rank
+            sub
+            and sub.plan
+            and not sub.plan.is_free
+            and plan.tier
+            and sub.plan.tier
+            and plan.tier_rank < sub.plan.tier_rank
         )
 
         if is_downgrade:
@@ -291,8 +320,8 @@ class CheckoutView(LoginRequiredMixin, View):
             return redirect("subscriptions:plans")
 
         # ── Hard block: never allow a user-initiated downgrade ─────────────
-        current_rank = sub.plan.tier_rank if sub else 0
-        if plan.tier_rank < current_rank:
+        current_rank = sub.plan.tier_rank if (sub and sub.plan and not sub.plan.is_free) else 0
+        if not (sub and sub.plan and sub.plan.is_free) and plan.tier and sub and sub.plan.tier and plan.tier_rank < current_rank:
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return JsonResponse(
                     {"error": f"Downgrade not allowed. You are currently on {sub.plan.name}."},

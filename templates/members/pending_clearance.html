@@ -123,8 +123,8 @@
                 {% csrf_token %}
                 <input type="text" name="reason" maxlength="500" class="form-control" placeholder="Admin note / rejection reason">
                 <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm"><i class="fas fa-check"></i> Approve &amp; Clear</button>
-                <button type="submit" name="action" value="reject" class="btn btn-secondary btn-sm" onclick="return confirm('Reject this clearance request? A reason is required.');"><i class="fas fa-times"></i> Reject</button>
-                <button type="submit" name="action" value="cancel" class="btn btn-secondary btn-sm" onclick="return confirm('Cancel this clearance request? A reason is required.');"><i class="fas fa-ban"></i> Cancel</button>
+                <button type="submit" name="action" value="reject" class="btn btn-secondary btn-sm" data-dg-confirm="Reject this clearance request? A reason is required." data-dg-confirm-title="Reject Clearance Request" data-dg-confirm-btn="Yes, Reject"><i class="fas fa-times"></i> Reject</button>
+                <button type="submit" name="action" value="cancel" class="btn btn-secondary btn-sm" data-dg-confirm="Cancel this clearance request? A reason is required." data-dg-confirm-title="Cancel Clearance Request" data-dg-confirm-btn="Yes, Cancel"><i class="fas fa-ban"></i> Cancel</button>
               </form>
             </td>
           </tr>

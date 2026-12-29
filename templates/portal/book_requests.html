@@ -59,7 +59,7 @@
           <td>{{ r.created_at|date:"d M Y" }}</td>
           <td>
             {% if r.status == 'pending' %}
-            <form method="post" action="{% url 'portal:book_request_cancel' r.pk %}" onsubmit="return confirm('Cancel this book request?');">
+            <form method="post" action="{% url 'portal:book_request_cancel' r.pk %}" data-dg-confirm="Cancel this book request?" data-dg-confirm-title="Cancel Book Request" data-dg-confirm-btn="Yes, Cancel">
               {% csrf_token %}<button type="submit" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;">Cancel Request</button>
             </form>
             {% else %}<span style="color:#94a3b8;">&mdash;</span>{% endif %}

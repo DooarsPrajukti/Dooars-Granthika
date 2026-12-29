@@ -39,6 +39,17 @@
   <p class="hero-lead">Flexible plans that grow with your library. All plans include core catalogue management, member tracking, and transaction history.</p>
 </div>
 
+{% if recent_downgrade %}
+<div style="margin-bottom:18px; padding:14px 18px; border-radius:12px; background:#FEF3C7; border:1px solid #F59E0B; color:#92400E; display:flex; align-items:flex-start; gap:12px;">
+  <i class="fas fa-circle-info" style="margin-top:2px; font-size:16px;"></i>
+  <div>
+    <strong>Previous Paid Plan Expired ({{ recent_downgrade.period_end|date:"d M Y" }}):</strong>
+    Your subscription to <strong>{{ recent_downgrade.previous_plan_name }}</strong> expired and your library was automatically moved to <strong>{{ current_plan.name }}</strong>.
+    You can subscribe or upgrade to any paid plan below anytime.
+  </div>
+</div>
+{% endif %}
+
 <!-- ── Plans Grid ──────────────────────────────────────────────── -->
 <div class="plans-grid" id="plansGrid">
   {% for plan in plans %}

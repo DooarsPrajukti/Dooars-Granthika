@@ -37,7 +37,7 @@
             <td><strong>{{ dept.name }}</strong></td>
             <td><code>{{ dept.code }}</code></td>
             <td style="text-align:right;">
-              <form method="post" action="{% url 'members:department_delete' dept.pk %}" style="display:inline;" onsubmit="return confirm('Delete this department?');">
+              <form method="post" action="{% url 'members:department_delete' dept.pk %}" style="display:inline;" data-dg-confirm="Delete department &quot;{{ dept.name|escapejs }}&quot;?" data-dg-confirm-title="Delete Department">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fecaca;">Delete</button>
               </form>

@@ -1128,3 +1128,44 @@ body:has(.site-notif-bar:not(.is-dismissed)) .messages-container {
     top: calc(var(--hamburger-trigger-size) + 16px + var(--notif-bar-height));
   }
 }
+
+@media print {
+  #dg-site-notif-live,
+  .site-notif-bar,
+  .hamburger-open-trigger,
+  .sidebar-overlay,
+  .sidebar,
+  #dgGlobalTopbar,
+  .dg-topbar,
+  .top-bar,
+  .topbar,
+  .messages-container,
+  #pickupApprovalModal,
+  .pickup-approval-modal,
+  .no-print {
+    display: none !important;
+  }
+
+  .dashboard-wrapper {
+    display: block !important;
+    min-height: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .dashboard-wrapper .main-content,
+  .main-content {
+    margin-left: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .dashboard-wrapper .content-area,
+  .content-area {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+}

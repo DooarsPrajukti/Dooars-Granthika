@@ -14,7 +14,10 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'superuser:plan_duplicate' plan.pk %}" class="btn btn-secondary">Duplicate as Draft</a>
-    <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-danger">Delete Plan</a>
+    <a href="{% url 'superuser:plan_delete' plan.pk %}" class="btn btn-danger"
+       data-dg-confirm="Delete subscription plan &quot;{{ plan.name|escapejs }}&quot;?"
+       data-dg-confirm-title="Delete Plan"
+       data-dg-confirm-post="1">Delete Plan</a>
     <a href="{% url 'superuser:plans_list' %}" class="btn btn-secondary">← Back</a>
   </div>
 </div>

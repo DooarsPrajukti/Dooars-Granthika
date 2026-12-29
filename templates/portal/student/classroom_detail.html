@@ -3,60 +3,2308 @@
 {% block nav_classrooms %}active{% endblock %}
 {% block page_heading %}{{ classroom.name }}{% endblock %}
 
+{% block extra_css %}
+<style>
+  .scd-hero {
+    background: linear-gradient(135deg, #FFFFFF 0%, #F0FDFA 55%, #ECFEFF 100%);
+    border: 1px solid #CCFBF1;
+    border-left: 4px solid #009EAE;
+    border-radius: 16px;
+    padding: 20px 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  }
+
+  .scd-hero__eyebrow {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+
+  .scd-hero__title {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 800;
+    color: #0F172A;
+    letter-spacing: -0.01em;
+  }
+
+  /* Overview Modern Stats & Layout */
+  .scd-overview-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .scd-stat-box {
+    position: relative;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 15px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+
+  .scd-stat-box:hover {
+    border-color: #99F6E4;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+    transform: translateY(-1px);
+  }
+
+  .scd-stat-box__label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748B;
+  }
+
+  .scd-stat-box__val {
+    font-size: 22px;
+    font-weight: 800;
+    color: #0F172A;
+    margin-top: 3px;
+    line-height: 1.1;
+  }
+
+  .scd-stat-box__icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  .scd-two-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 16px;
+  }
+
+  .scd-item-card {
+    padding: 16px 18px;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+  }
+
+  .scd-item-card--pinned {
+    border-color: #FCD34D;
+    background: linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 100%);
+  }
+
+  .scd-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .scd-section-head h3 {
+    font-size: 17px;
+    font-weight: 800;
+    margin: 0;
+    color: #0F172A;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .scd-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+    padding: 13px 15px;
+    border-radius: 14px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    margin-bottom: 16px;
+  }
+
+  .scd-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 160px;
+    flex: 1 1 180px;
+  }
+
+  .scd-filter-field label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #475569;
+  }
+
+  /* Modern Study Material Cards */
+  .scd-material-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 14px;
+  }
+
+  .scd-mat-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 16px;
+    background: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+
+  .scd-mat-card:hover {
+    border-color: #99F6E4;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+    transform: translateY(-2px);
+  }
+
+  .scd-mat-card__top {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .scd-mat-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+  }
+
+  .scd-mat-icon--pdf { background: #FEE2E2; color: #DC2626; }
+  .scd-mat-icon--img { background: #DCFCE7; color: #16A34A; }
+  .scd-mat-icon--doc { background: #DBEAFE; color: #2563EB; }
+  .scd-mat-icon--link { background: #ECFEFF; color: #0891B2; }
+
+  .scd-mat-meta {
+    font-size: 12px;
+    color: #64748B;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #E2E8F0;
+  }
+
+  /* Assignments Refined Card & Stacked Controls */
+  .scd-assign-card {
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #009EAE;
+    border-radius: 16px;
+    padding: 18px 20px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+    margin-bottom: 18px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+
+  .scd-assign-submit-box {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #E2E8F0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .scd-assign-note-wrap label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: #475569;
+    margin-bottom: 6px;
+  }
+
+  .scd-assign-btn-row {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 10px;
+    padding-top: 2px;
+  }
+
+  /* Modern Class Schedule Calendar */
+  .scd-cal-wrap {
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #FFFFFF;
+    margin-bottom: 22px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  }
+
+  .scd-cal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px 18px;
+    background: linear-gradient(135deg, #F8FAFC 0%, #F0FDFA 100%);
+    border-bottom: 1px solid #E2E8F0;
+  }
+
+  .scd-cal-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #0F172A;
+    margin: 0;
+  }
+
+  .scd-cal-nav {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .scd-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .scd-cal-weekday {
+    padding: 9px 8px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748B;
+    background: #F8FAFC;
+    border-bottom: 1px solid #E2E8F0;
+    border-right: 1px solid #F1F5F9;
+  }
+
+  .scd-cal-cell {
+    min-height: 92px;
+    padding: 7px 8px;
+    border-bottom: 1px solid #F1F5F9;
+    border-right: 1px solid #F1F5F9;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-decoration: none;
+    color: inherit;
+    background: #FFFFFF;
+    transition: background 0.14s ease;
+  }
+
+  .scd-cal-cell:hover {
+    background: #F0FDFA;
+  }
+
+  .scd-cal-cell.is-muted {
+    background: #FAFBFC;
+    color: #94A3B8;
+  }
+
+  .scd-cal-cell.is-today {
+    background: #ECFEFF;
+  }
+
+  .scd-cal-cell.is-selected {
+    box-shadow: inset 0 0 0 2px #009EAE;
+    background: #F0FDFA;
+  }
+
+  .scd-cal-daynum {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #0F172A;
+  }
+
+  .scd-cal-cell.is-muted .scd-cal-daynum {
+    color: #94A3B8;
+    font-weight: 600;
+  }
+
+  .scd-cal-cell.is-today .scd-cal-daynum {
+    background: #009EAE;
+    color: #FFFFFF;
+  }
+
+  .scd-cal-chip {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    padding: 2px 6px;
+    border-radius: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .scd-cal-chip--online { background: #E0F2FE; color: #0369A1; }
+  .scd-cal-chip--physical { background: #DCFCE7; color: #166534; }
+  .scd-cal-chip--cancelled { background: #FEE2E2; color: #991B1B; text-decoration: line-through; }
+
+  .scd-schedule-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 15px 17px;
+    background: #FFFFFF;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .scd-schedule-card--online { border-left: 4px solid #0284C7; }
+  .scd-schedule-card--physical { border-left: 4px solid #059669; }
+
+  /* Modern Attendance Ring & Bars */
+  .scd-att-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 18px;
+    padding: 18px 20px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #F8FAFC 0%, #F0FDFA 100%);
+    border: 1px solid #CCFBF1;
+    margin-bottom: 18px;
+  }
+
+  .scd-att-ring-wrap {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .scd-att-ring {
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: conic-gradient(#009EAE var(--att-pct, 0%), #E2E8F0 0);
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .scd-att-ring__inner {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #0F172A;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+
+  .scd-progress-track {
+    width: 100%;
+    min-width: 85px;
+    height: 8px;
+    border-radius: 999px;
+    background: #E2E8F0;
+    overflow: hidden;
+  }
+
+  .scd-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #009EAE 0%, #10B981 100%);
+  }
+
+  /* Modern Dropzone */
+  .scd-dropzone {
+    position: relative;
+    border: 2px dashed #CBD5E1;
+    border-radius: 14px;
+    padding: 20px 16px;
+    text-align: center;
+    background: linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%);
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .scd-dropzone:hover,
+  .scd-dropzone.is-dragover {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    box-shadow: 0 0 0 4px rgba(0, 158, 174, 0.1);
+  }
+
+  .scd-dropzone__input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .scd-dropzone__icon {
+    width: 44px;
+    height: 44px;
+    margin: 0 auto 8px;
+    border-radius: 12px;
+    background: #ECFEFF;
+    color: #009EAE;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+
+  .scd-dropzone__title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0F172A;
+  }
+
+  .scd-dropzone__hint {
+    font-size: 12px;
+    color: #64748B;
+    margin-top: 3px;
+  }
+
+  .scd-dropzone__filename {
+    display: none;
+    margin-top: 10px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #CCFBF1;
+    color: #0F766E;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .scd-dropzone.has-file .scd-dropzone__filename {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Modern Discussions & Notice Cards */
+  .scd-thread-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 16px;
+    padding: 18px;
+    background: #FFFFFF;
+    margin-bottom: 14px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  }
+
+  .scd-thread-card--pinned {
+    border-color: #FCD34D;
+    background: linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 35%);
+  }
+
+  .scd-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #009EAE 0%, #0284C7 100%);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .scd-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .scd-notice-card {
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #009EAE;
+    border-radius: 16px;
+    padding: 18px 20px;
+    background: #FFFFFF;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+  }
+
+  .scd-notice-card--pinned {
+    border-color: #FDE68A;
+    border-left: 4px solid #D97706;
+    background: linear-gradient(180deg, #FFFDF5 0%, #FFFFFF 40%);
+  }
+
+  .scd-notice-preview {
+    margin-top: 14px;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #F8FAFC;
+  }
+
+  .scd-notice-preview__bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 14px;
+    background: #F1F5F9;
+    border-bottom: 1px solid #E2E8F0;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #334155;
+  }
+
+  .scd-notice-preview__frame {
+    width: 100%;
+    height: 260px;
+    border: 0;
+    display: block;
+    background: #FFFFFF;
+  }
+
+  .scd-notice-preview__img-wrap {
+    padding: 12px;
+    display: flex;
+    justify-content: center;
+    background: #FFFFFF;
+  }
+
+  .scd-notice-preview__img {
+    max-width: 100%;
+    max-height: 280px;
+    border-radius: 10px;
+    object-fit: contain;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  }
+
+  .scd-notice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #FFFFFF;
+    border-top: 1px solid #E2E8F0;
+  }
+
+  /* Modern Classmates Grid */
+  .scd-mate-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+    gap: 14px;
+  }
+
+  .scd-mate-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 15px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+
+  .scd-mate-card:hover {
+    border-color: #99F6E4;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
+    transform: translateY(-1px);
+  }
+
+  .scd-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+
+  .scd-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .scd-modal {
+    background: #FFFFFF;
+    border-radius: 16px;
+    width: min(920px, 100%);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+  }
+
+  .scd-modal__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 13px 18px;
+    border-bottom: 1px solid #E2E8F0;
+    gap: 12px;
+  }
+
+  .scd-modal__body {
+    flex: 1 1 auto;
+    background: #F8FAFC;
+    min-height: 440px;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .scd-modal__frame {
+    width: 100%;
+    height: 70vh;
+    border: 0;
+  }
+
+  .scd-result-card {
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 16px 18px;
+    background: #FFFFFF;
+  }
+
+  .scd-comment-list {
+    margin-top: 10px;
+    padding-left: 12px;
+    border-left: 2px solid #E2E8F0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .scd-comment-item {
+    background: #F8FAFC;
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+
+  @media (max-width: 640px) {
+    .scd-schedule-card {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .scd-schedule-card .btn {
+      width: 100%;
+      justify-content: center;
+    }
+    .scd-cal-cell {
+      min-height: 62px;
+      padding: 4px;
+    }
+    .scd-cal-chip {
+      font-size: 9px;
+      padding: 1px 4px;
+    }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="card">
-  <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-    <div>
-      <strong>Teacher:</strong> {{ classroom.teacher.full_name }} ·
-      <strong>Code:</strong> <code>{{ classroom.class_code }}</code>
-      {% if classroom.subject %} · <strong>Subject:</strong> {{ classroom.subject }}{% endif %}
-      {% if classroom.description %}
-        <p style="color:#475569; font-size:13.5px; margin-top:8px;">{{ classroom.description }}</p>
-      {% endif %}
+<div class="scd-page">
+<style id="scdWorkspaceNavStyles">
+  .scd-page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .scd-workspace {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .scd-workspace__main {
+    min-width: 0;
+  }
+
+  .scd-nav-card {
+    background: var(--card-bg, #FFFFFF);
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-radius: var(--border-radius-lg, 14px);
+    padding: 10px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    position: sticky;
+    top: 18px;
+  }
+
+  .scd-nav-head {
+    padding: 4px 8px 8px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border-color, #E2E8F0);
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary, #64748B);
+  }
+
+  .scd-mobile-nav-toggle {
+    display: none;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--border-radius-md, 10px);
+    border: 1px solid var(--border-color, #E2E8F0);
+    background: var(--surface-subtle, #F8FAFC);
+    color: var(--text-primary, #0F172A);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .scd-mobile-nav-toggle__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .scd-mobile-nav-toggle__caret {
+    transition: transform 0.16s ease;
+    color: var(--text-secondary, #64748B);
+  }
+
+  .scd-nav-card.is-mobile-open .scd-mobile-nav-toggle__caret {
+    transform: rotate(180deg);
+  }
+
+  .scd-nav-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-x: visible;
+  }
+
+  .scd-nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary, #475569);
+    background: transparent;
+    border: none;
+    border-left: 3px solid transparent;
+    border-bottom: none;
+    transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+    text-decoration: none;
+  }
+
+  .scd-nav-btn__main {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .scd-nav-btn__main i {
+    width: 16px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  .scd-nav-btn__main span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .scd-nav-btn:hover {
+    background: var(--surface-subtle, #F8FAFC);
+    color: var(--primary-color, #0F766E);
+  }
+
+  .scd-nav-btn.is-active {
+    background: var(--sidebar-active-soft, #F0FDFA);
+    border-left-color: var(--primary-color, #009EAE);
+    border-bottom-color: transparent;
+    color: var(--primary-color, #0F766E);
+    font-weight: 700;
+  }
+
+  .scd-nav-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 21px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--surface-subtle, #F1F5F9);
+    color: var(--text-secondary, #475569);
+    flex-shrink: 0;
+  }
+
+  .scd-nav-btn.is-active .scd-nav-count {
+    background: var(--card-bg, #FFFFFF);
+    color: var(--primary-color, #0F766E);
+    border: 1px solid var(--border-color, #CCFBF1);
+  }
+
+  @media (max-width: 980px) {
+    .scd-workspace {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+    }
+
+    .scd-nav-card {
+      position: static;
+    }
+
+    .scd-nav-head {
+      display: none;
+    }
+
+    .scd-mobile-nav-toggle {
+      display: flex;
+    }
+
+    .scd-nav-bar {
+      display: none;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      padding-top: 10px;
+      margin-top: 10px;
+      border-top: 1px solid var(--border-color, #E2E8F0);
+    }
+
+    .scd-nav-card.is-mobile-open .scd-nav-bar {
+      display: grid;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .scd-nav-bar {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+<div class="card scd-hero" style="margin-bottom:0;">
+  <div>
+    <div class="scd-hero__eyebrow">
+      <span class="badge badge-blue">{{ classroom.class_code }}</span>
+      {% if classroom.section %}<span class="badge badge-green">Section: {{ classroom.section }}</span>{% endif %}
+      {% if classroom.subject %}<span class="badge badge-blue">{{ classroom.subject }}</span>{% endif %}
+      <span style="font-size:13px; color:#475569;">Lead Teacher: <strong>{{ classroom.teacher.full_name }}</strong></span>
     </div>
-    <a href="{% url 'portal:student_classrooms' %}" class="btn btn-ghost btn-sm">← All Classrooms</a>
+    <h2 class="scd-hero__title">{{ classroom.name }}</h2>
+    {% if classroom.description %}
+    <p style="font-size:13.5px; color:#475569; margin:0; max-width:720px;">{{ classroom.description }}</p>
+    {% endif %}
+  </div>
+  <a href="{% url 'portal:student_classrooms' %}" class="btn btn-secondary">&larr; All Classrooms</a>
+</div>
+
+<div class="scd-workspace">
+<aside class="scd-nav-card" id="scdNavCard" aria-label="Classroom sections menu">
+  <div class="scd-nav-head">Classroom Menu</div>
+  <button type="button" class="scd-mobile-nav-toggle" id="scdMobileNavToggle" aria-expanded="false" aria-controls="scdNavBar">
+    <span class="scd-mobile-nav-toggle__label">
+      <i class="fas fa-bars" aria-hidden="true"></i>
+      <span>
+        Section:
+        {% if active_tab == 'materials' %}Study Materials
+        {% elif active_tab == 'assignments' %}Assignments
+        {% elif active_tab == 'schedule' %}Class Schedule
+        {% elif active_tab == 'attendance' %}My Attendance
+        {% elif active_tab == 'discussions' %}Discussions
+        {% elif active_tab == 'announcements' %}Announcements
+        {% elif active_tab == 'results' %}My Results
+        {% elif active_tab == 'classmates' %}Classmates
+        {% else %}Overview{% endif %}
+      </span>
+    </span>
+    <i class="fas fa-chevron-down scd-mobile-nav-toggle__caret" aria-hidden="true"></i>
+  </button>
+  <nav class="scd-nav-bar" id="scdNavBar" aria-label="Classroom sections">
+    <a href="?tab=overview" class="scd-nav-btn {% if active_tab == 'overview' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-compass" aria-hidden="true"></i>
+        <span>Overview</span>
+      </span>
+    </a>
+    <a href="?tab=materials" class="scd-nav-btn {% if active_tab == 'materials' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-book-open" aria-hidden="true"></i>
+        <span>Study Materials</span>
+      </span>
+      <span class="scd-nav-count">{{ materials|length }}</span>
+    </a>
+    {% if classroom.allow_submit_assignments %}
+    <a href="?tab=assignments" class="scd-nav-btn {% if active_tab == 'assignments' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-file-upload" aria-hidden="true"></i>
+        <span>Assignments</span>
+      </span>
+      <span class="scd-nav-count">{{ assignments|length }}</span>
+    </a>
+    {% endif %}
+    <a href="?tab=schedule" class="scd-nav-btn {% if active_tab == 'schedule' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+        <span>Class Schedule</span>
+      </span>
+      <span class="scd-nav-count">{{ schedule_ctx.upcoming_schedules|length }}</span>
+    </a>
+    <a href="?tab=attendance" class="scd-nav-btn {% if active_tab == 'attendance' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-user-check" aria-hidden="true"></i>
+        <span>My Attendance</span>
+      </span>
+      <span class="scd-nav-count">{% if attendance_ctx.overall.attendance_percentage != None %}{{ attendance_ctx.overall.attendance_percentage }}%{% else %}&mdash;{% endif %}</span>
+    </a>
+    {% if classroom.allow_ask_questions %}
+    <a href="?tab=discussions" class="scd-nav-btn {% if active_tab == 'discussions' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-comments" aria-hidden="true"></i>
+        <span>Discussions</span>
+      </span>
+      <span class="scd-nav-count">{{ discussions|length }}</span>
+    </a>
+    {% endif %}
+    {% if classroom.allow_view_announcements %}
+    <a href="?tab=announcements" class="scd-nav-btn {% if active_tab == 'announcements' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-bullhorn" aria-hidden="true"></i>
+        <span>Announcements</span>
+      </span>
+      <span class="scd-nav-count">{{ announcements|length }}</span>
+    </a>
+    {% endif %}
+    <a href="?tab=results" class="scd-nav-btn {% if active_tab == 'results' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-award" aria-hidden="true"></i>
+        <span>My Results</span>
+      </span>
+      <span class="scd-nav-count">{{ student_results|length }}</span>
+    </a>
+    {% if classroom.allow_view_classmates %}
+    <a href="?tab=classmates" class="scd-nav-btn {% if active_tab == 'classmates' %}is-active{% endif %}">
+      <span class="scd-nav-btn__main">
+        <i class="fas fa-user-friends" aria-hidden="true"></i>
+        <span>Classmates</span>
+      </span>
+      <span class="scd-nav-count">{{ classmates|length }}</span>
+    </a>
+    {% endif %}
+  </nav>
+</aside>
+
+<div class="scd-workspace__main">
+
+{# ── SECTION 1: OVERVIEW ───────────────────────────────────────────────────── #}
+{% if active_tab == 'overview' %}
+<div class="card">
+  <div class="scd-overview-stats">
+    <a href="?tab=materials" class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Subjects</div>
+        <div class="scd-stat-box__val">{{ classroom_subjects|length }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#ECFEFF; color:#009EAE;"><i class="fas fa-layer-group" aria-hidden="true"></i></span>
+    </a>
+    <div class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Assigned Teachers</div>
+        <div class="scd-stat-box__val">{{ teacher_assignments|length|default:1 }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#EEF2FF; color:#4F46E5;"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i></span>
+    </div>
+    <{% if classroom.allow_view_classmates %}a href="?tab=classmates"{% else %}div{% endif %} class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Enrolled Students</div>
+        <div class="scd-stat-box__val">{{ classroom.enrollment_count }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#F3E8FF; color:#7C3AED;"><i class="fas fa-users" aria-hidden="true"></i></span>
+    </{% if classroom.allow_view_classmates %}a{% else %}div{% endif %}>
+    <a href="?tab=schedule" class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Upcoming Classes</div>
+        <div class="scd-stat-box__val">{{ schedule_ctx.upcoming_schedules|length }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#ECFDF5; color:#059669;"><i class="fas fa-calendar-check" aria-hidden="true"></i></span>
+    </a>
+    <a href="?tab=attendance" class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">My Attendance</div>
+        <div class="scd-stat-box__val">{% if attendance_ctx.overall.attendance_percentage != None %}{{ attendance_ctx.overall.attendance_percentage }}%{% else %}&mdash;{% endif %}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#F0FDFA; color:#0F766E;"><i class="fas fa-user-check" aria-hidden="true"></i></span>
+    </a>
+  </div>
+
+  <div class="scd-two-col" style="margin-bottom:18px;">
+    <div class="scd-item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h4 style="margin:0; font-size:15px; font-weight:800; color:#0F172A;"><i class="fas fa-book" style="color:#009EAE;"></i> Subjects &amp; Faculty</h4>
+        <span class="badge badge-blue">{{ classroom_subjects|length }} Subjects</span>
+      </div>
+      {% if classroom_subjects %}
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+        {% for sub in classroom_subjects %}
+        <span class="badge badge-blue">{{ sub.name }}{% if sub.code %} ({{ sub.code }}){% endif %}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        {% for ta in teacher_assignments %}
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border-radius:10px; background:#F8FAFC; border:1px solid #F1F5F9;">
+          <div style="display:flex; align-items:center; gap:9px;">
+            <span class="scd-avatar" style="width:30px; height:30px; font-size:11px;">{{ ta.teacher.first_name|slice:":1" }}{{ ta.teacher.last_name|slice:":1" }}</span>
+            <div style="font-size:13px;">
+              <strong>{{ ta.teacher.full_name }}</strong>
+              {% if ta.subject %}<div style="font-size:11.5px; color:#64748B;">{{ ta.subject.name }}</div>{% endif %}
+            </div>
+          </div>
+          {% if ta.is_class_teacher %}<span class="badge badge-green">Class Teacher</span>{% endif %}
+        </div>
+        {% empty %}
+        <div style="display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:10px; background:#F8FAFC;">
+          <span class="scd-avatar" style="width:30px; height:30px; font-size:11px;">{{ classroom.teacher.first_name|slice:":1" }}{{ classroom.teacher.last_name|slice:":1" }}</span>
+          <div style="font-size:13px;"><strong>{{ classroom.teacher.full_name }}</strong> &mdash; {{ classroom.subject|default:"General" }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="scd-item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h4 style="margin:0; font-size:15px; font-weight:800; color:#0F172A;"><i class="fas fa-calendar-alt" style="color:#059669;"></i> Upcoming Classes</h4>
+        <a href="?tab=schedule" style="font-size:12px; font-weight:700; color:#009EAE;">Open Calendar &rarr;</a>
+      </div>
+      {% for sc in schedule_ctx.upcoming_schedules|slice:":3" %}
+      <div style="padding:10px 12px; margin-bottom:8px; border-radius:10px; background:#F8FAFC; border:1px solid #E2E8F0; border-left:3px solid {% if sc.class_mode == 'online' %}#0284C7{% else %}#059669{% endif %}; font-size:13px;">
+        <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
+          <strong>{{ sc.display_subject }}</strong>
+          <span class="badge {% if sc.class_mode == 'online' %}badge-blue{% else %}badge-green{% endif %}">{{ sc.get_class_mode_display }}</span>
+        </div>
+        <div style="color:#475569; margin-top:3px; font-size:12px;">
+          {{ sc.class_date|date:"D, d M" }} &middot; {{ sc.start_time|time:"h:i A" }}&ndash;{{ sc.end_time|time:"h:i A" }}
+          {% if sc.class_mode == 'physical' and sc.room_number %} &middot; Room {{ sc.room_number }}{% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <p style="font-size:13px; color:#64748B; margin:0;">No upcoming classes scheduled.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="scd-two-col">
+    {% if classroom.allow_view_announcements %}
+    <div class="scd-item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h4 style="margin:0; font-size:15px; font-weight:800; color:#0F172A;"><i class="fas fa-bullhorn" style="color:#D97706;"></i> Recent Announcements</h4>
+        <a href="?tab=announcements" style="font-size:12px; font-weight:700; color:#009EAE;">Notice Board &rarr;</a>
+      </div>
+      {% for ann in announcements|slice:":3" %}
+      <div style="padding:9px 11px; margin-bottom:8px; border-radius:10px; background:#FFFBEB; border:1px solid #FDE68A; font-size:13px;">
+        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+          <strong>{{ ann.title }}</strong>
+          {% if ann.is_pinned %}<span class="badge badge-gold">Pinned</span>{% endif %}
+        </div>
+        <div style="color:#475569; margin-top:3px; font-size:12.5px;">{{ ann.message|truncatechars:100 }}</div>
+      </div>
+      {% empty %}
+      <p style="font-size:13px; color:#64748B; margin:0;">No published announcements yet.</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if classroom.allow_submit_assignments %}
+    <div class="scd-item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h4 style="margin:0; font-size:15px; font-weight:800; color:#0F172A;"><i class="fas fa-tasks" style="color:#0284C7;"></i> Pending Assignments</h4>
+        <a href="?tab=assignments" style="font-size:12px; font-weight:700; color:#009EAE;">Open Assignments &rarr;</a>
+      </div>
+      {% for item in pending_assignments|slice:":4" %}
+      <div style="padding:9px 11px; margin-bottom:8px; border-radius:10px; background:#F8FAFC; border:1px solid #E2E8F0; font-size:13px;">
+        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+          <strong>{{ item.title }}</strong>
+          <span class="badge badge-gold">{{ item.effective_status_label }}</span>
+        </div>
+        <small style="color:#64748B;">
+          {% if item.deadline %}Due: {{ item.deadline|date:"d M Y, h:i A" }}{% else %}No deadline{% endif %}
+        </small>
+      </div>
+      {% empty %}
+      <p style="font-size:13px; color:#64748B; margin:0;">All caught up! No pending assignments.</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="scd-item-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h4 style="margin:0; font-size:15px; font-weight:800; color:#0F172A;"><i class="fas fa-book-open" style="color:#0F766E;"></i> Recent Study Materials</h4>
+        <a href="?tab=materials" style="font-size:12px; font-weight:700; color:#009EAE;">All Materials &rarr;</a>
+      </div>
+      {% for m in recent_materials %}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #F1F5F9;">
+        <div style="font-size:13px; min-width:0;">
+          <strong style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ m.title }}</strong>
+          <small style="display:block; color:#64748B;">
+            {{ m.get_material_type_display }}{% if m.subject %} &middot; {{ m.subject.name }}{% endif %}{% if m.file_name %} &middot; {{ m.file_name }}{% endif %}
+          </small>
+        </div>
+        {% if m.file_data %}
+        <a href="{% url 'portal:student_download_material' m.pk %}" class="btn btn-primary" style="padding:5px 10px; font-size:12px; flex-shrink:0;">Download</a>
+        {% elif m.external_url %}
+        <a href="{{ m.external_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="padding:5px 10px; font-size:12px; flex-shrink:0;">Open Link</a>
+        {% endif %}
+      </div>
+      {% empty %}
+      <p style="font-size:13px; color:#64748B; margin:0;">No study materials uploaded yet.</p>
+      {% endfor %}
+    </div>
   </div>
 </div>
 
+{# ── SECTION 2: STUDY MATERIALS ────────────────────────────────────────────── #}
+{% elif active_tab == 'materials' %}
 <div class="card">
-  <div class="card-title">Notes &amp; Study Materials ({{ materials|length }})</div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Title</th>
-          <th>Type</th>
-          <th>Uploaded</th>
-          <th>Resource</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for m in materials %}
-        <tr>
-          <td>
-            <strong>{{ m.title }}</strong>
-            {% if m.description %}<div style="font-size:12.5px; color:#64748b;">{{ m.description }}</div>{% endif %}
-          </td>
-          <td><span class="badge badge-blue">{{ m.get_material_type_display }}</span></td>
-          <td>{{ m.created_at|date:"d M Y" }}</td>
-          <td style="display:flex; gap:6px; flex-wrap:wrap;">
-            {% if m.has_file %}
-              <a href="{% url 'portal:student_download_material' m.pk %}" class="btn btn-primary btn-sm">
-                <i class="fas fa-download"></i> {{ m.file_name|default:"Download" }}
-              </a>
-            {% endif %}
-            {% if m.external_url %}
-              <a href="{{ m.external_url }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
-                <i class="fas fa-external-link-alt"></i> Open Link
-              </a>
-            {% endif %}
-          </td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="4" style="text-align:center; color:#64748b; padding:24px;">No notes or study materials uploaded yet.</td></tr>
+  <div class="scd-section-head">
+    <h3><i class="fas fa-book-open" style="color:#009EAE;" aria-hidden="true"></i> Study Materials ({{ materials|length }})</h3>
+  </div>
+
+  <form method="get" class="scd-filter-bar">
+    <input type="hidden" name="tab" value="materials">
+    <div class="scd-filter-field">
+      <label for="id-mat-q">Search Title, Description or File</label>
+      <input id="id-mat-q" type="text" name="q" value="{{ mat_q }}" class="form-control" placeholder="Search materials…">
+    </div>
+    <div class="scd-filter-field" style="max-width:210px;">
+      <label for="id-mat-subj">Subject</label>
+      <select id="id-mat-subj" name="subj" class="form-control">
+        <option value="">All Subjects</option>
+        {% for sub in classroom_subjects %}
+        <option value="{{ sub.pk }}" {% if mat_subj == sub.pk|stringformat:"s" %}selected{% endif %}>{{ sub.name }}</option>
         {% endfor %}
-      </tbody>
-    </table>
+      </select>
+    </div>
+    <div class="scd-filter-field" style="max-width:200px;">
+      <label for="id-mat-type">Category / Type</label>
+      <select id="id-mat-type" name="mtype" class="form-control">
+        <option value="">All Categories</option>
+        {% for code, label in material_types %}
+        <option value="{{ code }}" {% if mat_type == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      {% if mat_q or mat_type or mat_subj %}
+      <a href="?tab=materials" class="btn btn-secondary">Reset</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if materials %}
+  <div class="scd-material-grid">
+    {% for m in materials %}
+    <div class="scd-mat-card">
+      <div>
+        <div class="scd-mat-card__top">
+          {% if m.file_data %}
+            {% if 'pdf' in m.file_mime %}
+              <span class="scd-mat-icon scd-mat-icon--pdf" aria-hidden="true"><i class="fas fa-file-pdf"></i></span>
+            {% elif 'image' in m.file_mime %}
+              <span class="scd-mat-icon scd-mat-icon--img" aria-hidden="true"><i class="fas fa-file-image"></i></span>
+            {% else %}
+              <span class="scd-mat-icon scd-mat-icon--doc" aria-hidden="true"><i class="fas fa-file-alt"></i></span>
+            {% endif %}
+          {% elif m.external_url %}
+            <span class="scd-mat-icon scd-mat-icon--link" aria-hidden="true"><i class="fas fa-link"></i></span>
+          {% else %}
+            <span class="scd-mat-icon scd-mat-icon--doc" aria-hidden="true"><i class="fas fa-sticky-note"></i></span>
+          {% endif %}
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:5px;">
+              {% if m.subject %}<span class="badge badge-blue">{{ m.subject.name }}</span>{% endif %}
+              <span class="badge badge-green">{{ m.get_material_type_display }}</span>
+            </div>
+            <strong style="font-size:15px; color:#0F172A; display:block; line-height:1.3;">{{ m.title }}</strong>
+          </div>
+        </div>
+        {% if m.description %}
+        <p style="font-size:13px; color:#475569; margin:10px 0 0; line-height:1.45;">{{ m.description|truncatechars:140 }}</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <div class="scd-mat-meta">
+          {% if m.file_data %}
+          <span><i class="fas fa-paperclip" aria-hidden="true"></i> {{ m.file_name|truncatechars:26 }} ({{ m.file_size|filesizeformat }})</span>
+          {% elif m.external_url %}
+          <span><i class="fas fa-external-link-alt" aria-hidden="true"></i> External Link</span>
+          {% endif %}
+          <span><i class="fas fa-user" aria-hidden="true"></i> {{ m.uploader_display_name }}</span>
+          <span><i class="fas fa-clock" aria-hidden="true"></i> {{ m.created_at|date:"d M Y" }}</span>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:7px; margin-top:11px;">
+          {% if m.file_data %}
+          {% if 'pdf' in m.file_mime or 'image' in m.file_mime or 'text' in m.file_mime %}
+          <button type="button" class="btn btn-secondary js-preview-material"
+            data-title="{{ m.title|escapejs }}"
+            data-mime="{{ m.file_mime|escapejs }}"
+            data-url="{% url 'portal:student_download_material' m.pk %}?disposition=inline"
+            data-download="{% url 'portal:student_download_material' m.pk %}"
+            style="padding:7px 12px; font-size:12.5px; flex:1 1 auto;">
+            <i class="fas fa-eye" aria-hidden="true"></i> Preview
+          </button>
+          {% endif %}
+          <a href="{% url 'portal:student_download_material' m.pk %}" class="btn btn-primary" style="padding:7px 12px; font-size:12.5px; flex:1 1 auto;">
+            <i class="fas fa-download" aria-hidden="true"></i> Download
+          </a>
+          {% endif %}
+          {% if m.external_url %}
+          <a href="{{ m.external_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="padding:7px 12px; font-size:12.5px; flex:1 1 auto;">Open Link</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div style="text-align:center; padding:28px 16px; color:#64748B; background:#F8FAFC; border-radius:12px; border:1px dashed #CBD5E1;">
+    No study materials match your filters.
+  </div>
+  {% endif %}
+</div>
+
+{# ── SECTION 3: ASSIGNMENTS ────────────────────────────────────────────────── #}
+{% elif active_tab == 'assignments' %}
+<div class="card">
+  <div class="scd-section-head">
+    <h3><i class="fas fa-file-upload" style="color:#009EAE;" aria-hidden="true"></i> Assignments ({{ assignments|length }})</h3>
+  </div>
+  {% for item in assignments %}
+  <div class="scd-assign-card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <div>
+        <strong style="font-size:16px; color:#0F172A;">{{ item.title }}</strong>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; align-items:center;">
+          {% if item.subject %}<span class="badge badge-blue">{{ item.subject.name }}</span>{% endif %}
+          <span class="badge {% if item.effective_status_code == 'evaluated' %}badge-green{% elif item.effective_status_code == 'overdue' %}badge-red{% else %}badge-gold{% endif %}">
+            {{ item.effective_status_label }}
+          </span>
+          {% if item.max_marks %}<span class="badge badge-blue">Max Marks: {{ item.max_marks }}</span>{% endif %}
+        </div>
+      </div>
+      <div style="text-align:right; font-size:12px; color:#64748B;">
+        {% if item.publication_date %}Published: {{ item.publication_date|date:"d M Y" }}<br>{% endif %}
+        {% if item.deadline %}Deadline: <strong>{{ item.deadline|date:"d M Y, h:i A" }}</strong><br>{% endif %}
+        Assigned by {{ item.uploader_display_name }}
+      </div>
+    </div>
+
+    {% if item.description %}
+    <p style="font-size:13.5px; color:#334155; margin:8px 0 12px; line-height:1.5;">{{ item.description }}</p>
+    {% endif %}
+
+    {% if item.file_data or item.external_url %}
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+      {% if item.file_data %}
+      <a href="{% url 'portal:student_download_material' item.pk %}" class="btn btn-secondary" style="padding:7px 13px; font-size:12.5px;">
+        <i class="fas fa-download" aria-hidden="true"></i> Download Assignment File ({{ item.file_name }})
+      </a>
+      {% endif %}
+      {% if item.external_url %}
+      <a href="{{ item.external_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="padding:7px 13px; font-size:12.5px;">Open Reference Link</a>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if item.student_submission %}
+    <div style="padding:13px 15px; border-radius:12px; background:#FFFFFF; border:1px solid #BBF7D0; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div style="font-size:13px;">
+          <strong>Your Submission:</strong> {{ item.student_submission.file_name }}
+          <span style="color:#64748B;">({{ item.student_submission.updated_at|date:"d M Y, h:i A" }})</span>
+          {% if item.student_submission.marks_obtained != None %}
+          <div style="margin-top:4px; color:#0F766E; font-weight:700;">
+            Marks: {{ item.student_submission.marks_obtained }}{% if item.max_marks %} / {{ item.max_marks }}{% endif %}
+          </div>
+          {% endif %}
+          {% if item.student_submission.teacher_feedback %}
+          <div style="margin-top:4px; color:#334155;">Feedback: {{ item.student_submission.teacher_feedback }}</div>
+          {% endif %}
+          {% if item.student_submission.submission_note %}
+          <div style="margin-top:4px; color:#475569;">Note: {{ item.student_submission.submission_note }}</div>
+          {% endif %}
+        </div>
+        <a href="{% url 'portal:student_download_submission' item.student_submission.pk %}" class="btn btn-secondary" style="padding:6px 12px; font-size:12px;">Download Submission</a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if not item.student_submission or item.allow_resubmit %}
+    <form method="post" action="{% url 'portal:student_submit_assignment' classroom.pk item.pk %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="form-group" style="margin-bottom:0;">
+        <label style="font-size:12.5px; font-weight:700; color:#334155;">{% if item.student_submission %}Re-submit Assignment File{% else %}Upload Assignment File{% endif %}</label>
+        <div class="scd-dropzone">
+          <input type="file" name="submission_file" required class="scd-dropzone__input js-scd-file" accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp">
+          <div class="scd-dropzone__icon"><i class="fas fa-cloud-upload-alt" aria-hidden="true"></i></div>
+          <div class="scd-dropzone__title">Drag &amp; drop your assignment here, or click to browse</div>
+          <div class="scd-dropzone__hint">PDF, DOC, DOCX, Image, Text &mdash; max 15 MB</div>
+          <span class="scd-dropzone__filename"><i class="fas fa-paperclip" aria-hidden="true"></i> <span class="js-scd-filename"></span></span>
+        </div>
+      </div>
+
+      <div class="scd-assign-submit-box">
+        <div class="scd-assign-note-wrap">
+          <label for="id-note-{{ item.pk }}">Optional note for teacher</label>
+          <input id="id-note-{{ item.pk }}" type="text" name="submission_note" class="form-control" placeholder="Optional note for teacher…" maxlength="1000">
+        </div>
+        <div class="scd-assign-btn-row">
+          <button type="submit" class="btn btn-primary" style="padding:10px 18px;">
+            <i class="fas fa-paper-plane" aria-hidden="true"></i>
+            {% if item.student_submission %}Replace Submission{% else %}Submit Assignment{% endif %}
+          </button>
+        </div>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+  {% empty %}
+  <p style="color:#64748B;">No assignments have been posted in this classroom yet.</p>
+  {% endfor %}
+</div>
+
+{# ── SECTION 4: CLASS SCHEDULE (CALENDAR + DAILY/WEEKLY) ───────────────────── #}
+{% elif active_tab == 'schedule' %}
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+    <div>
+      <h3 style="font-size:17px; font-weight:800; margin:0 0 3px;">My Class Schedule &mdash; {{ classroom.name }} <span class="badge badge-blue">{{ classroom.class_code }}</span></h3>
+      <small style="color:#64748B;">
+        {% if schedule_ctx.view_mode == 'weekly' %}
+          Week of {{ schedule_ctx.week_start|date:"d M Y" }} &ndash; {{ schedule_ctx.week_end|date:"d M Y" }}
+        {% else %}
+          Selected Date: {{ schedule_ctx.ref_date|date:"l, d M Y" }}
+        {% endif %}
+      </small>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <a href="?tab=schedule&sview=daily&sdate={{ schedule_ctx.ref_date|date:'Y-m-d' }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}" class="btn {% if schedule_ctx.view_mode == 'daily' %}btn-primary{% else %}btn-secondary{% endif %}" style="padding:7px 12px; font-size:12.5px;">Daily View</a>
+      <a href="?tab=schedule&sview=weekly&sdate={{ schedule_ctx.ref_date|date:'Y-m-d' }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}" class="btn {% if schedule_ctx.view_mode == 'weekly' %}btn-primary{% else %}btn-secondary{% endif %}" style="padding:7px 12px; font-size:12.5px;">Weekly View</a>
+      <form method="get" style="display:inline-flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <input type="hidden" name="tab" value="schedule">
+        <input type="hidden" name="sview" value="{{ schedule_ctx.view_mode }}">
+        <input type="date" name="sdate" value="{{ schedule_ctx.ref_date|date:'Y-m-d' }}" class="form-control" style="padding:5px 8px; font-size:12.5px;">
+        {% if classroom_subjects %}
+        <select name="ssubj" class="form-control" style="padding:5px 8px; font-size:12.5px;" aria-label="Filter by Subject">
+          <option value="">All Subjects</option>
+          {% for sub in classroom_subjects %}
+          <option value="{{ sub.pk }}" {% if schedule_subj == sub.pk|stringformat:"s" %}selected{% endif %}>{{ sub.name }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        <button type="submit" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;">Go</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Monthly Interactive Calendar -->
+  <div class="scd-cal-wrap" aria-label="Monthly Class Schedule Calendar">
+    <div class="scd-cal-head">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <h4 class="scd-cal-title"><i class="far fa-calendar-alt" style="color:#009EAE; margin-right:6px;" aria-hidden="true"></i>{{ schedule_ctx.calendar_month_label }}</h4>
+        <div style="display:flex; gap:8px; font-size:11px; font-weight:700;">
+          <span class="scd-cal-chip scd-cal-chip--online">Online</span>
+          <span class="scd-cal-chip scd-cal-chip--physical">Physical</span>
+          <span class="scd-cal-chip scd-cal-chip--cancelled">Cancelled</span>
+        </div>
+      </div>
+      <div class="scd-cal-nav">
+        <a href="?tab=schedule&sview={{ schedule_ctx.view_mode }}&sdate={{ schedule_ctx.prev_month_str }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}" class="btn btn-secondary btn-sm" aria-label="Previous Month">&larr; Prev</a>
+        <a href="?tab=schedule&sview=daily&sdate={{ schedule_ctx.today_local|date:'Y-m-d' }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}" class="btn btn-secondary btn-sm">Today</a>
+        <a href="?tab=schedule&sview={{ schedule_ctx.view_mode }}&sdate={{ schedule_ctx.next_month_str }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}" class="btn btn-secondary btn-sm" aria-label="Next Month">Next &rarr;</a>
+      </div>
+    </div>
+
+    <div class="scd-cal-grid">
+      {% for wd in schedule_ctx.weekday_headers %}
+      <div class="scd-cal-weekday">{{ wd }}</div>
+      {% endfor %}
+
+      {% for week in schedule_ctx.calendar_weeks %}
+        {% for cell in week %}
+        <a href="?tab=schedule&sview=daily&sdate={{ cell.date|date:'Y-m-d' }}{% if schedule_subj %}&ssubj={{ schedule_subj }}{% endif %}"
+           class="scd-cal-cell {% if not cell.in_month %}is-muted{% endif %} {% if cell.is_today %}is-today{% endif %} {% if cell.is_selected %}is-selected{% endif %}">
+          <span class="scd-cal-daynum">{{ cell.day_num }}</span>
+          {% for sc in cell.schedules|slice:":2" %}
+          <span class="scd-cal-chip {% if sc.effective_status == 'cancelled' %}scd-cal-chip--cancelled{% elif sc.class_mode == 'online' %}scd-cal-chip--online{% else %}scd-cal-chip--physical{% endif %}" title="{{ sc.display_subject }} ({{ sc.start_time|time:'h:i A' }})">
+            {{ sc.start_time|time:"H:i" }} {{ sc.display_subject }}
+          </span>
+          {% endfor %}
+          {% if cell.schedules|length > 2 %}
+          <span style="font-size:10px; font-weight:700; color:#0F766E;">+{{ cell.schedules|length|add:"-2" }} more</span>
+          {% endif %}
+        </a>
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <h4 style="font-size:14.5px; color:#0F172A; margin-bottom:10px;">
+    {% if schedule_ctx.view_mode == 'weekly' %}Classes This Week{% else %}Classes on {{ schedule_ctx.ref_date|date:"d M Y" }}{% endif %}
+  </h4>
+  <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:22px;">
+    {% if schedule_ctx.view_mode == 'weekly' %}
+      {% for sc in schedule_ctx.weekly_schedules %}
+      <div class="scd-schedule-card {% if sc.class_mode == 'online' %}scd-schedule-card--online{% else %}scd-schedule-card--physical{% endif %}">
+        <div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:5px;">
+            <span class="badge {% if sc.class_mode == 'online' %}badge-blue{% else %}badge-green{% endif %}">{{ sc.get_class_mode_display }}</span>
+            {% if sc.subject %}<span class="badge badge-blue">{{ sc.subject.name }}</span>{% endif %}
+            <span class="badge {% if sc.effective_status == 'cancelled' %}badge-red{% elif sc.effective_status == 'completed' %}badge-green{% else %}badge-gold{% endif %}">{{ sc.effective_status_display }}</span>
+          </div>
+          <strong style="font-size:15px; color:#0F172A;">{{ sc.meeting_title|default:sc.display_subject }}</strong>
+          <div style="font-size:13px; color:#475569; margin-top:4px;">
+            {{ sc.class_date|date:"D, d M Y" }} &middot; {{ sc.start_time|time:"h:i A" }} &ndash; {{ sc.end_time|time:"h:i A" }}
+            &middot; Teacher: <strong>{{ sc.teacher.full_name|default:classroom.teacher.full_name }}</strong>
+          </div>
+          {% if sc.class_mode == 'physical' %}
+          <div style="font-size:13px; color:#065F46; margin-top:6px;">
+            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+            <strong>Physical Venue:</strong>
+            {{ sc.location|default:"Main Campus" }}{% if sc.building_name %} &middot; {{ sc.building_name }}{% endif %}{% if sc.floor %} &middot; Floor {{ sc.floor }}{% endif %}{% if sc.room_number %} &middot; Room {{ sc.room_number }}{% endif %}
+          </div>
+          {% else %}
+          <div style="font-size:13px; color:#0369A1; margin-top:6px;">
+            <i class="fas fa-video" aria-hidden="true"></i>
+            <strong>{{ sc.get_meeting_platform_display|default:"Online Platform" }}</strong>
+            {% if sc.meeting_title %} &middot; {{ sc.meeting_title }}{% endif %}
+            {% if sc.meeting_id %} &middot; ID: <code>{{ sc.meeting_id }}</code>{% endif %}
+            {% if sc.meeting_passcode %} &middot; Passcode: <code>{{ sc.meeting_passcode }}</code>{% endif %}
+          </div>
+          {% endif %}
+          {% if sc.instructions %}<p style="font-size:12.5px; color:#64748B; margin:6px 0 0;">{{ sc.instructions }}</p>{% endif %}
+        </div>
+        {% if sc.class_mode == 'online' and sc.meeting_link and sc.effective_status != 'cancelled' %}
+        <a href="{{ sc.meeting_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          <i class="fas fa-video" aria-hidden="true"></i> Join Online Class
+        </a>
+        {% endif %}
+      </div>
+      {% empty %}
+      <p style="color:#64748B; font-size:13.5px;">No classes scheduled for this selected week.</p>
+      {% endfor %}
+    {% else %}
+      {% for sc in schedule_ctx.daily_schedules %}
+      <div class="scd-schedule-card {% if sc.class_mode == 'online' %}scd-schedule-card--online{% else %}scd-schedule-card--physical{% endif %}">
+        <div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:5px;">
+            <span class="badge {% if sc.class_mode == 'online' %}badge-blue{% else %}badge-green{% endif %}">{{ sc.get_class_mode_display }}</span>
+            {% if sc.subject %}<span class="badge badge-blue">{{ sc.subject.name }}</span>{% endif %}
+            <span class="badge {% if sc.effective_status == 'cancelled' %}badge-red{% elif sc.effective_status == 'completed' %}badge-green{% else %}badge-gold{% endif %}">{{ sc.effective_status_display }}</span>
+          </div>
+          <strong style="font-size:15px; color:#0F172A;">{{ sc.meeting_title|default:sc.display_subject }}</strong>
+          <div style="font-size:13px; color:#475569; margin-top:4px;">
+            {{ sc.class_date|date:"D, d M Y" }} &middot; {{ sc.start_time|time:"h:i A" }} &ndash; {{ sc.end_time|time:"h:i A" }}
+            &middot; Teacher: <strong>{{ sc.teacher.full_name|default:classroom.teacher.full_name }}</strong>
+          </div>
+          {% if sc.class_mode == 'physical' %}
+          <div style="font-size:13px; color:#065F46; margin-top:6px;">
+            <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+            <strong>Physical Venue:</strong>
+            {{ sc.location|default:"Main Campus" }}{% if sc.building_name %} &middot; {{ sc.building_name }}{% endif %}{% if sc.floor %} &middot; Floor {{ sc.floor }}{% endif %}{% if sc.room_number %} &middot; Room {{ sc.room_number }}{% endif %}
+          </div>
+          {% else %}
+          <div style="font-size:13px; color:#0369A1; margin-top:6px;">
+            <i class="fas fa-video" aria-hidden="true"></i>
+            <strong>{{ sc.get_meeting_platform_display|default:"Online Platform" }}</strong>
+            {% if sc.meeting_title %} &middot; {{ sc.meeting_title }}{% endif %}
+            {% if sc.meeting_id %} &middot; ID: <code>{{ sc.meeting_id }}</code>{% endif %}
+            {% if sc.meeting_passcode %} &middot; Passcode: <code>{{ sc.meeting_passcode }}</code>{% endif %}
+          </div>
+          {% endif %}
+          {% if sc.instructions %}<p style="font-size:12.5px; color:#64748B; margin:6px 0 0;">{{ sc.instructions }}</p>{% endif %}
+        </div>
+        {% if sc.class_mode == 'online' and sc.meeting_link and sc.effective_status != 'cancelled' %}
+        <a href="{{ sc.meeting_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          <i class="fas fa-video" aria-hidden="true"></i> Join Online Class
+        </a>
+        {% endif %}
+      </div>
+      {% empty %}
+      <p style="color:#64748B; font-size:13.5px;">No classes scheduled for this selected date.</p>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <h4 style="font-size:14.5px; color:#0F172A; margin-bottom:10px;">All Upcoming &amp; Ongoing Classes</h4>
+  <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:22px;">
+    {% for sc in schedule_ctx.upcoming_schedules %}
+    <div class="scd-schedule-card {% if sc.class_mode == 'online' %}scd-schedule-card--online{% else %}scd-schedule-card--physical{% endif %}">
+      <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
+          <span class="badge {% if sc.class_mode == 'online' %}badge-blue{% else %}badge-green{% endif %}">{{ sc.get_class_mode_display }}</span>
+          <span class="badge badge-blue">{{ sc.display_subject }}</span>
+          <span class="badge {% if sc.effective_status == 'ongoing' %}badge-blue{% else %}badge-gold{% endif %}">{{ sc.effective_status_display }}</span>
+        </div>
+        <strong style="font-size:14.5px; color:#0F172A;">{{ sc.meeting_title|default:sc.display_subject }}</strong>
+        <div style="font-size:12.5px; color:#475569; margin-top:4px;">
+          {{ classroom.name }} &middot; {{ sc.class_date|date:"D, d M Y" }} &middot; {{ sc.start_time|time:"h:i A" }}&ndash;{{ sc.end_time|time:"h:i A" }}
+          &middot; Teacher: <strong>{{ sc.teacher.full_name|default:classroom.teacher.full_name }}</strong>
+        </div>
+        {% if sc.class_mode == 'physical' %}
+        <div style="font-size:12.5px; color:#065F46; margin-top:4px;">
+          <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+          <strong>Physical Venue:</strong>
+          {{ sc.location|default:"Main Campus" }}{% if sc.building_name %} &middot; {{ sc.building_name }}{% endif %}{% if sc.floor %} &middot; Floor {{ sc.floor }}{% endif %}{% if sc.room_number %} &middot; Room {{ sc.room_number }}{% endif %}
+        </div>
+        {% else %}
+        <div style="font-size:12.5px; color:#0369A1; margin-top:4px;">
+          <i class="fas fa-video" aria-hidden="true"></i>
+          <strong>{{ sc.get_meeting_platform_display|default:"Online" }}</strong>
+          {% if sc.meeting_id %} &middot; ID: <code>{{ sc.meeting_id }}</code>{% endif %}
+          {% if sc.meeting_passcode %} &middot; Passcode: <code>{{ sc.meeting_passcode }}</code>{% endif %}
+        </div>
+        {% endif %}
+        {% if sc.instructions %}<p style="font-size:12.5px; color:#64748B; margin:4px 0 0;">{{ sc.instructions }}</p>{% endif %}
+      </div>
+      {% if sc.class_mode == 'online' and sc.meeting_link and sc.effective_status != 'cancelled' %}
+      <a href="{{ sc.meeting_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding:7px 12px; font-size:12.5px;">
+        <i class="fas fa-video" aria-hidden="true"></i> Join Online Class
+      </a>
+      {% endif %}
+    </div>
+    {% empty %}
+    <p style="color:#64748B; font-size:13px;">No upcoming classes yet.</p>
+    {% endfor %}
+  </div>
+
+  {% if schedule_ctx.previous_schedules %}
+  <h4 style="font-size:14.5px; color:#0F172A; margin-bottom:10px;">Previous &amp; Cancelled Classes</h4>
+  <div style="display:flex; flex-direction:column; gap:10px;">
+    {% for sc in schedule_ctx.previous_schedules %}
+    <div class="scd-schedule-card {% if sc.class_mode == 'online' %}scd-schedule-card--online{% else %}scd-schedule-card--physical{% endif %}" style="opacity:0.86;">
+      <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
+          <span class="badge {% if sc.class_mode == 'online' %}badge-blue{% else %}badge-green{% endif %}">{{ sc.get_class_mode_display }}</span>
+          <span class="badge badge-blue">{{ sc.display_subject }}</span>
+          <span class="badge {% if sc.effective_status == 'cancelled' %}badge-red{% else %}badge-green{% endif %}">{{ sc.effective_status_display }}</span>
+        </div>
+        <strong style="font-size:14px; color:#0F172A;">{{ sc.meeting_title|default:sc.display_subject }}</strong>
+        <div style="font-size:12.5px; color:#475569; margin-top:4px;">
+          {{ classroom.name }} &middot; {{ sc.class_date|date:"D, d M Y" }} &middot; {{ sc.start_time|time:"h:i A" }}&ndash;{{ sc.end_time|time:"h:i A" }}
+          &middot; Teacher: <strong>{{ sc.teacher.full_name|default:classroom.teacher.full_name }}</strong>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{# ── SECTION 5: DISCUSSIONS ────────────────────────────────────────────────── #}
+{% elif active_tab == 'discussions' %}
+<div class="card">
+  <div class="scd-section-head">
+    <h3><i class="fas fa-comments" style="color:#009EAE;" aria-hidden="true"></i> Classroom Discussions &amp; Questions</h3>
+    {% if classroom_subjects %}
+    <form method="get" style="display:flex; gap:8px; align-items:center;">
+      <input type="hidden" name="tab" value="discussions">
+      <select name="dsubj" class="form-control" style="padding:6px 10px; font-size:12.5px;" onchange="this.form.submit()">
+        <option value="">All Subjects</option>
+        {% for sub in classroom_subjects %}
+        <option value="{{ sub.pk }}" {% if disc_subj == sub.pk|stringformat:"s" %}selected{% endif %}>{{ sub.name }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+  </div>
+
+  <form method="post" action="{% url 'portal:student_ask_question' classroom.pk %}" enctype="multipart/form-data" style="margin-bottom:22px; padding:18px; border-radius:16px; background:linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%); border:1px solid #E2E8F0;">
+    {% csrf_token %}
+    <h4 style="font-size:15px; font-weight:800; color:#0F172A; margin:0 0 12px;"><i class="fas fa-pen-nib" style="color:#009EAE; margin-right:6px;" aria-hidden="true"></i>Start a Discussion or Ask Teacher</h4>
+    <div class="scd-two-col">
+      <div class="form-group">
+        <label style="font-size:12.5px; font-weight:700; color:#334155;">Topic / Title</label>
+        {{ question_form.title }}
+      </div>
+      <div class="form-group">
+        <label style="font-size:12.5px; font-weight:700; color:#334155;">Subject</label>
+        {{ question_form.subject }}
+      </div>
+    </div>
+    <div class="form-group">
+      <label style="font-size:12.5px; font-weight:700; color:#334155;">Question / Discussion Details</label>
+      {{ question_form.question_text }}
+    </div>
+    <div class="form-group">
+      <label style="font-size:12.5px; font-weight:700; color:#334155;">Optional Attachment (PDF, Doc, Image &mdash; max 15 MB)</label>
+      <div class="scd-dropzone">
+        <input type="file" name="attachment_file" class="scd-dropzone__input js-scd-file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.png,.jpg,.jpeg,.webp">
+        <div class="scd-dropzone__icon"><i class="fas fa-paperclip" aria-hidden="true"></i></div>
+        <div class="scd-dropzone__title">Drag &amp; drop a file here, or click to choose file</div>
+        <div class="scd-dropzone__hint">Optional: Attach notes, screenshot, or PDF reference (max 15 MB)</div>
+        <span class="scd-dropzone__filename"><i class="fas fa-check-circle" aria-hidden="true"></i> <span class="js-scd-filename"></span></span>
+      </div>
+    </div>
+    <div style="padding-top:4px;">
+      <button type="submit" class="btn btn-primary" style="padding:10px 18px;">
+        <i class="fas fa-paper-plane" aria-hidden="true"></i> Post Discussion
+      </button>
+    </div>
+  </form>
+
+  {% for q in discussions %}
+  <div class="scd-thread-card {% if q.is_pinned %}scd-thread-card--pinned{% endif %}">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+      <div style="display:flex; gap:11px; align-items:flex-start;">
+        <span class="scd-avatar">{{ q.student.first_name|slice:":1" }}{{ q.student.last_name|slice:":1" }}</span>
+        <div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:3px;">
+            {% if q.is_pinned %}<span class="badge badge-gold">Pinned</span>{% endif %}
+            {% if q.subject %}<span class="badge badge-blue">{{ q.subject.name }}</span>{% endif %}
+            {% if q.title %}<strong style="font-size:15.5px; color:#0F172A;">{{ q.title }}</strong>{% endif %}
+          </div>
+          <div style="font-size:12px; color:#64748B;">Posted by <strong>{{ q.student.full_name }}</strong> &middot; {{ q.created_at|date:"d M Y, h:i A" }}</div>
+        </div>
+      </div>
+
+      {% if q.file_data %}
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        {% if 'pdf' in q.file_mime_type|lower or 'image' in q.file_mime_type|lower or '.pdf' in q.file_name|lower %}
+        <button type="button" class="btn btn-secondary btn-sm js-preview-material"
+          data-title="{{ q.title|default:q.file_name|escapejs }}"
+          data-mime="{% if q.file_mime_type %}{{ q.file_mime_type|escapejs }}{% else %}application/pdf{% endif %}"
+          data-url="{% url 'portal:student_download_discussion_attachment' q.pk %}?disposition=inline"
+          data-download="{% url 'portal:student_download_discussion_attachment' q.pk %}">
+          <i class="fas fa-eye" aria-hidden="true"></i> View
+        </button>
+        {% endif %}
+        <a href="{% url 'portal:student_download_discussion_attachment' q.pk %}" class="btn btn-secondary btn-sm">
+          <i class="fas fa-paperclip" aria-hidden="true"></i> {{ q.file_name }}
+        </a>
+      </div>
+      {% endif %}
+    </div>
+
+    <p style="font-size:14px; color:#1E293B; margin:12px 0; line-height:1.55;">{{ q.question_text }}</p>
+
+    {% if q.teacher_reply %}
+    <div style="padding:11px 14px; border-radius:10px; background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #16A34A; font-size:13px; margin-bottom:10px;">
+      <strong><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i> {{ q.replied_by.full_name|default:classroom.teacher.full_name }} (Teacher):</strong>
+      <p style="margin:4px 0 0; color:#166534;">{{ q.teacher_reply }}</p>
+    </div>
+    {% endif %}
+
+    {% if q.comments.all %}
+    <div class="scd-comment-list">
+      {% for c in q.comments.all %}
+      <div class="scd-comment-item">
+        <strong>{{ c.author_display_name }}</strong>
+        <small style="color:#64748B;">({{ c.created_at|date:"d M Y, h:i A" }})</small>:
+        {{ c.body }}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="{% url 'portal:student_post_discussion_comment' classroom.pk q.pk %}" style="display:flex; gap:8px; margin-top:12px;">
+      {% csrf_token %}
+      <input type="text" name="body" required maxlength="1200" class="form-control" placeholder="Write a reply or follow-up comment…">
+      <button type="submit" class="btn btn-secondary" style="padding:8px 16px; font-size:12.5px; flex-shrink:0;">Reply</button>
+    </form>
+  </div>
+  {% empty %}
+  <div style="text-align:center; padding:28px 16px; color:#64748B; background:#F8FAFC; border-radius:12px; border:1px dashed #CBD5E1;">
+    No discussions in this classroom yet. Ask the first question above!
+  </div>
+  {% endfor %}
+</div>
+
+{# ── SECTION 6: ANNOUNCEMENTS (NOTICE BOARD + PDF/IMAGE SLIDE PREVIEW) ─────── #}
+{% elif active_tab == 'announcements' %}
+<div class="card">
+  <div class="scd-section-head">
+    <h3><i class="fas fa-bullhorn" style="color:#D97706;" aria-hidden="true"></i> Announcements &amp; Notice Board ({{ announcements|length }})</h3>
+  </div>
+  {% for ann in announcements %}
+  <article class="scd-notice-card {% if ann.is_pinned %}scd-notice-card--pinned{% endif %}">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+      <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:5px;">
+          {% if ann.is_pinned %}<span class="badge badge-gold"><i class="fas fa-thumbtack" aria-hidden="true"></i> Pinned Important</span>{% else %}<span class="badge badge-blue">Notice</span>{% endif %}
+          <span style="font-size:12px; color:#64748B;">{{ ann.published_at|default:ann.created_at|date:"d M Y, h:i A" }}</span>
+        </div>
+        <h4 style="margin:0; font-size:16.5px; font-weight:800; color:#0F172A;">{{ ann.title }}</h4>
+        <div style="font-size:12.5px; color:#64748B; margin-top:3px;">
+          Issued by <strong>{{ ann.author_display_name }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <p style="font-size:14px; color:#334155; margin:12px 0 0; line-height:1.6; white-space:pre-line;">{{ ann.message }}</p>
+
+    {% if ann.attachment_data %}
+    <div class="scd-notice-preview">
+      <div class="scd-notice-preview__bar">
+        <span><i class="fas fa-file-alt" style="color:#009EAE; margin-right:6px;" aria-hidden="true"></i>{{ ann.attachment_name }}{% if ann.attachment_size %} &middot; {{ ann.attachment_size|filesizeformat }}{% endif %}</span>
+      </div>
+
+      {% if 'pdf' in ann.attachment_mime|lower or '.pdf' in ann.attachment_name|lower %}
+        <iframe
+          src="{% url 'portal:student_download_announcement_attachment' ann.pk %}?disposition=inline#toolbar=0&view=FitH"
+          title="{{ ann.title }} — PDF Notice Preview"
+          class="scd-notice-preview__frame"></iframe>
+        <div class="scd-notice-actions">
+          <button type="button" class="btn btn-secondary btn-sm js-preview-material"
+            data-title="{{ ann.title|escapejs }}"
+            data-mime="application/pdf"
+            data-url="{% url 'portal:student_download_announcement_attachment' ann.pk %}?disposition=inline"
+            data-download="{% url 'portal:student_download_announcement_attachment' ann.pk %}">
+            <i class="fas fa-expand" aria-hidden="true"></i> View Full PDF
+          </button>
+          <a href="{% url 'portal:student_download_announcement_attachment' ann.pk %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-download" aria-hidden="true"></i> Download Notice PDF
+          </a>
+        </div>
+      {% elif 'image' in ann.attachment_mime|lower or '.png' in ann.attachment_name|lower or '.jpg' in ann.attachment_name|lower or '.jpeg' in ann.attachment_name|lower or '.webp' in ann.attachment_name|lower or '.gif' in ann.attachment_name|lower %}
+        <div class="scd-notice-preview__img-wrap">
+          <img
+            src="{% url 'portal:student_download_announcement_attachment' ann.pk %}?disposition=inline"
+            alt="{{ ann.title }}"
+            class="scd-notice-preview__img js-preview-material"
+            data-title="{{ ann.title|escapejs }}"
+            data-mime="image/png"
+            data-url="{% url 'portal:student_download_announcement_attachment' ann.pk %}?disposition=inline"
+            data-download="{% url 'portal:student_download_announcement_attachment' ann.pk %}">
+        </div>
+        <div class="scd-notice-actions">
+          <button type="button" class="btn btn-secondary btn-sm js-preview-material"
+            data-title="{{ ann.title|escapejs }}"
+            data-mime="image/png"
+            data-url="{% url 'portal:student_download_announcement_attachment' ann.pk %}?disposition=inline"
+            data-download="{% url 'portal:student_download_announcement_attachment' ann.pk %}">
+            <i class="fas fa-eye" aria-hidden="true"></i> View Image
+          </button>
+          <a href="{% url 'portal:student_download_announcement_attachment' ann.pk %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-download" aria-hidden="true"></i> Download Image
+          </a>
+        </div>
+      {% else %}
+        <div class="scd-notice-actions">
+          <a href="{% url 'portal:student_download_announcement_attachment' ann.pk %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-download" aria-hidden="true"></i> Download Attachment ({{ ann.attachment_name }})
+          </a>
+        </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </article>
+  {% empty %}
+  <div style="text-align:center; padding:28px 16px; color:#64748B; background:#F8FAFC; border-radius:12px; border:1px dashed #CBD5E1;">
+    No published announcements right now.
+  </div>
+  {% endfor %}
+</div>
+
+{# ── SECTION 7: MY RESULTS ─────────────────────────────────────────────────── #}
+{% elif active_tab == 'results' %}
+<div class="card">
+  <h3 style="font-size:16px; margin-bottom:14px;">My Results ({{ student_results|length }})</h3>
+  {% for card in student_results %}
+  <div class="scd-result-card" style="margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+      <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
+          <span class="badge badge-blue">{{ card.assessment.academic_session }}</span>
+          <span class="badge badge-green">{{ card.assessment.result_type_label }}</span>
+          {% if card.assessment.term_or_semester %}<span class="badge badge-gold">{{ card.assessment.term_or_semester }}</span>{% endif %}
+        </div>
+        <h4 style="margin:0; font-size:16px; color:#0F172A;">{{ card.assessment.exam_name }}</h4>
+        <small style="color:#64748B;">Published on {{ card.assessment.publication_date|date:"d M Y" }}</small>
+      </div>
+      <div style="text-align:right;">
+        <span class="badge {% if card.pass_status == 'Pass' %}badge-green{% elif card.pass_status == 'Fail' %}badge-red{% else %}badge-gold{% endif %}" style="font-size:13px; padding:5px 12px;">
+          {{ card.pass_status }} &middot; Grade {{ card.grade }}
+        </span>
+        <div style="font-size:13px; font-weight:700; color:#0F172A; margin-top:4px;">
+          {{ card.total_obtained }} / {{ card.total_max }} ({{ card.percentage }}%)
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Max Marks</th>
+            <th>Passing Marks</th>
+            <th>Marks Obtained</th>
+            <th>Status</th>
+            <th>Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in card.subject_rows %}
+          <tr>
+            <td><strong>{{ row.subject_name }}</strong></td>
+            <td>{{ row.max_marks }}</td>
+            <td>{{ row.passing_marks }}</td>
+            <td><strong>{% if row.marks_obtained != None %}{{ row.marks_obtained }}{% else %}Not Entered{% endif %}</strong></td>
+            <td>
+              {% if row.passed == True %}
+                <span class="badge badge-green">Pass</span>
+              {% elif row.passed == False %}
+                <span class="badge badge-red">Fail</span>
+              {% else %}
+                <span class="badge badge-gold">Pending</span>
+              {% endif %}
+            </td>
+            <td style="font-size:12.5px; color:#475569;">{{ row.remarks|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% empty %}
+  <p style="color:#64748B;">No published results available for this classroom yet.</p>
+  {% endfor %}
+</div>
+
+{# ── SECTION 8: MY ATTENDANCE ──────────────────────────────────────────────── #}
+{% elif active_tab == 'attendance' %}
+<div class="card">
+  <div class="scd-att-hero">
+    <div class="scd-att-ring-wrap">
+      <div class="scd-att-ring" style="--att-pct:{% if attendance_ctx.overall.attendance_percentage != None %}{{ attendance_ctx.overall.attendance_percentage }}{% else %}0{% endif %}%;">
+        <div class="scd-att-ring__inner">
+          {% if attendance_ctx.overall.attendance_percentage != None %}
+            {{ attendance_ctx.overall.attendance_percentage }}%
+          {% else %}
+            &mdash;
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:17.5px; font-weight:800; margin:0 0 4px; color:#0F172A;">My Attendance &mdash; {{ classroom.name }}</h3>
+        <div style="font-size:13px; color:#475569;">
+          Classroom Code: <code>{{ classroom.class_code }}</code>
+          &middot; Academic Session: <strong>{{ attendance_ctx.academic_session }}</strong>
+        </div>
+        <div style="font-size:12px; color:#64748B; margin-top:4px;">
+          Calculated from the start of the batch across all Conducted &amp; Attendance Completed sessions regardless of joining date (Present Sessions &divide; Total Sessions &times; 100). Unconducted, Cancelled, and Pending sessions are excluded.
+        </div>
+      </div>
+    </div>
+
+    {% if attendance_ctx.overall.total_recorded > 0 %}
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <span class="badge {% if attendance_ctx.overall.attendance_percentage >= attendance_ctx.policy_overall_min %}badge-green{% elif attendance_ctx.overall.attendance_percentage >= 50 %}badge-gold{% else %}badge-red{% endif %}" style="font-size:13.5px; padding:7px 14px;">
+          Attendance: {{ attendance_ctx.overall.attendance_percentage }}%
+        </span>
+        <span class="badge {% if attendance_ctx.overall_eligibility_met %}badge-green{% else %}badge-red{% endif %}" style="font-size:12.5px; padding:6px 12px;">
+          {% if attendance_ctx.overall_eligibility_met %}
+            Requirement Met (Min {{ attendance_ctx.policy_overall_min }}%)
+          {% elif attendance_ctx.overall.requirement_met == False %}
+            Overall Not Met (Min {{ attendance_ctx.policy_overall_min }}%)
+          {% else %}
+            Subject Requirement Not Met
+          {% endif %}
+        </span>
+      </div>
+    {% else %}
+    <span class="badge badge-blue" style="font-size:12.5px; padding:7px 14px;">No attendance recorded yet</span>
+    {% endif %}
+  </div>
+
+  <div class="scd-overview-stats" style="grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));">
+    <div class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Total Sessions</div>
+        <div class="scd-stat-box__val">{{ attendance_ctx.overall.total_sessions }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#F1F5F9; color:#334155;"><i class="fas fa-clipboard-list" aria-hidden="true"></i></span>
+    </div>
+    <div class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Present Sessions</div>
+        <div class="scd-stat-box__val" style="color:#047857;">{{ attendance_ctx.overall.present_sessions }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#DCFCE7; color:#047857;"><i class="fas fa-check-circle" aria-hidden="true"></i></span>
+    </div>
+    <div class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Absent Sessions</div>
+        <div class="scd-stat-box__val" style="color:#B91C1C;">{{ attendance_ctx.overall.absent_sessions }}</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#FEE2E2; color:#B91C1C;"><i class="fas fa-times-circle" aria-hidden="true"></i></span>
+    </div>
+    <div class="scd-stat-box">
+      <div>
+        <div class="scd-stat-box__label">Minimum Policy</div>
+        <div class="scd-stat-box__val">{{ attendance_ctx.policy_overall_min }}%</div>
+      </div>
+      <span class="scd-stat-box__icon" style="background:#EFF6FF; color:#1D4ED8;"><i class="fas fa-shield-alt" aria-hidden="true"></i></span>
+    </div>
+  </div>
+
+  {% if attendance_ctx.subject_summaries %}
+  <div style="margin-bottom:22px;">
+    <h4 style="font-size:15px; font-weight:800; margin:0 0 10px; color:#0F172A;">Subject-wise Summary &amp; Minimum Requirement</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Conducted</th>
+            <th>Present</th>
+            <th>Absent</th>
+            <th>Min Required</th>
+            <th>Progress</th>
+            <th>Percentage &amp; Remarks</th>
+            <th>Eligibility</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sub_row in attendance_ctx.subject_summaries %}
+          <tr>
+            <td><strong>{{ sub_row.subject_name }}</strong></td>
+            <td>{{ sub_row.metrics.total_recorded }}</td>
+            <td><span style="color:#047857; font-weight:600;">{{ sub_row.metrics.present }}</span></td>
+            <td><span style="color:#B91C1C; font-weight:600;">{{ sub_row.metrics.absent }}</span></td>
+            <td><strong>{{ sub_row.metrics.min_required_percentage }}%</strong></td>
+            <td>
+              <div class="scd-progress-track">
+                <div class="scd-progress-fill" style="width:{% if sub_row.metrics.attendance_percentage != None %}{{ sub_row.metrics.attendance_percentage }}{% else %}0{% endif %}%;"></div>
+              </div>
+            </td>
+            <td>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong>
+                  {% if sub_row.metrics.attendance_percentage != None %}
+                    {{ sub_row.metrics.attendance_percentage }}%
+                  {% else %}
+                    &mdash;
+                  {% endif %}
+                </strong>
+                {% if sub_row.remark_entries %}
+                <span style="font-size:11.5px; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:6px; padding:2px 7px;">
+                  <strong>Remarks:</strong>
+                  {% for rm in sub_row.remark_entries|slice:":2" %}{{ rm.date|date:"d M" }}: {{ rm.remarks }}{% if not forloop.last %}; {% endif %}{% endfor %}
+                </span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              {% if sub_row.metrics.requirement_met == True %}
+                <span class="badge badge-green">Met</span>
+              {% elif sub_row.metrics.requirement_met == False %}
+                <span class="badge badge-red">Not Met</span>
+              {% else %}
+                <span class="badge badge-gray">&mdash;</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if attendance_ctx.daily_summaries %}
+  <div style="margin-bottom:22px;">
+    <h4 style="font-size:15px; font-weight:800; margin:0 0 10px; color:#0F172A;">Daily Attendance Summary</h4>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      {% for ds in attendance_ctx.daily_summaries|slice:":10" %}
+      <div style="padding:8px 12px; border:1px solid #E2E8F0; border-radius:10px; background:#F8FAFC; font-size:12px;">
+        <strong>{{ ds.date|date:"d M Y" }}</strong> &middot;
+        <span class="badge {% if ds.metrics.day_present %}badge-green{% else %}badge-red{% endif %}" style="font-size:10.5px; padding:2px 7px;">
+          {% if ds.metrics.day_present %}Attended{% else %}Absent{% endif %}
+        </span>
+        <span style="color:#64748B;">({{ ds.metrics.present_sessions }}/{{ ds.metrics.total_sessions }} sessions)</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div>
+    <h4 style="font-size:15px; font-weight:800; margin:0 0 10px; color:#0F172A;">Date-wise Attendance History</h4>
+    <form method="get" class="scd-filter-bar">
+      <input type="hidden" name="tab" value="attendance">
+      <div class="scd-filter-field" style="max-width:190px;">
+        <label for="id-stu-att-date">Date</label>
+        <input id="id-stu-att-date" type="date" name="att_date" value="{{ attendance_ctx.filter_date }}" class="form-control">
+      </div>
+      <div class="scd-filter-field" style="max-width:220px;">
+        <label for="id-stu-att-subj">Subject</label>
+        <select id="id-stu-att-subj" name="att_subj" class="form-control">
+          <option value="">All Subjects</option>
+          {% for sub in classroom_subjects %}
+          <option value="{{ sub.pk }}" {% if attendance_ctx.filter_subject == sub.pk|stringformat:"s" %}selected{% endif %}>{{ sub.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="submit" class="btn btn-primary" style="padding:8px 16px;">Filter</button>
+        {% if attendance_ctx.filter_date or attendance_ctx.filter_subject %}
+        <a href="?tab=attendance" class="btn btn-secondary" style="padding:8px 14px;">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Subject</th>
+            <th>Status</th>
+            <th>Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in attendance_ctx.records %}
+          <tr>
+            <td><strong>{{ rec.session.attendance_date|date:"d M Y" }}</strong></td>
+            <td>
+              <strong>{{ rec.session.display_subject }}</strong>
+              {% if rec.session.notes %}<div style="font-size:12px; color:#0F766E; font-weight:600; margin-top:2px;"><i class="fas fa-tag" aria-hidden="true"></i> Topic: {{ rec.session.notes }}</div>{% endif %}
+              {% if rec.session.taken_by %}<div style="font-size:11.5px; color:#64748B; margin-top:2px;">{{ rec.session.taken_by.full_name }}</div>{% endif %}
+            </td>
+            <td>
+              <span class="badge {% if rec.status == 'present' %}badge-green{% else %}badge-red{% endif %}">
+                {{ rec.get_status_display }}
+              </span>
+            </td>
+            <td style="font-size:12.5px; color:#475569;">{{ rec.remarks|default:"—" }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="4" style="text-align:center; color:#64748B; padding:20px;">
+              No attendance records match the current filter.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
+
+{# ── SECTION 9: CLASSMATES ─────────────────────────────────────────────────── #}
+{% elif active_tab == 'classmates' %}
+<div class="card">
+  <div class="scd-section-head">
+    <h3><i class="fas fa-user-friends" style="color:#7C3AED;" aria-hidden="true"></i> Enrolled Classmates ({{ classmates|length }})</h3>
+    {% if classmates %}
+    <div style="min-width:240px; flex:0 1 300px;">
+      <input type="search" id="scdMateSearchInput" class="form-control" placeholder="Search classmates by name, roll or ID…" aria-label="Search Classmates" style="padding:7px 12px; font-size:13px;">
+    </div>
+    {% endif %}
+  </div>
+
+  {% if classmates %}
+  <div class="scd-mate-grid" id="scdMateGrid">
+    {% for c in classmates %}
+    <div class="scd-mate-card" data-mate-search="{{ c.student.full_name|lower }} {{ c.student.member_id|lower }} {{ c.student.roll_number|default:''|lower }} {{ c.student.department.name|default:''|lower }} {{ c.student.course.name|default:''|lower }}">
+      <span class="scd-avatar" style="width:44px; height:44px; font-size:14px;">
+        {% if c.student.photo %}
+          <img src="{{ c.student.photo.url }}" alt="{{ c.student.full_name }}">
+        {% else %}
+          {{ c.student.first_name|slice:":1" }}{{ c.student.last_name|slice:":1" }}
+        {% endif %}
+      </span>
+      <div style="min-width:0; flex:1;">
+        <strong style="font-size:14.5px; color:#0F172A; display:block;">{{ c.student.full_name }}</strong>
+        <div style="font-size:12px; color:#475569; margin-top:2px;">
+          <code>{{ c.student.member_id }}</code>
+          {% if c.student.roll_number %} &middot; <span class="badge badge-blue">Roll {{ c.student.roll_number }}</span>{% endif %}
+        </div>
+        {% if c.student.department or c.student.course %}
+        <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:7px;">
+          {% if c.student.department %}<span class="badge badge-gray">{{ c.student.department.name }}</span>{% endif %}
+          {% if c.student.course %}<span class="badge badge-green">{{ c.student.course.name }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div style="text-align:center; padding:28px 16px; color:#64748B; background:#F8FAFC; border-radius:12px; border:1px dashed #CBD5E1;">
+    No other classmates are enrolled in this classroom yet.
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+</div><!-- /.scd-workspace__main -->
+</div><!-- /.scd-workspace -->
+</div><!-- /.scd-page -->
+
+{# ── MATERIAL & ATTACHMENT PREVIEW MODAL ───────────────────────────────────── #}
+<div id="scd-preview-modal" class="scd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="scd-preview-title">
+  <div class="scd-modal">
+    <div class="scd-modal__head">
+      <strong id="scd-preview-title" style="font-size:15px; color:#0F172A;">Preview</strong>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <a id="scd-preview-download" href="#" class="btn btn-primary" style="padding:6px 12px; font-size:12px;">Download</a>
+        <button type="button" id="scd-preview-close" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0; font-size:19px; line-height:1;" aria-label="Close Preview" title="Close">&times;</button>
+      </div>
+    </div>
+    <div id="scd-preview-body" class="scd-modal__body"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    document.querySelectorAll('.scd-dropzone').forEach(function (zone) {
+      var input = zone.querySelector('.js-scd-file');
+      var nameEl = zone.querySelector('.js-scd-filename');
+      if (!input || !nameEl) return;
+
+      function updateFileDisplay() {
+        var file = input.files && input.files[0];
+        if (file) {
+          nameEl.textContent = file.name;
+          zone.classList.add('has-file');
+        } else {
+          nameEl.textContent = '';
+          zone.classList.remove('has-file');
+        }
+      }
+
+      input.addEventListener('change', updateFileDisplay);
+      zone.addEventListener('dragover', function (ev) {
+        ev.preventDefault();
+        zone.classList.add('is-dragover');
+      });
+      ['dragleave', 'drop'].forEach(function (evtName) {
+        zone.addEventListener(evtName, function () {
+          zone.classList.remove('is-dragover');
+        });
+      });
+    });
+
+    var mateSearch = document.getElementById('scdMateSearchInput');
+    if (mateSearch) {
+      mateSearch.addEventListener('input', function () {
+        var q = (mateSearch.value || '').trim().toLowerCase();
+        document.querySelectorAll('#scdMateGrid .scd-mate-card').forEach(function (card) {
+          var hay = card.getAttribute('data-mate-search') || '';
+          card.style.display = !q || hay.indexOf(q) !== -1 ? '' : 'none';
+        });
+      });
+    }
+
+    var modal = document.getElementById('scd-preview-modal');
+    var modalTitle = document.getElementById('scd-preview-title');
+    var modalBody = document.getElementById('scd-preview-body');
+    var modalDl = document.getElementById('scd-preview-download');
+    var closeBtn = document.getElementById('scd-preview-close');
+
+    if (modal && modalBody && closeBtn) {
+      function closePreview() {
+        modal.classList.remove('is-open');
+        modalBody.innerHTML = '';
+      }
+
+      document.querySelectorAll('.js-preview-material').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var title = btn.getAttribute('data-title') || 'Preview';
+          var mime = (btn.getAttribute('data-mime') || '').toLowerCase();
+          var url = btn.getAttribute('data-url') || '';
+          var dl = btn.getAttribute('data-download') || '#';
+
+          modalTitle.textContent = title;
+          modalDl.setAttribute('href', dl);
+          modalBody.innerHTML = '';
+
+          if (mime.indexOf('image/') === 0) {
+            var img = document.createElement('img');
+            img.src = url;
+            img.alt = title;
+            img.style.maxWidth = '100%';
+            img.style.maxHeight = '70vh';
+            modalBody.appendChild(img);
+          } else {
+            var frame = document.createElement('iframe');
+            frame.src = url;
+            frame.title = title;
+            frame.className = 'scd-modal__frame';
+            modalBody.appendChild(frame);
+          }
+          modal.classList.add('is-open');
+        });
+      });
+
+      closeBtn.addEventListener('click', closePreview);
+      modal.addEventListener('click', function (ev) {
+        if (ev.target === modal) closePreview();
+      });
+    }
+
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest('#scdMobileNavToggle');
+      if (!btn) return;
+      var card = document.getElementById('scdNavCard');
+      if (!card) return;
+      var isOpen = card.classList.toggle('is-mobile-open');
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+  })();
+</script>
 {% endblock %}

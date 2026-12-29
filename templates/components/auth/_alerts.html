@@ -1,7 +1,8 @@
 {% if messages %}
   {% for message in messages %}
-    <div class="auth-alert {% if 'error' in message.tags %}error{% elif 'success' in message.tags %}success{% elif 'warning' in message.tags %}warning{% endif %}" role="status">
-      <span>{{ message }}</span>
+    <div class="auth-alert {% if 'error' in message.tags %}error{% elif 'success' in message.tags %}success{% elif 'warning' in message.tags %}warning{% endif %}" role="status" data-auto-dismiss="4000">
+      <span class="auth-alert__text">{{ message }}</span>
+      <button type="button" class="auth-alert__close" aria-label="Dismiss notification">&times;</button>
     </div>
   {% endfor %}
 {% endif %}

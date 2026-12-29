@@ -3,29 +3,264 @@
 {% block nav_classrooms %}active{% endblock %}
 {% block page_heading %}My Classrooms &amp; Study Materials{% endblock %}
 
+{% block extra_css %}
+<style>
+  .sc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+  }
+
+  .sc-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 0;
+  }
+
+  .sc-teachers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .sc-teacher-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+  }
+
+  .sc-card.has-open-menu {
+    position: relative;
+    z-index: 50;
+  }
+
+  .sc-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid #F1F5F9;
+  }
+
+  .sc-action-btn--primary {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    background: linear-gradient(135deg, #009EAE 0%, #0E7490 100%);
+    border: 1px solid #009EAE;
+    color: #FFFFFF;
+    transition: all 0.16s ease;
+    text-align: center;
+  }
+
+  .sc-action-btn--primary:hover {
+    background: #0E7490;
+    border-color: #0E7490;
+    color: #FFFFFF;
+    transform: translateY(-1px);
+  }
+
+  .sc-quick-menu {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .sc-quick-trigger {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 1px solid #CBD5E1;
+    background: #F8FAFC;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.16s ease;
+  }
+
+  .sc-quick-trigger::-webkit-details-marker {
+    display: none;
+  }
+
+  .sc-quick-trigger:hover,
+  .sc-quick-menu[open] .sc-quick-trigger {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    color: #0F766E;
+  }
+
+  .sc-quick-caret {
+    font-size: 10px;
+    transition: transform 0.16s ease;
+  }
+
+  .sc-quick-menu[open] .sc-quick-caret {
+    transform: rotate(180deg);
+  }
+
+  .sc-quick-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(300px, 84vw);
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 14px;
+    padding: 10px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    z-index: 60;
+  }
+
+  .sc-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #0F172A;
+    transition: all 0.14s ease;
+    text-align: left;
+  }
+
+  .sc-action-btn:hover {
+    border-color: #009EAE;
+    background: #F0FDFA;
+    color: #0F766E;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap:16px;">
+<div class="sc-grid">
   {% for e in enrollments %}
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
-      <div>
-        <h3 style="font-size:16px; font-weight:700;">{{ e.classroom.name }}</h3>
-        <small style="color:#64748b;">{{ e.classroom.subject|default:"General" }}{% if e.classroom.section %} · {{ e.classroom.section }}{% endif %}</small>
+  <div class="card sc-card">
+    <div>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+        <div>
+          <h3 style="font-size:16.5px; font-weight:700; color:#0F172A; margin:0 0 2px;">{{ e.classroom.name }}</h3>
+          <small style="color:#64748B;">{{ e.classroom.subject|default:"General" }}{% if e.classroom.section %} &middot; {{ e.classroom.section }}{% endif %}</small>
+        </div>
+        <span class="badge badge-blue">{{ e.classroom.class_code }}</span>
       </div>
-      <span class="badge badge-blue">{{ e.classroom.class_code }}</span>
+      <div style="font-size:13px; color:#475569;">
+        <div>Lead Teacher: <strong>{{ e.classroom.teacher.full_name }}</strong> &middot; Materials: <strong>{{ e.classroom.material_count }}</strong></div>
+        {% if e.classroom.teacher_assignments.all %}
+        <div class="sc-teachers">
+          {% for ta in e.classroom.teacher_assignments.all %}
+          <span class="sc-teacher-pill">{{ ta.teacher.full_name }}{% if ta.subject %} ({{ ta.subject.name }}){% endif %}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
     </div>
-    <p style="font-size:13px; color:#475569; margin-bottom:12px;">
-      Teacher: <strong>{{ e.classroom.teacher.full_name }}</strong><br>
-      Materials: <strong>{{ e.classroom.material_count }}</strong>
-    </p>
-    <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}" class="btn btn-primary btn-sm" style="width:100%;">
-      Open Classroom &amp; Materials
-    </a>
+
+    <div class="sc-actions">
+      <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=overview" class="sc-action-btn--primary">
+        <i class="fas fa-compass" aria-hidden="true"></i> Open Classroom
+      </a>
+      <details class="sc-quick-menu">
+        <summary class="sc-quick-trigger">
+          <i class="fas fa-th-large" aria-hidden="true"></i> Sections <i class="fas fa-chevron-down sc-quick-caret" aria-hidden="true"></i>
+        </summary>
+        <div class="sc-quick-popover">
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=materials" class="sc-action-btn">
+            <i class="fas fa-book-open" style="color:#0284C7;" aria-hidden="true"></i> Study Materials
+          </a>
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=schedule" class="sc-action-btn">
+            <i class="fas fa-calendar-alt" style="color:#059669;" aria-hidden="true"></i> Class Schedule
+          </a>
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=attendance" class="sc-action-btn">
+            <i class="fas fa-user-check" style="color:#0F766E;" aria-hidden="true"></i> My Attendance
+          </a>
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=results" class="sc-action-btn">
+            <i class="fas fa-award" style="color:#B45309;" aria-hidden="true"></i> My Results
+          </a>
+          {% if e.classroom.allow_submit_assignments %}
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=assignments" class="sc-action-btn">
+            <i class="fas fa-file-upload" style="color:#009EAE;" aria-hidden="true"></i> Assignments
+          </a>
+          {% endif %}
+          {% if e.classroom.allow_ask_questions %}
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=discussions" class="sc-action-btn">
+            <i class="fas fa-comments" style="color:#2563EB;" aria-hidden="true"></i> Discussions
+          </a>
+          {% endif %}
+          {% if e.classroom.allow_view_announcements %}
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=announcements" class="sc-action-btn">
+            <i class="fas fa-bullhorn" style="color:#D97706;" aria-hidden="true"></i> Announcements
+          </a>
+          {% endif %}
+          {% if e.classroom.allow_view_classmates %}
+          <a href="{% url 'portal:student_classroom_detail' e.classroom.pk %}?tab=classmates" class="sc-action-btn">
+            <i class="fas fa-user-friends" style="color:#7C3AED;" aria-hidden="true"></i> Classmates
+          </a>
+          {% endif %}
+        </div>
+      </details>
+    </div>
   </div>
   {% empty %}
   <div class="card">
-    <p style="color:#64748b;">You have not been added to any classroom yet. Your teachers can enroll you in their classes.</p>
+    <p style="color:#64748b; margin:0;">You have not been added to any classroom yet. Your teachers can enroll you in their classes.</p>
   </div>
   {% endfor %}
 </div>
+
+<script>
+(function () {
+  var menus = document.querySelectorAll('.sc-quick-menu');
+  menus.forEach(function (menu) {
+    menu.addEventListener('toggle', function () {
+      var card = menu.closest('.sc-card');
+      if (menu.open) {
+        menus.forEach(function (other) {
+          if (other !== menu) other.removeAttribute('open');
+        });
+        if (card) card.classList.add('has-open-menu');
+      } else if (card) {
+        card.classList.remove('has-open-menu');
+      }
+    });
+  });
+  document.addEventListener('click', function (ev) {
+    menus.forEach(function (menu) {
+      if (menu.open && !menu.contains(ev.target)) menu.removeAttribute('open');
+    });
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') {
+      menus.forEach(function (menu) {
+        if (menu.open) menu.removeAttribute('open');
+      });
+    }
+  });
+})();
+</script>
 {% endblock %}

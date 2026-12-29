@@ -31,7 +31,20 @@ document.addEventListener('DOMContentLoaded', function() {
   initializeButtonEffects();
   initializeHamburger();
   initializeScrollEffects();
+  initializePublicMessages();
 });
+
+function initializePublicMessages() {
+  const queue = document.getElementById('dgPublicMessageQueue');
+  if (!queue) return;
+  queue.querySelectorAll('[data-dg-toast-message]').forEach((item, idx) => {
+    const msg = item.getAttribute('data-dg-toast-message');
+    const level = item.getAttribute('data-dg-toast-level') || 'info';
+    if (msg) {
+      setTimeout(() => showNotification(msg, level), idx * 120);
+    }
+  });
+}
 
 
 /**
@@ -217,7 +230,7 @@ function showNotification(message, type = 'info') {
   setTimeout(() => {
     notification.classList.remove('show');
     setTimeout(() => notification.remove(), 300);
-  }, 5000);
+  }, 4000);
 }
 
 function getNotificationIcon(type) {

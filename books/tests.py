@@ -138,23 +138,23 @@ class Module1BooksAndScanTests(TestCase):
 
 class PairedBookStickerLayoutTests(SimpleTestCase):
     def test_required_bulk_page_counts(self):
-        for copy_count, expected_pages in ((1, 1), (20, 1), (21, 2), (40, 2), (115, 6)):
+        for copy_count, expected_pages in ((1, 1), (10, 1), (11, 2), (20, 2), (105, 11)):
             with self.subTest(copy_count=copy_count):
                 layout = calculate_label_layout(copy_count)
                 self.assertEqual(layout["page_count"], expected_pages)
-                self.assertEqual(layout["page_capacity"], 20)
-                self.assertEqual(layout["copy_size_mm"], (28.0, 25.0))
-                self.assertEqual(layout["book_size_mm"], (65.0, 25.0))
+                self.assertEqual(layout["page_capacity"], 10)
+                self.assertEqual(layout["copy_size_mm"], (27.0, 37.0))
+                self.assertEqual(layout["book_size_mm"], (108.0, 37.0))
 
-    def test_default_page_uses_twenty_horizontal_sticker_pairs(self):
-        layout = calculate_label_layout(20)
-        self.assertEqual(layout["page_capacity"], 20)
-        self.assertEqual((layout["columns"], layout["rows"]), (2, 10))
+    def test_default_page_uses_ten_horizontal_sticker_pairs(self):
+        layout = calculate_label_layout(10)
+        self.assertEqual(layout["page_capacity"], 10)
+        self.assertEqual((layout["columns"], layout["rows"]), (2, 5))
 
     def test_label_dimensions_are_fixed(self):
-        layout = calculate_label_layout(21)
-        self.assertEqual(layout["copy_size_mm"], (28.0, 25.0))
-        self.assertEqual(layout["book_size_mm"], (65.0, 25.0))
+        layout = calculate_label_layout(11)
+        self.assertEqual(layout["copy_size_mm"], (27.0, 37.0))
+        self.assertEqual(layout["book_size_mm"], (108.0, 37.0))
         self.assertEqual(layout["page_count"], 2)
 
 
@@ -203,9 +203,9 @@ class PairedBookStickerViewTests(TestCase):
         self.assertEqual(book_sticker.call_count, 1)
         self.assertEqual(barcode.call_args.args[0], self.copy.copy_id)
         self.assertEqual(barcode.call_args.kwargs, {
-            "module_height": 6.5,
-            "module_width": 0.28,
-            "quiet_zone": 1.0,
+            "module_height": 11.5,
+            "module_width": 0.60,
+            "quiet_zone": 2.5,
         })
 
     def test_six_physical_books_render_six_of_each_sticker_type(self):
@@ -297,13 +297,25 @@ class PairedBookStickerViewTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["copy_count"], 2)
-        self.assertEqual(response.context["copy_width"], 28)
-        self.assertEqual(response.context["copy_height"], 25)
-        self.assertEqual(response.context["book_width"], 65)
-        self.assertEqual(response.context["book_height"], 25)
+        self.assertEqual(response.context["copy_width"], 27.0)
+        self.assertEqual(response.context["copy_height"], 37.0)
+        self.assertEqual(response.context["book_width"], 108.0)
+        self.assertEqual(response.context["book_height"], 37.0)
+        self.assertEqual(response.context["page_capacity"], 10)
         self.assertNotContains(response, 'name="main_width"')
         self.assertNotContains(response, 'name="spine_height"')
         self.assertEqual(second_copy.copy_number, 1)
+
+    def test_eleven_copies_paginate_ten_per_page(self):
+        from books import label_generator
+
+        extra = create_book_copies(self.book, "LBL", 10)  # + self.copy = 11 copies
+        all_copies = [self.copy, *extra]
+        with patch("reportlab.pdfgen.canvas.Canvas.showPage", autospec=True) as mock_show:
+            pdf_bytes, filename = label_generator.build_book_labels_pdf(all_copies)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertTrue(filename.endswith("_paired_stickers.pdf"))
+        self.assertEqual(mock_show.call_count, 2)  # 1 page break after 10 + 1 final page
 
     def test_long_title_is_truncated_inside_label_without_failing_pdf(self):
         book = Book.objects.create(

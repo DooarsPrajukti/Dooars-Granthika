@@ -1252,31 +1252,41 @@ def stock_audit_export(request, pk):
 @_library_admin_required
 def acquisition_requests(request):
     """Admin view to manage BookAcquisitionRequests submitted via member portals."""
+    from django.utils import timezone
     from portal.models import BookAcquisitionRequest, PortalNotification
     from portal.services import create_portal_notification
 
     library = request.user.library
     if request.method == "POST":
         req_id = request.POST.get("request_id")
-        new_status = (request.POST.get("status") or "").strip()
-        admin_note = (request.POST.get("admin_note") or "").strip()[:500]
-        valid_statuses = {
-            code for code, _label in BookAcquisitionRequest.STATUS_CHOICES
-            if code != BookAcquisitionRequest.STATUS_CANCELLED
-        }
-
         req_obj = get_object_or_404(BookAcquisitionRequest, pk=req_id, library=library)
-        if new_status in valid_statuses and req_obj.status != BookAcquisitionRequest.STATUS_CANCELLED:
-            req_obj.status = new_status
-            req_obj.admin_note = admin_note
-            req_obj.save(update_fields=["status", "admin_note", "updated_at"])
+        action = (request.POST.get("action") or "").strip()
+        rejectable_statuses = {
+            BookAcquisitionRequest.STATUS_PENDING,
+            BookAcquisitionRequest.STATUS_APPROVED,
+        }
+        rejected = False
+        if action == "reject":
+            rejected = BookAcquisitionRequest.objects.filter(
+                pk=req_obj.pk,
+                library=library,
+                status__in=rejectable_statuses,
+            ).update(status=BookAcquisitionRequest.STATUS_REJECTED, updated_at=timezone.now())
+        if rejected:
+            req_obj.status = BookAcquisitionRequest.STATUS_REJECTED
+            from core.realtime import publish_live_update
+            publish_live_update(
+                library.pk,
+                "acquisitions",
+                "status_changed",
+                member_id=req_obj.member_id,
+            )
             try:
                 create_portal_notification(
                     library=library,
                     member=req_obj.member,
                     title=f"Book Request Updated: {req_obj.title}",
-                    message=f'Your request for "{req_obj.title}" is now: {req_obj.get_status_display()}.'
-                            + (f" Note: {admin_note}" if admin_note else ""),
+                    message=f'Your request for "{req_obj.title}" is now: {req_obj.get_status_display()}.',
                     notif_type=PortalNotification.TYPE_GENERAL,
                     link_url="/portal/book-requests/",
                 )
@@ -1284,13 +1294,12 @@ def acquisition_requests(request):
                 pass
             try:
                 from core.email_service import send_book_request_email
-                event = "ordered" if new_status == BookAcquisitionRequest.STATUS_ORDERED else new_status
-                send_book_request_email(req_obj.member, req_obj, event, detail=admin_note)
+                send_book_request_email(req_obj.member, req_obj, "rejected")
             except Exception:
                 pass
-            messages.success(request, f'Updated request for "{req_obj.title}".')
+            messages.success(request, f'Rejected request for "{req_obj.title}".')
         else:
-            messages.error(request, "Choose a valid status. A cancelled request cannot be reopened.")
+            messages.error(request, "This request can no longer be rejected.")
         return redirect("books:acquisition_requests")
 
     req_qs = BookAcquisitionRequest.objects.filter(library=library).select_related("member")
@@ -1314,10 +1323,6 @@ def acquisition_requests(request):
     return render(request, "books/acquisition_requests.html", {
         "book_requests": req_qs,
         "status_filter": status_filter,
-        "status_choices": [
-            choice for choice in BookAcquisitionRequest.STATUS_CHOICES
-            if choice[0] != BookAcquisitionRequest.STATUS_CANCELLED
-        ],
         "status_filter_choices": BookAcquisitionRequest.STATUS_CHOICES,
         "search_query": search,
     })
@@ -1439,10 +1444,10 @@ def _render_label_preview(request, copies, *, pdf_path, title, selected_book_ids
         "book_width": BOOK_STICKER_SIZE_MM[0],
         "book_height": BOOK_STICKER_SIZE_MM[1],
         "page_count": layout["page_count"] if layout else 0,
-        "page_capacity": layout["page_capacity"] if layout else 20,
+        "page_capacity": layout["page_capacity"] if layout else 10,
         "grid_description": (
             f"{layout['columns']} × {layout['rows']}"
-            if layout else "2 × 10"
+            if layout else "2 × 5"
         ),
         "pdf_download_url": pdf_download_url,
         "pdf_preview_url": f"{pdf_path}?{query.urlencode()}",

@@ -163,12 +163,12 @@ class AuthAndPublicOnboardingUITests(TestCase):
         self.assertIn("Secure Admin Access", html)
         self.assertIn(reverse("accounts:signup"), html)
 
-        # Email login is blocked on Admin Sign In
-        email_block = self.client.post(reverse("accounts:admin_signin"), {
+        # Library Code is rejected on Admin Sign In
+        code_block = self.client.post(reverse("accounts:admin_signin"), {
             "action": "send_otp",
-            "username": "pub-admin@example.com",
+            "username": self.pub_lib.library_code,
         })
-        self.assertContains(email_block, "Email ID is not accepted")
+        self.assertContains(code_block, "No account found for that User ID")
 
         # Member ID is blocked on Admin Sign In
         mem_block = self.client.post(reverse("accounts:admin_signin"), {
@@ -177,7 +177,22 @@ class AuthAndPublicOnboardingUITests(TestCase):
         })
         self.assertContains(mem_block, "must sign in via the Sign In button")
 
-        # Valid Admin ID signs in cleanly
+        # Registered Admin Email signs in cleanly via OTP
+        email_send = self.client.post(reverse("accounts:admin_signin"), {
+            "action": "send_otp",
+            "username": "pub-admin@example.com",
+        })
+        self.assertEqual(email_send.status_code, 200)
+        email_otp = _extract_otp(mail.outbox[-1])
+        email_verify = self.client.post(reverse("accounts:admin_signin"), {
+            "otp_code": email_otp,
+        })
+        self.assertRedirects(email_verify, "/authentication/admin_dashboard/", fetch_redirect_response=False)
+        self.client.post(reverse("accounts:signout"))
+
+        # Valid Admin ID also signs in cleanly
+        from django.core.cache import cache
+        cache.clear()
         send_resp = self.client.post(reverse("accounts:admin_signin"), {
             "action": "send_otp",
             "username": self.pub_owner.username,

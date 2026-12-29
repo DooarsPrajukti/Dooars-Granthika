@@ -29,7 +29,10 @@
           <td>{{ plan.is_active|yesno:"Yes,No" }}</td>
           <td style="text-align:right;">
             <a href="{% url 'subscriptions:admin_plan_edit' plan.pk %}" class="btn btn-sm btn-outline">Edit</a>
-            <a href="{% url 'subscriptions:admin_plan_delete' plan.pk %}" class="btn btn-sm btn-outline" style="color:#ef4444;">Delete</a>
+            <a href="{% url 'subscriptions:admin_plan_delete' plan.pk %}" class="btn btn-sm btn-outline" style="color:#ef4444;"
+               data-dg-confirm="Delete subscription plan &quot;{{ plan.name|escapejs }}&quot;?"
+               data-dg-confirm-title="Delete Plan"
+               data-dg-confirm-post="1">Delete</a>
           </td>
         </tr>
         {% empty %}

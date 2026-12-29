@@ -5,7 +5,7 @@
   {% if unread_notifications_count %}
   <form method="post" action="{% url 'portal:notifications_read_all' %}" class="portal-notif-mark-all">
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.path }}" />
+    <input type="hidden" name="next" value="{% if notif_next_url %}{{ notif_next_url }}{% elif request.path != '/portal/notifications/live/' %}{{ request.get_full_path }}{% endif %}" />
     <button type="submit" class="notif-dropdown__mark-all">Mark all read</button>
   </form>
   {% endif %}

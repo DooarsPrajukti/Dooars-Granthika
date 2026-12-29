@@ -79,18 +79,28 @@
                 {% else %}<span class="badge badge-low-stock">Pending Review</span>{% endif %}
               </td>
               <td>
-                {% if r.status == 'cancelled' %}<span class="text-sm text-muted">Closed by member</span>{% else %}
-                <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                  {% csrf_token %}
-                  <input type="hidden" name="request_id" value="{{ r.pk }}" />
-                  <select name="status" class="form-control" aria-label="Update status for {{ r.title }}" style="width:140px;padding:4px 8px;font-size:.8rem;">
-                    {% for code, label in status_choices %}
-                      <option value="{{ code }}" {% if r.status == code %}selected{% endif %}>{{ label }}</option>
-                    {% endfor %}
-                  </select>
-                  <input type="text" name="admin_note" value="{{ r.admin_note }}" placeholder="Note…" class="form-control" style="width:140px;padding:4px 8px;font-size:.8rem;" />
-                  <button type="submit" class="btn btn-primary btn-sm">Save</button>
-                </form>
+                {% if r.status == 'cancelled' %}
+                  <span class="text-sm text-muted">Closed by member</span>
+                {% elif r.status == 'ordered' %}
+                  <span class="text-sm text-muted">{{ r.admin_note|default:"Automatically updated when added to catalogue." }}</span>
+                {% elif r.status == 'approved' %}
+                  <span class="text-sm text-muted">Approved; catalogue updates automatically when the book is added.</span>
+                  <form method="post" style="display:inline-flex;margin-left:6px;">
+                    {% csrf_token %}
+                    <input type="hidden" name="request_id" value="{{ r.pk }}" />
+                    <input type="hidden" name="action" value="reject" />
+                    <button type="submit" class="btn btn-danger btn-sm">Reject</button>
+                  </form>
+                {% elif r.status == 'pending' %}
+                  <span class="text-sm text-muted">Updates automatically when the book is added to catalogue.</span>
+                  <form method="post" style="display:inline-flex;margin-left:6px;">
+                    {% csrf_token %}
+                    <input type="hidden" name="request_id" value="{{ r.pk }}" />
+                    <input type="hidden" name="action" value="reject" />
+                    <button type="submit" class="btn btn-danger btn-sm">Reject</button>
+                  </form>
+                {% elif r.status == 'rejected' %}
+                  <span class="text-sm text-muted">Request rejected</span>
                 {% endif %}
               </td>
             </tr>
